@@ -326,7 +326,7 @@ function dictations(): Dictation[] {
 }
 
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, owedFiles: new Map<string, number>(urlFlag("owed") ? [["rec-1", 1]] : []), fileChanges: 1, fileSaves: 0, noteReads: 0, noteSaves: 0, recordKeysTaken: urlFlag("recordkeystaken"), stopAgain: () => {} };
+  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, owedFiles: new Map<string, number>(urlFlag("owed") ? [["rec-1", 1]] : []), fileChanges: 1, fileSaves: 0, noteReads: 0, noteSaves: 0, recordKeysTaken: urlFlag("recordkeystaken"), stopAgain: () => {}, stopBackup: () => {} };
   const participants = new Map<string, string[]>();
   const notes = new Map<string, string>(urlFlag("note") ? [["rec-1", "Ask for the price again\nhttps://example.com"]] : []);
   let joined = false;
@@ -1165,6 +1165,36 @@ export function createHandlers(): Record<string, Handler> {
     // Export and integrations
     export_text_file: () => true,
     export_docx: () => true,
+    // `?backup=N`: the chosen backup has N recordings that are not here. `?backup=no`: it is another folder.
+    // `?slowbackup=1` copies until the test emits e2e://backup-copied or the user stops it.
+    make_backup: async () => {
+      if (urlFlag("nofolder")) return null;
+      if (urlFlag("slowbackup")) {
+        void emit("backup://progress", { stage: "backup", done: 25, total: 100 });
+        await new Promise<void>((done, stop) => {
+          void listen("e2e://backup-copied", () => done());
+          db.stopBackup = () => stop("error.job.canceled");
+        });
+      }
+      return "mojiroku 2026-12-30";
+    },
+    open_backup: () => {
+      const backup = new URLSearchParams(location.search).get("backup") ?? "0";
+      if (backup === "no") throw "error.backup.unreadable";
+      return urlFlag("nofolder") ? null : Number(backup);
+    },
+    restore_backup: () => {
+      const n = Number(new URLSearchParams(location.search).get("backup"));
+      for (let i = 1; i <= n; i++) {
+        const back = structuredClone(find("rec-2")!);
+        back.recording = { ...back.recording, id: `rec-back-${i}`, title: `Brought back ${i}` };
+        db.recordings.push(back);
+        audioBytes.set(back.recording.id, 100_000_000);
+      }
+      return n;
+    },
+    close_backup: () => null,
+    stop_backup: () => (db.stopBackup(), true),
     // `?nofolder=1`: the user cancels the dialog.
     choose_minutes_folder: () => {
       if (urlFlag("nofolder")) return null;

@@ -143,6 +143,8 @@ pub fn run() {
             app.manage(model_downloads::ModelReservations::default());
             app.manage(commands::transcription::SummarizeCancels::default());
             app.manage(commands::ask::AskCancels::default());
+            app.manage(commands::backup::BackupState::default());
+            let _ = std::fs::remove_dir_all(data_dir.join(commands::backup::SCRATCH_DIR));
             // Start persistent background processing (ADR-0024).
             app.manage(jobs::JobQueue::new());
             jobs::spawn_worker(app.handle().clone());
@@ -152,7 +154,11 @@ pub fn run() {
             app.asset_protocol_scope()
                 .allow_directory(&rec_dir, false)?;
             // Clean up temporary recording files left by crashes (ADR-0023).
-            for folder in [commands::recording::SPOOL_DIR, ".spool"] {
+            for folder in [
+                commands::recording::SPOOL_DIR,
+                ".spool",
+                mojiroku_core::backup::INCOMING,
+            ] {
                 let _ = std::fs::remove_dir_all(rec_dir.join(folder));
             }
             // Keep the app in the menu bar for meeting prompts (ADR-0026).
@@ -256,6 +262,11 @@ pub fn run() {
             commands::settings::delete_secret,
             commands::settings::has_secret,
             commands::settings::export_text_file,
+            commands::backup::make_backup,
+            commands::backup::open_backup,
+            commands::backup::restore_backup,
+            commands::backup::close_backup,
+            commands::backup::stop_backup,
             commands::minutes_folder::choose_minutes_folder,
             commands::minutes_folder::forget_minutes_folder,
             commands::minutes_folder::owe_minutes_file,
@@ -299,12 +310,13 @@ pub fn run() {
         ])
         .build(context)
         .expect("error while running tauri application")
-        .run(|_app_handle, event| match event {
+        .run(|app_handle, event| match event {
             // Handle macOS reactivation such as clicking the Dock icon.
             #[cfg(target_os = "macos")]
-            tauri::RunEvent::Reopen { .. } => tray::show_main(_app_handle),
+            tauri::RunEvent::Reopen { .. } => tray::show_main(app_handle),
             // Every way to quit or restart comes through here.
             tauri::RunEvent::Exit => {
+                app_handle.state::<commands::backup::BackupState>().stop();
                 saving::wait();
                 #[cfg(target_os = "macos")]
                 quit::skip_cleanup();

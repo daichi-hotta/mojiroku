@@ -361,6 +361,8 @@
         }
       ]
     },
+    { "id": "settings-backup", "view": "settings", "url": "/?backup=2", "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }, { "click": "main >> role=button[name=\"AI models\"]" }] },
+    { "id": "settings-backup-slow", "view": "settings", "url": "/?slowbackup=1", "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }, { "click": "main >> role=button[name=\"AI models\"]" }] },
     {
       "id": "home-dictating",
       "view": "home",
@@ -5183,6 +5185,27 @@
       "args": { "delete_recording_audio": { "id": "rec-1" } },
       "expect": ["text=Deleted the audio (1.4 GB)"],
       "absent": ["main >> role=button[name=\"Clean up recording audio\"]"]
+    },
+    { "id": "settings.back-up", "screen": "settings-models", "action": "Copy the history to a folder of the user; e2e/backup.e2e.ts checks stopping and the audio",
+      "steps": [{ "click": "main >> role=button[name=\"Back up\"]" }, { "click": "main >> role=button[name=\"Choose a place\"]" }],
+      "commands": ["make_backup"],
+      "args": { "make_backup": { "audio": true } },
+      "expect": ["text=The backup is in the folder"]
+    },
+    { "id": "settings.bring-back", "screen": "settings-backup", "action": "Bring back the recordings of a backup that are not in the app",
+      "steps": [{ "click": "main >> role=button[name=\"Restore\"]" }, { "click": "role=dialog >> role=button[name=\"Restore\"]" }],
+      "commands": ["open_backup", "restore_backup"],
+      "expect": ["text=Restored 2 recordings."]
+    },
+    { "id": "settings.bring-back-cancel", "screen": "settings-backup", "action": "Leave the recordings of a backup where they are",
+      "steps": [{ "click": "main >> role=button[name=\"Restore\"]" }, { "click": "role=dialog >> role=button[name=\"Cancel\"]" }],
+      "commands": ["open_backup", "close_backup"],
+      "absent": ["text=Restore 2 recordings?"]
+    },
+    { "id": "settings.stop-backup", "screen": "settings-backup-slow", "action": "Stop a backup that is being copied",
+      "steps": [{ "click": "main >> role=button[name=\"Back up\"]" }, { "click": "main >> role=button[name=\"Choose a place\"]" }, { "click": "main >> role=button[name=\"Stop\"s]" }],
+      "commands": ["make_backup", "stop_backup"],
+      "expect": ["text=Stopped. Nothing was copied."]
     },
     { "id": "settings.delete-recording-audio-refused", "screen": "settings-models-busy", "action": "The audio of a recording that is being processed stays",
       "steps": [{ "click": "main >> role=button[name=\"Clean up recording audio\"]" }, { "click": "role=button[name=\"Delete only the audio of Weekly product sync\"]" }, { "click": "role=dialog >> role=button[name=\"Delete only the audio\"]" }],

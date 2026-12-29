@@ -8,6 +8,7 @@ pub mod schemas;
 
 pub mod app_data;
 pub mod audio;
+pub mod backup;
 pub mod calendar;
 pub mod cancel;
 pub mod claude_desktop;

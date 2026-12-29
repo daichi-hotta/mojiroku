@@ -85,6 +85,10 @@ With a folder chosen in Settings, new or corrected minutes are saved there as Ma
 
 `recording_tags` (schema v20) keeps up to 10 tags of up to 30 characters for a recording, in the order entered. `set_tag` puts one on or takes it off, `list_tags` returns every tag in use, and a tag that differs only in width or capitals from one in use takes its spelling. A leading `#` is removed. The history filters by one tag at a time, and puts a tag on all chosen recordings or takes it off. Tags go into the front matter of the Markdown export and of the file in the folder, and to no AI, MCP client or other export.
 
+### Backup
+
+`make_backup` asks for a place and makes the folder `mojiroku YYYY-MM-DD` there, with `mojiroku.db` and, if wanted, `recordings/` (ADR-0094). `open_backup` asks for such a folder and returns how many of its recordings are not in the app, `restore_backup` adds those, and `close_backup` forgets it. `backup://progress` tells how many bytes are copied, and `stop_backup` stops the copy. One of them runs at a time.
+
 ### Action items
 
 Schema v12 (#337) derives `ActionItem.done` from `action_items.done_at` (null means open). Edits apply only to the latest version of each template shown in the detail view. If the text at the given index changed, `set_action_item_done` returns `error.action_item.changed` without writing. Toggling a task does not mark the summary stale.

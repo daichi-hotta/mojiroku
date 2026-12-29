@@ -14,6 +14,7 @@ use crate::error::{CoreError, Result};
 use crate::schemas::LanguageSwitch;
 use crate::schemas::{ActionItem, Recording, Segment, SourceType, Speaker, Summary, Transcript};
 
+mod backup;
 mod correction;
 mod embedding;
 mod job;
@@ -29,6 +30,7 @@ mod speaker;
 mod speaker_merge;
 mod tag;
 mod translation;
+pub use backup::Backup;
 pub use correction::SpeakerCorrection;
 use embedding::{blob_to_f32, dot, f32_to_blob, l2_mean};
 pub use job::{BACKGROUND_JOB_KINDS, TITLE_JOB_KIND, TRANSLATE_JOB_KIND};

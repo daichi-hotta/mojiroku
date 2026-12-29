@@ -64,9 +64,7 @@ chrono = { version = "0.4", default-features = false, features = ["std"] }
 icu_normalizer = { version = "2.2", default-features = false, features = ["compiled_data"] }
 # Pack Word files without compression, so no feature is needed. Already in Cargo.lock through the updater.
 zip = { version = "9.9", default-features = false }
-
-[dev-dependencies]
-# Folders for the tests of the data folder move. Same version as mojiroku-mcp.
+# A place for a backup while it is read, which goes away also after an error. Same version as mojiroku-mcp.
 tempfile = "3"
 
 # Read installed RAM through sysctl hw.memsize (Issue #30).
