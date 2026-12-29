@@ -61,7 +61,14 @@ function seed() {
         segments: [
           { idx: 0, start_ms: 0, end_ms: 4200, text: "Let's start with the beta release plan.", speaker_id: "s1" },
           { idx: 1, start_ms: 4200, end_ms: 9800, text: "QA can run the checklist on Thursday.", speaker_id: "s2" },
-          { idx: 2, start_ms: 9800, end_ms: 14000, text: "Then we ship on Friday.", speaker_id: "s1" },
+          // `?pause=1`: nobody speaks for six seconds before the last line, for playback that skips silence.
+          {
+            idx: 2,
+            start_ms: urlFlag("pause") ? 16000 : 9800,
+            end_ms: urlFlag("pause") ? 19000 : 14000,
+            text: "Then we ship on Friday.",
+            speaker_id: "s1",
+          },
         ],
       },
       summaries: [structuredClone(SUMMARY)],

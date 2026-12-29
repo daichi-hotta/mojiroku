@@ -105,3 +105,40 @@ test("the player volume reaches the audio element and carries over to another re
   await expect(page.getByRole("slider", { name: "Volume" })).toHaveValue("50");
   await expect.poll(() => audioVolume(page)).toEqual({ volume: 0.5, muted: false });
 });
+
+test("playback skips a long silence when asked to, and a step back can still pass it", async ({ page }) => {
+  await page.setViewportSize({ width: 920, height: 600 });
+  await page.clock.setFixedTime(E2E_NOW);
+  await page.goto("/?audio=1&pause=1");
+  await page.getByRole("main").locator("role=button[name=\"Weekly product sync\"]").click();
+  const skip = page.getByRole("button", { name: "Skip silence" });
+  const goTo = (s: number) => page.evaluate((at) => void (document.querySelector("audio")!.currentTime = at), s);
+  await expect(skip).toHaveAttribute("aria-pressed", "false");
+  const box = (await page.getByRole("slider", { name: "Volume" }).boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(920);
+  expect((await page.getByRole("slider", { name: "Playback position" }).boundingBox())!.width).toBeGreaterThan(120);
+
+  // Off: the silence from 9.8 to 16 seconds plays like the rest.
+  await goTo(11);
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(() => position(page)).toBeGreaterThan(11.3);
+  expect(await position(page)).toBeLessThan(15);
+
+  // On: it goes on just before the next line.
+  await skip.click();
+  await expect(skip).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => position(page)).toBeGreaterThanOrEqual(15.4);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await goTo(16);
+  await page.getByRole("button", { name: "Back 15 seconds" }).click();
+  // Half a second to the silence, over it, and the rest of the 15 seconds reaches the start.
+  await expect.poll(() => position(page)).toBe(0);
+  await goTo(10);
+  await page.getByRole("button", { name: "Forward 15 seconds" }).click();
+  await expect.poll(() => position(page)).toBeGreaterThan(19);
+
+  // The choice stays for the next recording that has a silence, also after a restart.
+  await page.reload();
+  await page.getByRole("main").locator("role=button[name=\"Weekly product sync\"]").click();
+  await expect(skip).toHaveAttribute("aria-pressed", "true");
+});

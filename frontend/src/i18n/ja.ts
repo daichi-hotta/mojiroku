@@ -553,6 +553,8 @@ const ja = {
       rate: (r: number) => `再生速度 ${r} 倍（押すと切り替え）`,
       volume: "音量",
       mute: "消音",
+      skipQuiet: "無音をとばす",
+      skipQuietHint: "文字起こしのない部分が 3 秒以上続くと、次の発言までとばします",
     },
     templateModal: {
       // Use the custom template name.

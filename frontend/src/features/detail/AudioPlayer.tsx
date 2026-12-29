@@ -1,13 +1,23 @@
 // The parent follows playback via onTime and controls seeking.
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { useI18n } from "@/i18n";
-import { getPlayerAudibleVolume, getPlayerVolume, setPlayerAudibleVolume, setPlayerVolume } from "@/lib/prefs";
-import { formatDuration } from "@/lib/types";
+import { cx } from "@/lib/cx";
+import {
+  getPlayerAudibleVolume,
+  getPlayerVolume,
+  getSkipQuiet,
+  setPlayerAudibleVolume,
+  setPlayerVolume,
+  setSkipQuietPref,
+} from "@/lib/prefs";
+import { afterQuiet, quietParts, stepOver } from "@/lib/quietParts";
+import { formatDuration, type Segment } from "@/lib/types";
 import {
   PauseIcon,
   PlayIcon,
   SkipBackIcon,
   SkipForwardIcon,
+  SkipQuietIcon,
   SpeakerIcon,
   SpeakerMutedIcon,
 } from "@/components/icons";
@@ -29,8 +39,11 @@ export function nextRate(rate: number): number {
   return PLAYBACK_RATES[(i + 1) % PLAYBACK_RATES.length];
 }
 
+const NO_LINES: Segment[] = [];
+
 export function AudioPlayer({
   src,
+  segments = NO_LINES,
   fallbackDurationMs,
   onTime,
   onPlayingChange,
@@ -38,6 +51,8 @@ export function AudioPlayer({
   ref,
 }: {
   src: string;
+  /** Lines of the transcript; long parts without one can be skipped. */
+  segments?: Segment[];
   fallbackDurationMs: number;
   /** A running recording would take in what is played. */
   blocked?: boolean;
@@ -50,6 +65,7 @@ export function AudioPlayer({
     <SourceAudioPlayer
       key={src}
       src={src}
+      segments={segments}
       fallbackDurationMs={fallbackDurationMs}
       onTime={onTime}
       onPlayingChange={onPlayingChange}
@@ -61,6 +77,7 @@ export function AudioPlayer({
 
 function SourceAudioPlayer({
   src,
+  segments,
   fallbackDurationMs,
   onTime,
   onPlayingChange,
@@ -68,6 +85,7 @@ function SourceAudioPlayer({
   handleRef,
 }: {
   src: string;
+  segments: Segment[];
   fallbackDurationMs: number;
   blocked: boolean;
   onTime?: (ms: number) => void;
@@ -83,6 +101,8 @@ function SourceAudioPlayer({
   // The volume carries over to other recordings and restarts; muting does not (#470).
   const [volume, setVolumeState] = useState(getPlayerVolume);
   const [muted, setMuted] = useState(false);
+  const [skipQuiet, setSkipQuiet] = useState(getSkipQuiet);
+  const quiet = useMemo(() => quietParts(segments), [segments]);
   // The button brings back the last audible volume after the slider reached 0, also after a remount.
   const lastAudible = useRef(volume > 0 ? volume : getPlayerAudibleVolume());
   const fallback = Number.isFinite(fallbackDurationMs) && fallbackDurationMs > 0 ? fallbackDurationMs : 0;
@@ -134,7 +154,19 @@ function SourceAudioPlayer({
   const skip = (deltaMs: number) => {
     const a = audioRef.current;
     if (!a) return;
-    seekTo(a.currentTime * 1000 + deltaMs);
+    seekTo(stepOver(skipQuiet ? quiet : [], a.currentTime * 1000, deltaMs));
+  };
+
+  const followPlayback = (a: HTMLAudioElement) => {
+    const ms = a.currentTime * 1000;
+    const next = skipQuiet && !a.paused && !a.seeking ? afterQuiet(quiet, ms) : null;
+    if (next === null) setCurrentMs(ms);
+    else seekTo(next);
+  };
+
+  const toggleSkipQuiet = () => {
+    setSkipQuiet(!skipQuiet);
+    setSkipQuietPref(!skipQuiet);
   };
 
   const cycleRate = () => {
@@ -200,7 +232,7 @@ function SourceAudioPlayer({
         onDurationChange={(e) => readDuration(e.currentTarget)}
         onEmptied={resetMedia}
         onError={resetMedia}
-        onTimeUpdate={(e) => setCurrentMs(e.currentTarget.currentTime * 1000)}
+        onTimeUpdate={(e) => followPlayback(e.currentTarget)}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={(e) => {
@@ -271,6 +303,20 @@ function SourceAudioPlayer({
       >
         {rate}x
       </button>
+      {quiet.length > 0 && (
+        <button
+          onClick={toggleSkipQuiet}
+          aria-label={t.detail.audio.skipQuiet}
+          aria-pressed={skipQuiet}
+          title={`${t.detail.audio.skipQuiet}: ${t.detail.audio.skipQuietHint}`}
+          className={cx(
+            "ml-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-hover",
+            skipQuiet ? "bg-brand/16 text-brand-lighter" : "text-sub hover:text-ink",
+          )}
+        >
+          <SkipQuietIcon size={16} />
+        </button>
+      )}
       <button
         onClick={toggleMute}
         aria-label={t.detail.audio.mute}

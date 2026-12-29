@@ -287,6 +287,14 @@ export const AlertIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** Playback goes from one spoken part straight to the next. */
+export const SkipQuietIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3 9v6M6 6v12M18 6v12M21 9v6" />
+    <path d="M9.5 12h5M12.5 9.5 15 12l-2.5 2.5" />
+  </Svg>
+);
+
 /** Remote meeting audio. */
 export const SpeakerIcon = (p: IconProps) => (
   <Svg {...p}>

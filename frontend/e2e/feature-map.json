@@ -291,6 +291,12 @@
       ]
     },
     {
+      "id": "detail-audio-pause",
+      "view": "detail",
+      "url": "/?audio=1&pause=1",
+      "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }]
+    },
+    {
       "id": "detail-audio",
       "view": "detail",
       "url": "/?audio=1",
@@ -4587,6 +4593,14 @@
         "role=button[name=\"Mute\"][pressed=true]",
         "role=slider[name=\"Volume\"]"
       ]
+    },
+    {
+      "id": "detail.player-skip-silence",
+      "screen": "detail-audio-pause",
+      "action": "Let playback skip long silences; e2e/player.e2e.ts checks the position",
+      "steps": [{ "click": "role=button[name=\"Skip silence\"]" }],
+      "commands": [],
+      "expect": ["role=button[name=\"Skip silence\"][pressed=true]"]
     },
     {
       "id": "detail.minutes-topic-seek",

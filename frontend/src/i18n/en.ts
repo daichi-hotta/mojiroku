@@ -561,6 +561,8 @@ const en: Dict = {
       rate: (r: number) => `Playback speed ${r}× (click to change)`,
       volume: "Volume",
       mute: "Mute",
+      skipQuiet: "Skip silence",
+      skipQuietHint: "Jumps to the next line where the transcript has nothing for 3 seconds or more",
     },
     templateModal: {
       titleFor: (what: string, custom?: boolean) => `Create ${custom ? what : what.toLowerCase()}`,
