@@ -107,6 +107,7 @@ impl Prepared {
             silence_wav(wav, frames)?;
         }
         for part in &self.flacs {
+            make_writable(&part.flac)?;
             *counts.entry(part.flac.clone()).or_default() += 1;
             std::fs::rename(&part.part, &part.flac).map_err(io)?;
         }
@@ -118,6 +119,24 @@ fn io(e: std::io::Error) -> CoreError {
     CoreError::Io(e.to_string())
 }
 
+/// An imported file is read-only when its original was. On Windows such a file cannot be replaced either.
+fn make_writable(path: &Path) -> Result<()> {
+    let mut permissions = std::fs::metadata(path).map_err(io)?.permissions();
+    if !permissions.readonly() {
+        return Ok(());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        permissions.set_mode(permissions.mode() | 0o200);
+    }
+    // Only on Unix would it let everybody write.
+    #[cfg(not(unix))]
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    std::fs::set_permissions(path, permissions).map_err(io)
+}
+
 /// Write zeros over the samples in place, which takes no time and no space.
 fn silence_wav(path: &Path, frames: &Range<u64>) -> Result<()> {
     let wav = |e: hound::Error| CoreError::Audio(format!("open wav: {e}"));
@@ -127,8 +146,12 @@ fn silence_wav(path: &Path, frames: &Range<u64>) -> Result<()> {
     let length = u64::from(reader.duration());
     // The header has been read, so the samples begin here.
     let samples = reader.into_inner().stream_position().map_err(io)?;
-    let (start, end) = (frames.start.min(length), frames.end.min(length));
+    make_writable(path)?;
     let mut file = OpenOptions::new().write(true).open(path).map_err(io)?;
+    // A program that wrote to a pipe can have left a length in the header that is far too large.
+    let there = file.metadata().map_err(io)?.len().saturating_sub(samples) / bytes;
+    let length = length.min(there);
+    let (start, end) = (frames.start.min(length), frames.end.min(length));
     file.seek(SeekFrom::Start(samples + start * bytes))
         .map_err(io)?;
     let zeros = [0; 1 << 16];
@@ -225,6 +248,31 @@ mod tests {
         assert_eq!(silent_frames(&wav).len(), 8_000);
         assert_eq!(silent_frames(&flac).len(), 8_000);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_read_only_file_with_a_wrong_length_does_not_grow() {
+        let (dir, wav, flac) = folder("header");
+        let mut bytes = std::fs::read(&wav).unwrap();
+        let at = bytes.windows(4).position(|w| w == b"data").unwrap() + 4;
+        bytes[at..at + 4].copy_from_slice(&0x7fff_fff0_u32.to_le_bytes());
+        std::fs::write(&wav, &bytes).unwrap();
+        for file in [&wav, &flac] {
+            let mut permissions = std::fs::metadata(file).unwrap().permissions();
+            permissions.set_readonly(true);
+            std::fs::set_permissions(file, permissions).unwrap();
+        }
+        let all = 1000..u64::from(u32::MAX);
+        let passages = [passage(&wav, all.clone()), passage(&flac, all)];
+        prepare(&passages).unwrap().apply().unwrap();
+        let after = std::fs::read(&wav).unwrap();
+        assert_eq!(after.len(), bytes.len());
+        let samples = at + 4 + RATE as usize * 4;
+        assert_eq!(after[..samples], bytes[..samples]);
+        assert!(after[samples..].iter().all(|b| *b == 0));
+        // Of two seconds.
+        assert_eq!(silent_frames(&flac).len(), RATE as usize);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

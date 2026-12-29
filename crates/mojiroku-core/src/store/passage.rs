@@ -3,14 +3,37 @@
 use super::*;
 use std::ops::Range;
 
+/// Has its row while words that were deleted can still be in the file.
+pub(super) const DDL: &str =
+    "CREATE TABLE IF NOT EXISTS tidy_up_owed (id INTEGER PRIMARY KEY CHECK (id = 1))";
+
+pub(super) fn owe_tidy_up(tx: &Connection) -> Result<()> {
+    tx.execute("INSERT OR IGNORE INTO tidy_up_owed VALUES (1)", [])?;
+    Ok(())
+}
+
+/// Deleted words are also in the parts of the search index, in the log of SQLite, and in space that an older
+/// version freed without overwriting it. An error is none for the caller, because the next start tries again.
+pub(super) fn tidy_up_if_owed(conn: &Connection) {
+    let owed = "SELECT EXISTS (SELECT 1 FROM tidy_up_owed)";
+    if !matches!(conn.query_row(owed, [], |r| r.get(0)), Ok(true)) {
+        return;
+    }
+    let _ = conn.execute_batch(
+        "INSERT INTO rec_fts(rec_fts) VALUES('optimize'); VACUUM; DELETE FROM tidy_up_owed;",
+    );
+    let _ = super::empty_log(conn);
+}
+
 impl SqliteStore {
     /// Delete the lines that touch `ms`, after `silence` has silenced the audio. `lines` is how many the user
     /// agreed to; with any other number nothing happens. The connection is held meanwhile, so no job reads
     /// audio or lines that are about to go, and `silence` must not use the store. If something fails after
     /// `silence`, the lines are still there and the same call finishes the work.
     ///
-    /// The minutes and the note stay, because only the user can tell what in them is about the passage. The
-    /// minutes are marked out of date.
+    /// The minutes, the title and the note stay, because only the user can tell what in them is about the
+    /// passage. The minutes are marked out of date. Older versions of them, which no screen shows, go, and
+    /// those that stay go as soon as there is a new version.
     pub fn remove_passage(
         &self,
         recording_id: &str,
@@ -22,17 +45,17 @@ impl SqliteStore {
         let tx = conn.transaction()?;
         super::recording::refuse_while_busy(&tx, recording_id)?;
         let (start, end) = (ms.start as i64, ms.end as i64);
-        let all: Vec<(u32, Option<String>, bool)> = tx
+        let all: Vec<(u32, Option<String>, bool, String)> = tx
             .prepare(
                 // A line without a length counts as a moment.
-                "SELECT idx, speaker_id, start_ms < ?3 AND MAX(end_ms, start_ms + 1) > ?2
+                "SELECT idx, speaker_id, start_ms < ?3 AND MAX(end_ms, start_ms + 1) > ?2, text
                    FROM segments WHERE recording_id = ?1 ORDER BY idx",
             )?
             .query_map(params![recording_id, start, end], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
             })?
             .collect::<rusqlite::Result<_>>()?;
-        let gone = all.iter().filter(|(_, _, gone)| *gone).count();
+        let gone = all.iter().filter(|(_, _, gone, _)| *gone).count();
         if gone == 0 || gone != lines {
             return Err(CoreError::Db("error.segment.changed".into()));
         }
@@ -48,12 +71,12 @@ impl SqliteStore {
             )?
             .query_map(params![recording_id, start, end], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
-        let gone = all.iter().filter(|(_, _, gone)| *gone);
-        spoke.extend(gone.filter_map(|(_, speaker, _)| speaker.clone()));
+        let gone = all.iter().filter(|(_, _, gone, _)| *gone);
+        spoke.extend(gone.filter_map(|(_, speaker, _, _)| speaker.clone()));
         spoke.remove(crate::merge::SELF_SPEAKER_ID);
 
         let mut next = 0;
-        for (idx, _, gone) in &all {
+        for (idx, _, gone, _) in &all {
             if *gone {
                 for table in ["segments", "speaker_corrections"] {
                     tx.execute(
@@ -76,7 +99,8 @@ impl SqliteStore {
             }
             next += 1;
         }
-        super::segment_translation::prune(&tx, recording_id, None)?;
+        let lines = all.iter().map(|(_, _, gone, text)| (text.as_str(), *gone));
+        super::segment_translation::prune_removed(&tx, recording_id, lines)?;
 
         // A new transcript takes words from the captions (ADR-0077). Old ones do not say when they were
         // spoken, so all of them go.
@@ -96,12 +120,15 @@ impl SqliteStore {
         // Somebody who spoke only then was not in what is left.
         let mut somebody_left = false;
         for speaker in spoke {
-            let speaks: bool = tx.query_row(
-                "SELECT EXISTS (SELECT 1 FROM segments WHERE recording_id = ?1 AND speaker_id = ?2)",
+            // A line that the user gave to them says nothing about where the voiceprint is from.
+            let heard: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM segments s WHERE s.recording_id = ?1 AND s.speaker_id = ?2
+                   AND NOT EXISTS (SELECT 1 FROM speaker_corrections c
+                                    WHERE c.recording_id = ?1 AND c.idx = s.idx))",
                 params![recording_id, speaker],
                 |r| r.get(0),
             )?;
-            if speaks {
+            if heard {
                 continue;
             }
             let forget = |table: &str| {
@@ -114,7 +141,8 @@ impl SqliteStore {
             forget("speaker_matches")?;
             // A line that the user gave to somebody else can still be given back.
             let named: bool = tx.query_row(
-                "SELECT EXISTS (SELECT 1 FROM speaker_corrections WHERE recording_id = ?1 AND predicted = ?2)",
+                "SELECT EXISTS (SELECT 1 FROM segments WHERE recording_id = ?1 AND speaker_id = ?2)
+                     OR EXISTS (SELECT 1 FROM speaker_corrections WHERE recording_id = ?1 AND predicted = ?2)",
                 params![recording_id, speaker],
                 |r| r.get(0),
             )?;
@@ -132,16 +160,23 @@ impl SqliteStore {
         } else {
             tx.execute(super::recording::MARK_EDITED, params![recording_id])?;
         }
+        tx.execute(
+            "DELETE FROM summaries WHERE recording_id = ?1 AND EXISTS
+               (SELECT 1 FROM summaries n
+                 WHERE n.recording_id = ?1 AND n.template_id = summaries.template_id
+                   AND (n.created_at, n.id) > (summaries.created_at, summaries.id))",
+            params![recording_id],
+        )?;
+        tx.execute(
+            "UPDATE summaries SET before_removal = 1 WHERE recording_id = ?1",
+            params![recording_id],
+        )?;
         super::recording::index_lines(&tx, recording_id)?;
+        owe_tidy_up(&tx)?;
         tx.commit()?;
         self.removals
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        // The words are also in the parts of the search index, in the log of SQLite, and in space that an older
-        // version freed without overwriting it. The passage is gone by now, so an error is none for the caller.
-        // Each step is done whatever became of the one before, and the next start empties the log again.
-        let _ = conn.execute_batch("INSERT INTO rec_fts(rec_fts) VALUES('optimize')");
-        let _ = conn.execute_batch("VACUUM");
-        let _ = super::empty_log(&conn);
+        tidy_up_if_owed(&conn);
         Ok(())
     }
 }
@@ -218,6 +253,11 @@ mod tests {
     #[test]
     fn nothing_that_was_said_then_is_left() {
         let s = store();
+        s.conn()
+            .execute_batch(
+                "UPDATE speaker_corrections SET idx = 1, corrected = 'self' WHERE idx = 0",
+            )
+            .unwrap();
         s.remove_passage("r", 8_000..16_000, 2, || Ok(())).unwrap();
         let detail = s.get_recording_detail("r").unwrap().unwrap();
         let lines: Vec<_> = detail.transcript.segments.iter().collect();
@@ -241,12 +281,10 @@ mod tests {
         );
         assert_eq!(
             column::<u32>(&s, "SELECT idx FROM speaker_corrections ORDER BY idx"),
-            [0, 2]
+            [1, 2]
         );
-        assert_eq!(
-            column::<String>(&s, "SELECT source_text FROM segment_translations"),
-            ["採用の話"]
-        );
+        // The line after the passage was translated together with it.
+        assert!(column::<String>(&s, "SELECT source_text FROM segment_translations").is_empty());
         // The caption that begins before the passage goes too, the one that ends with its start stays.
         assert_eq!(
             column::<u32>(&s, "SELECT caption_id FROM live_captions"),
@@ -357,6 +395,83 @@ mod tests {
             column::<String>(&s, "SELECT speaker_id FROM speakers ORDER BY speaker_id"),
             ["S1", "S2", "self"]
         );
+    }
+
+    #[test]
+    fn a_voiceprint_goes_when_only_a_line_given_by_hand_is_left() {
+        let s = store();
+        s.conn()
+            .execute_batch(
+                "UPDATE segments SET speaker_id = 'S2' WHERE idx = 0;
+                 UPDATE speaker_corrections SET predicted = 'S1', corrected = 'S2' WHERE idx = 0;",
+            )
+            .unwrap();
+        s.remove_passage("r", 8_000..12_000, 1, || Ok(())).unwrap();
+        assert_eq!(
+            column::<String>(&s, "SELECT speaker_id FROM speaker_embeddings"),
+            ["S1"]
+        );
+        assert_eq!(
+            column::<String>(&s, "SELECT speaker_id FROM speakers ORDER BY speaker_id"),
+            ["S1", "S2", "self"]
+        );
+    }
+
+    #[test]
+    fn minutes_from_before_go_with_the_next_version() {
+        let s = store();
+        let minutes = |content: &str| Summary {
+            template_id: "minutes".into(),
+            content: content.into(),
+            action_items: vec![],
+            stale: false,
+        };
+        let kept =
+            |s: &SqliteStore| column::<String>(s, "SELECT content FROM summaries ORDER BY id");
+        s.save_summary("r", &minutes("病気の話")).unwrap();
+        assert_eq!(kept(&s), ["議事録", "病気の話"]);
+        s.remove_passage("r", 8_000..12_000, 1, || Ok(())).unwrap();
+        assert_eq!(kept(&s), ["病気の話"]);
+        // A correction by hand can leave words, so it counts as made before, too.
+        let (id, _) = s.edit_summary("r", "minutes", "病気の話", "話").unwrap();
+        assert_eq!(kept(&s), ["話"]);
+        assert!(!s.has_earlier_summary(id).unwrap());
+        s.save_summary("r", &minutes("新しい")).unwrap();
+        assert_eq!(kept(&s), ["新しい"]);
+        let id = s.save_summary("r", &minutes("もう一度")).unwrap();
+        assert_eq!(kept(&s), ["新しい", "もう一度"]);
+        assert!(s.has_earlier_summary(id).unwrap());
+        assert!(column::<i64>(&s, "SELECT id FROM tidy_up_owed").is_empty());
+    }
+
+    #[test]
+    fn translations_that_know_the_passage_go_and_repeated_lines_keep_theirs() {
+        let s = store();
+        s.conn()
+            .execute_batch(
+                "UPDATE segments SET text = 'はい' WHERE idx IN (1, 4);
+                 INSERT INTO segments (recording_id, idx, start_ms, end_ms, text) VALUES
+                   ('r', 5, 20000, 21000, 'あ'), ('r', 6, 21000, 22000, 'い'), ('r', 7, 22000, 23000, 'う');
+                 DELETE FROM segment_translations;
+                 INSERT INTO segment_translations SELECT DISTINCT 'r', 'en', text, 'x' FROM segments;",
+            )
+            .unwrap();
+        s.remove_passage("r", 8_000..12_000, 1, || Ok(())).unwrap();
+        assert_eq!(
+            column::<String>(
+                &s,
+                "SELECT source_text FROM segment_translations ORDER BY source_text"
+            ),
+            ["い", "う", "はい", "予算の話"]
+        );
+        // An answer that was made with a line that is gone.
+        let line = |before: &str| UntranslatedLine {
+            text: "お大事に".into(),
+            before: vec![before.into()],
+        };
+        let save = |before| s.save_segment_translation("r", "en", &line(before), "x");
+        assert!(!save("家族の病気の話").unwrap());
+        assert!(save("はい").unwrap());
     }
 
     #[test]

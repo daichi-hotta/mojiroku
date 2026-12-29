@@ -6,7 +6,7 @@ import { useApp } from "@/lib/app";
 import { recordingChanged } from "@/lib/minutesFolder";
 import { removePassage } from "@/lib/tauri";
 import { formatTimestamp } from "@/lib/types";
-import { passageSettled, type Passage } from "./passage";
+import { passageSettled, passageStarted, type Passage } from "./passage";
 
 export function PassageBar({ recordingId, passage, hasAudio, hasMinutes, allCaptions, locked, onClose }: {
   recordingId: string;
@@ -14,7 +14,7 @@ export function PassageBar({ recordingId, passage, hasAudio, hasMinutes, allCapt
   passage: Passage | null;
   hasAudio: boolean;
   hasMinutes: boolean;
-  /** The live captions do not say when they were spoken, so all of them go. */
+  /** The live captions or translations do not say when they were spoken, so all of them go. */
   allCaptions: boolean;
   /** Why nothing can be removed now. */
   locked?: string;
@@ -30,7 +30,7 @@ export function PassageBar({ recordingId, passage, hasAudio, hasMinutes, allCapt
     if (asking) return;
     const onKey = (e: KeyboardEvent) => {
       // Escape in a field, or with a menu or a dialog open, is about that one.
-      const elsewhere = (e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable=true]") ?? document.querySelector("[role=dialog], [role=menu]");
+      const elsewhere = (e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable=true]") ?? document.querySelector("[role=dialog], [role=menu], [data-popover]");
       if (e.key === "Escape" && !elsewhere && !e.isComposing && e.keyCode !== 229) onClose();
     };
     // Before the menu hears it and closes.
@@ -41,6 +41,7 @@ export function PassageBar({ recordingId, passage, hasAudio, hasMinutes, allCapt
   const remove = async () => {
     if (!passage || busy) return;
     setBusy(true);
+    passageStarted(recordingId);
     let removed: Passage | null = null;
     try {
       await removePassage(recordingId, passage.startMs, passage.endMs, passage.lines.length);
@@ -64,7 +65,7 @@ export function PassageBar({ recordingId, passage, hasAudio, hasMinutes, allCapt
     <div
       role="group"
       aria-label={copy.start}
-      className="sticky top-12 z-30 -mx-1 mb-2 flex flex-wrap items-center gap-2 rounded-ctl border border-border-2 bg-surface px-3 py-2 shadow-pop"
+      className="sticky top-12 z-10 -mx-1 mb-2 flex flex-wrap items-center gap-2 rounded-ctl border border-border-2 bg-surface px-3 py-2 shadow-pop"
     >
       <div className="min-w-0 flex-1 text-[12px] text-sub" aria-live="polite">
         {passage ? (

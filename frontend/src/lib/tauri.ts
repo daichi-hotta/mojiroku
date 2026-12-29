@@ -110,7 +110,8 @@ export const summarize = (transcript: Transcript, recordingId: string, templateI
   invoke<SavedSummary>("summarize", { transcript, recordingId, templateId, automatic });
 
 /** Result of summarize. */
-export type SavedSummary = Summary & { summary_id: number };
+/** `undo`: a version before it is kept. */
+export type SavedSummary = Summary & { summary_id: number; undo: boolean };
 
 /** Save minutes corrected by hand (#591). Refused when `before` is no longer the saved text. */
 export const editSummary = (recordingId: string, templateId: string, before: string, content: string) =>

@@ -195,7 +195,7 @@ pub struct SqliteStore {
     pub(crate) removals: std::sync::atomic::AtomicU64,
 }
 
-const SCHEMA_VERSION: i64 = 20;
+const SCHEMA_VERSION: i64 = 21;
 
 /// Minimum enrollment duration in ms (provisional, ADR-0018). Short clips gave unreliable
 /// voiceprints even for the same person, so exclude them from matching and enrollment.
@@ -388,7 +388,9 @@ impl SqliteStore {
         // Deleted words are overwritten, not only marked as free.
         conn.pragma_update(None, "secure_delete", "ON")?;
         migrate(&conn)?;
-        // The log can still hold a removed passage when another program read the database then (ADR-0095).
+        // Removed words can still be in the file when the app ended too early or the disk was full, and in the
+        // log when another program read the database then (ADR-0095).
+        passage::tidy_up_if_owed(&conn);
         let _ = empty_log(&conn);
         Ok(Self {
             conn: Mutex::new(conn),
@@ -546,6 +548,17 @@ fn migrate(conn: &Connection) -> Result<()> {
     if version < 20 {
         conn.execute_batch(minutes_file::OWED_DDL)?;
         conn.execute_batch(tag::DDL)?;
+    }
+
+    // v21: which minutes were made before a passage was removed, and whether the file has to be tidied up
+    // (ADR-0095).
+    if version < 21 {
+        if !column_exists(conn, "summaries", "before_removal")? {
+            conn.execute_batch(
+                "ALTER TABLE summaries ADD COLUMN before_removal INTEGER NOT NULL DEFAULT 0",
+            )?;
+        }
+        conn.execute_batch(passage::DDL)?;
     }
 
     // Bump once at the end. On retries from before v2, backfill_fts clears the table first.

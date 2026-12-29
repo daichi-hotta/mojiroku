@@ -661,7 +661,7 @@ const en: Dict = {
       "This cannot be undone. " +
       (allCaptions ? "All live captions and live translations of this recording go too, because they were saved without times. " : "") +
       (hasMinutes ? "The minutes stay as they are, so make them again if they mention it. " : "") +
-      "Your note, exported files and backups keep what they have.",
+      "Your note, the title, exported files and backups keep what they have.",
     removed: (n: number, hasAudio: boolean) => {
       if (!hasAudio) return n === 1 ? "Removed 1 line." : `Removed ${n} lines.`;
       return n === 1 ? "Removed 1 line and its audio." : `Removed ${n} lines and their audio.`;

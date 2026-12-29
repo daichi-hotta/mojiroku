@@ -88,7 +88,7 @@ import {
   XIcon,
 } from "@/components/icons";
 import { PassageBar } from "./PassageBar";
-import { onPassageSettled, passageBetween, sameLines, withoutPassage } from "./passage";
+import { isRemoving, onPassageSettled, passageBetween, sameLines, watchRemoving, withoutPassage } from "./passage";
 import { DeleteAudioDialog, type AudioToDelete } from "@/features/audioStorage/DeleteAudioDialog";
 import { newTerms, replacedTerms } from "@/features/dictation/dictations";
 import { TermOffer } from "@/features/dictation/TermOffer";
@@ -514,7 +514,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
           toast(
             message,
             "success",
-            replacing ? { label: t.detail.page.undo, onClick: () => void undoRedo(forId, templateId, saved.summary_id, label) } : undefined,
+            replacing && saved.undo ? { label: t.detail.page.undo, onClick: () => void undoRedo(forId, templateId, saved.summary_id, label) } : undefined,
           );
         else toast(message, "success", { label: t.job.open, onClick: () => navigate({ view: "detail", id: forId }) });
       },
@@ -579,7 +579,9 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
   // Minutes being corrected by hand (#591). `summaryDrafts` keeps the typed text when the recording is left.
   const [summaryEdit, setSummaryEdit] = useState<{ templateId: string; before: string; draft: string; saving: boolean } | null>(null);
   // Only one thing is edited at a time. The text says what to finish first.
-  const editLock = lineEdit ? t.detail.finishLineEdit : summaryEdit ? t.detail.finishSummaryEdit : undefined;
+  // Also when it began before the page was opened again.
+  const removing = useSyncExternalStore(watchRemoving, () => isRemoving(id));
+  const editLock = removing ? t.detail.needsJobDone : lineEdit ? t.detail.finishLineEdit : summaryEdit ? t.detail.finishSummaryEdit : undefined;
   const [naming, setNaming] = useState(false);
   const [participantsOpen, setParticipantsOpen] = useState(false);
   const editing = editLock !== undefined || naming || participantsOpen || cut !== null;
@@ -1087,10 +1089,11 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
       recordingChanged(id, true);
       closeSummaryEdit();
       const label = templateLabel(templateId);
-      toast(t.detail.page.edited(label), "success", {
-        label: t.detail.page.undo,
-        onClick: () => void undoRedo(id, templateId, saved.summary_id, label),
-      });
+      toast(
+        t.detail.page.edited(label),
+        "success",
+        saved.undo ? { label: t.detail.page.undo, onClick: () => void undoRedo(id, templateId, saved.summary_id, label) } : undefined,
+      );
     } catch (e) {
       setSummaryEdit((cur) => cur && { ...cur, saving: false });
       toast(translateError(e, t), "error");
@@ -1386,6 +1389,19 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
   const freeCustoms = (customTemplates ?? []).filter((c) => !findSummary(summaries, c.id));
   const newCustom = generating && !isBuiltin(generating) && !findSummary(summaries, generating) ? generating : null;
   const showTranslations = !!translationRows?.length;
+  // The question before a removal has to say which of them go. A translation without its caption has no time.
+  const captionIds = new Set(liveRows?.map((row) => row.caption_id));
+  const liveWithoutTimes =
+    !!liveRows?.some((row) => row.start_ms === null || row.end_ms === null) || !!translationRows?.some((row) => !captionIds.has(row.source_id));
+  const liveUnread = !isLive
+    ? undefined
+    : liveLoadFailed
+      ? t.detail.liveTranscript.failed
+      : translationLoadFailed
+        ? t.meeting.translation.savedFailed
+        : !liveRows || !translationRows
+          ? t.common.loading
+          : undefined;
   const draftRows = !hasTranscript && liveRows?.length ? liveRows : null;
   // Captions saved before v16 have no track, so they have no sides.
   const draftSides = isMeetingSource(rec.source_type) && !!draftRows?.some((row) => row.track);
@@ -2004,8 +2020,8 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
                   passage={passage}
                   hasAudio={hasAudioFile}
                   hasMinutes={summaries.length > 0}
-                  allCaptions={!!liveRows?.some((row) => row.start_ms === null || row.end_ms === null)}
-                  locked={processing || starting || generating ? t.detail.needsJobDone : editLock}
+                  allCaptions={liveWithoutTimes}
+                  locked={processing || starting || generating ? t.detail.needsJobDone : (editLock ?? liveUnread)}
                   onClose={closeCut}
                 />
               )}
@@ -2020,7 +2036,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
                 speakers={detail.speakers}
                 translate={transcriptTranslation.target ? transcriptTranslation.translationOf : undefined}
                 // Handle recordings without speaker separation.
-                onSpeakerClick={speakers.length > 0 && !processing && !generating && !cut ? openFix : undefined}
+                onSpeakerClick={speakers.length > 0 && !processing && !generating && !cut && !removing ? openFix : undefined}
                 activeIdx={activeIdx}
                 onSeek={audioSrc ? seekToSegment : undefined}
                 query={searchOpen ? query : ""}
@@ -2029,8 +2045,8 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
                 edit={
                   !processing && !generating && !starting && !cut
                     ? {
-                        // No line is -1, so every line is locked while minutes are corrected.
-                        idx: summaryEdit ? -1 : (lineEdit?.idx ?? null),
+                        // No line is -1, so every line is locked while minutes are corrected or lines are removed.
+                        idx: summaryEdit || removing ? -1 : (lineEdit?.idx ?? null),
                         draft: lineEdit?.draft ?? "",
                         saving: lineEdit?.saving ?? false,
                         lockedTitle: editLock ?? "",

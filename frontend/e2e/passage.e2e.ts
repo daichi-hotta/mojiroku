@@ -91,10 +91,12 @@ test("the player reads the audio again when only the lines could not go", async 
 });
 
 test("the question says that captions without times all go", async ({ page }) => {
-  const main = await start(page, "audio=1&oldcaptions=1");
-  await choose(pick(page, "QA can run"));
-  await main.getByRole("button", { name: "Remove passage" }).click();
-  await expect(page.getByRole("dialog").getByText("All live captions and live translations of this recording go too")).toBeVisible();
+  for (const flag of ["oldcaptions", "nocaptions"]) {
+    const main = await start(page, `audio=1&${flag}=1`);
+    await choose(pick(page, "QA can run"));
+    await main.getByRole("button", { name: "Remove passage" }).click();
+    await expect(page.getByRole("dialog").getByText("All live captions and live translations of this recording go too")).toBeVisible();
+  }
 });
 
 test("lines go also when the audio was deleted before", async ({ page }) => {
@@ -149,6 +151,8 @@ test("the lines are gone also when the page was opened again and cannot be read"
   await page.getByRole("button", { name: /^Weekly product sync/ }).first().click();
   await main.getByRole("button", { name: "Transcript", exact: true }).click();
   await expect(main.locator("li p", { hasText: "QA can run" })).toBeVisible();
+  // The numbers of the lines are about to change.
+  await expect(main.getByRole("button", { name: /^Edit/ }).first()).toBeDisabled();
   await page.evaluate(() => window.__e2e!.emit("e2e://cut", null));
   await expect(page.getByText("Removed 1 line and its audio.")).toBeVisible();
   await expect(main.locator("li p", { hasText: "QA can run" })).toHaveCount(0);
@@ -158,6 +162,11 @@ test("the lines are gone also when the page was opened again and cannot be read"
 test("the search ends the choosing, and Escape in a field does not", async ({ page }) => {
   const main = await start(page);
   await choose(pick(page, "QA can run"));
+  await main.getByRole("button", { name: "Share", exact: true }).click();
+  await expect(page.locator("[data-popover]")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[data-popover]")).toHaveCount(0);
+  await expect(main.getByText("(1 line)")).toBeVisible();
   await main.getByRole("button", { name: "More", exact: true }).click();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);

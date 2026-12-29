@@ -19,15 +19,20 @@ somebody asked to have deleted. Until now only the whole recording or all of its
   after, because words that were not understood may be in between. Without a line after, it reaches to the end of the
   audio, which can be later than the saved length. Lines that overlap go too: two people who talk at
   once have one sound in the file for playback.
-- **What says the words goes with them:** the lines, their translations, live captions of that time and those without a
+- **What says the words goes with them:** the lines, their translations and those of the next three lines, which were
+  made with the lines before them (ADR-0071), live captions of that time and those without a
   time, and people who spoke only then with their voiceprints, also when the user gave their lines to somebody else.
-  Such a person stays in the list, without a voiceprint, while another line can still be given back to them. The
+  A voiceprint stays only while a line is left that was heard as that person. The person stays in the list while a
+  line is theirs or can be given back to them. The
   question says so when all live captions go because they have no times.
 - **The database file is tidied up at once.** SQLite overwrites deleted words (`secure_delete`), the search index is
   merged, `VACUUM` drops what older versions freed without overwriting it, and the log is emptied. While another program
-  reads the database, the log waits until the app starts again.
-- **The minutes and the note stay**, and the minutes are marked out of date. Only the user can tell what in them comes
-  from the passage. The question before the removal says so.
+  reads the database, the log waits until the app starts again. `tidy_up_owed` (schema v21) remembers a tidy-up that
+  could not end, for example because the disk was full, and the next start does it.
+- **The minutes, the title and the note stay**, and the minutes are marked out of date. Only the user can tell what in
+  them comes from the passage. The question before the removal says so. Older versions of the minutes, which no screen
+  shows, go at once. Minutes from before the removal (`summaries.before_removal`, schema v21) go when they are made
+  again or corrected by hand, so there is no undo for that step.
 - **It cannot be undone.** A copy for an undo would keep what the user wants gone.
 - **The audio goes first, then the lines.** If the app ends in between, the lines are still there, and doing it again
   finishes the work. The message says when only the lines are left to do.

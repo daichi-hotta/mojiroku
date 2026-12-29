@@ -192,6 +192,18 @@ pub(crate) struct SavedSummary {
     #[serde(flatten)]
     summary: mojiroku_core::Summary,
     summary_id: i64,
+    /// False also when the version before went because it was made before a passage was removed (ADR-0095).
+    undo: bool,
+}
+
+impl SavedSummary {
+    fn new(store: &SqliteStore, (summary_id, summary): (i64, mojiroku_core::Summary)) -> Self {
+        Self {
+            undo: store.has_earlier_summary(summary_id).unwrap_or(true),
+            summary,
+            summary_id,
+        }
+    }
 }
 
 /// Generate a summary or minutes from a transcript.
@@ -326,13 +338,10 @@ pub(crate) fn edit_summary(
     if cancels.0.is_running(&recording_id) {
         return Err("error.summary.busy".to_string());
     }
-    let (summary_id, summary) = store
+    let saved = store
         .edit_summary(&recording_id, &template_id, &before, &content)
         .map_err(core_err)?;
-    Ok(SavedSummary {
-        summary,
-        summary_id,
-    })
+    Ok(SavedSummary::new(&store, saved))
 }
 
 /// Undo regeneration by removing the latest version (Issue #223).
@@ -462,13 +471,10 @@ async fn summarize_until_saved(
         not_cancelled()?;
         // The cloud AI gets no names. They are put into its answer here (ADR-0082).
         let summary = mojiroku_core::summarize::names::name_cloud_answer(summary, &speakers, lang);
-        let (summary_id, summary) = store
+        let saved = store
             .save_summary_for_transcript(&recording_id, &summary, &source, &speakers)
             .map_err(|e| e.to_string())?;
-        return Ok(SavedSummary {
-            summary,
-            summary_id,
-        });
+        return Ok(SavedSummary::new(store, saved));
     }
 
     let (in_prompt, named_later) =
@@ -503,13 +509,10 @@ async fn summarize_until_saved(
     // Append a summary to this recording synchronously.
     not_cancelled()?;
     // As stored: with the done state that a redo carried over (#337) and the names given meanwhile.
-    let (summary_id, summary) = store
+    let saved = store
         .save_summary_for_transcript(&recording_id, &summary, &source, &speakers)
         .map_err(|e| e.to_string())?;
-    Ok(SavedSummary {
-        summary,
-        summary_id,
-    })
+    Ok(SavedSummary::new(store, saved))
 }
 
 /// One run of the local summary model.

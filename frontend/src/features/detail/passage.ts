@@ -44,6 +44,22 @@ export const withoutPassage = (segments: Segment[], { startMs, endMs }: Passage)
 export const sameLines = (a: Segment[], b: Segment[]): boolean =>
   a.length === b.length && a.every((seg, i) => seg.text === b[i].text && seg.start_ms === b[i].start_ms && seg.end_ms === b[i].end_ms);
 
+/** The recordings from which something is being removed. */
+const removing = new Set<string>();
+const watchers = new Set<() => void>();
+const setRemoving = (recordingId: string, on: boolean) => {
+  if (on) removing.add(recordingId);
+  else removing.delete(recordingId);
+  watchers.forEach((fn) => fn());
+};
+export const isRemoving = (recordingId: string): boolean => removing.has(recordingId);
+export function watchRemoving(fn: () => void): () => void {
+  watchers.add(fn);
+  return () => void watchers.delete(fn);
+}
+/** `passageSettled` has to follow. Until then no line of the recording may be changed: its number changes. */
+export const passageStarted = (recordingId: string) => setRemoving(recordingId, true);
+
 type Listener = (removed: Passage | null) => void;
 const listeners = new Map<string, Set<Listener>>();
 
@@ -56,5 +72,7 @@ export function onPassageSettled(recordingId: string, fn: Listener): () => void 
     if (set.size === 0) listeners.delete(recordingId);
   };
 }
-export const passageSettled = (recordingId: string, removed: Passage | null) =>
+export function passageSettled(recordingId: string, removed: Passage | null): void {
   listeners.get(recordingId)?.forEach((fn) => fn(removed));
+  setRemoving(recordingId, false);
+}

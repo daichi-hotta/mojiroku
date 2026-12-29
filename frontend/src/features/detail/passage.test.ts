@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Segment } from "@/lib/types";
-import { onPassageSettled, passageBetween, passageSettled, sameLines, withoutPassage } from "./passage";
+import { isRemoving, onPassageSettled, passageBetween, passageSettled, passageStarted, sameLines, watchRemoving, withoutPassage } from "./passage";
 
 const lines = (...times: [number, number][]): Segment[] =>
   times.map(([start_ms, end_ms], idx) => ({ idx, start_ms, end_ms, text: `line ${idx}`, speaker_id: null }));
@@ -53,6 +53,17 @@ it("knows the same lines again", () => {
   expect(sameLines(all, lines([0, 1000], [1000, 2000]))).toBe(true);
   expect(sameLines(all, lines([0, 1000]))).toBe(false);
   expect(sameLines(all, lines([0, 1000], [1000, 2500]))).toBe(false);
+});
+
+it("knows from which recording something is being removed", () => {
+  const changed = vi.fn();
+  const stop = watchRemoving(changed);
+  passageStarted("r");
+  expect([isRemoving("r"), isRemoving("x")]).toEqual([true, false]);
+  passageSettled("r", null);
+  expect(isRemoving("r")).toBe(false);
+  stop();
+  expect(changed).toHaveBeenCalledTimes(2);
 });
 
 it("tells every open page of the recording", () => {

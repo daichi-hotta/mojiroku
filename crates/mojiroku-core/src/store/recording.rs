@@ -98,12 +98,21 @@ fn insert_summary(
     // one to one in order, so one finished copy never finishes two (Issue #337). An older version
     // can say 「話者2」 where this one has 「相手2」 (Issue #566).
     let speakers = super::speaker::read_speakers(tx, recording_id)?;
-    let previous = newest_summary_id(tx, recording_id, &summary.template_id)?;
+    let newest = newest_summary_id(tx, recording_id, &summary.template_id)?;
+    // Made before a passage was removed, so it can hold what the user wants gone (ADR-0095).
+    let before_removal = tx
+        .query_row(
+            "SELECT before_removal FROM summaries WHERE id = ?1",
+            params![newest],
+            |r| r.get(0),
+        )
+        .optional()?
+        .unwrap_or(false);
     let mut previous: Vec<(ActionItem, Option<String>)> = tx
         .prepare(
             "SELECT text, assignee, due, done_at FROM action_items WHERE summary_id = ?1 ORDER BY idx",
         )?
-        .query_map(params![previous], |r| {
+        .query_map(params![newest], |r| {
             let item = ActionItem {
                 text: r.get(0)?,
                 assignee: r.get(1)?,
@@ -116,9 +125,16 @@ fn insert_summary(
     let after_edit = edited.then(|| ticks_after_edit(&previous, &summary.action_items));
     // Let the schema supply created_at.
     tx.execute(
-        "INSERT INTO summaries (recording_id, template_id, content, stale)
-         VALUES (?1, ?2, ?3, ?4)",
-        params![recording_id, summary.template_id, summary.content, stale],
+        "INSERT INTO summaries (recording_id, template_id, content, stale, before_removal)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            recording_id,
+            summary.template_id,
+            summary.content,
+            stale,
+            // A correction by hand can leave the words where they are.
+            before_removal && edited
+        ],
     )?;
     let summary_id = tx.last_insert_rowid();
     let mut stmt = tx.prepare(
@@ -143,6 +159,13 @@ fn insert_summary(
             item.due,
             done_at
         ])?;
+    }
+    if before_removal {
+        tx.execute(
+            "DELETE FROM summaries WHERE recording_id = ?1 AND template_id = ?2 AND id <> ?3",
+            params![recording_id, summary.template_id, summary_id],
+        )?;
+        super::passage::owe_tidy_up(tx)?;
     }
     Ok(summary_id)
 }
@@ -888,6 +911,7 @@ impl SqliteStore {
         let tx = conn.transaction()?;
         let summary_id = insert_summary(&tx, recording_id, summary, 0, false)?;
         tx.commit()?;
+        super::passage::tidy_up_if_owed(&conn);
         Ok(summary_id)
     }
 
@@ -944,6 +968,7 @@ impl SqliteStore {
             stale,
         };
         tx.commit()?;
+        super::passage::tidy_up_if_owed(&conn);
         Ok((summary_id, saved))
     }
 
@@ -996,7 +1021,19 @@ impl SqliteStore {
         // With the ticks that were carried over.
         summary.action_items = read_action_items(&tx, summary_id)?;
         tx.commit()?;
+        super::passage::tidy_up_if_owed(&conn);
         Ok((summary_id, summary))
+    }
+
+    /// Whether `restore_previous_summary` can go back from this version.
+    pub fn has_earlier_summary(&self, summary_id: i64) -> Result<bool> {
+        Ok(self.conn().query_row(
+            "SELECT COUNT(*) > 1 FROM summaries s JOIN summaries n
+               ON n.recording_id = s.recording_id AND n.template_id = s.template_id
+             WHERE n.id = ?1",
+            params![summary_id],
+            |r| r.get(0),
+        )?)
     }
 
     /// Undo the latest redo of one template (Issue #223): delete its newest saved version and
