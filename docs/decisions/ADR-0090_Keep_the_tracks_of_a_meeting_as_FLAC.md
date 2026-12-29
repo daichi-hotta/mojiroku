@@ -6,8 +6,9 @@
 
 ## Context
 
-A meeting leaves three WAV files with 48 kHz mono sound: the microphone, the system audio, and a mix of both for
-playback. An hour takes about 1.04 GB (3 × 48,000 samples × 2 bytes × 3,600 s). The two tracks are read again only
+A meeting leaves three WAV files: the microphone, the system audio, and a mix of both for playback. With a
+microphone that gives 48 kHz mono, an hour takes about 1.04 GB (3 × 48,000 samples × 2 bytes × 3,600 s). Another
+microphone gives its own rate and channels. The two tracks are read again only
 for a new transcript, for telling speakers apart and for an export.
 
 FLAC keeps every sample. A public conversation of 11 minutes, brought to 48 kHz, takes 24% of its WAV size, and
