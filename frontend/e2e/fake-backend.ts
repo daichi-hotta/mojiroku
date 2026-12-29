@@ -660,7 +660,7 @@ export function createHandlers(): Record<string, Handler> {
         const at = text.toLowerCase().indexOf(q);
         if (text === "" || at < 0) return [];
         const end = at + q.length;
-        return [{ recording: d.recording, snippet: `${text.slice(0, at)}[${text.slice(at, end)}]${text.slice(end)}` }];
+        return [{ recording: d.recording, in_note: true, snippet: `${text.slice(0, at)}[${text.slice(at, end)}]${text.slice(end)}` }];
       });
       return [
         ...said.map((d) => ({ recording: d.recording, snippet: d.transcript.segments[0]?.text ?? "" })),

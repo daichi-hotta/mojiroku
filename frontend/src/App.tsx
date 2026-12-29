@@ -5,7 +5,7 @@ import { cx } from "@/lib/cx";
 import { clearJobStart, markJobStart, markStageStart } from "@/lib/jobClock";
 import { isJobShown } from "@/lib/jobFocus";
 import { longRecordingAction } from "@/lib/longRecording";
-import { saveNote, writeNote } from "@/lib/notes";
+import { noteIsSaved, readNote, saveNote, whenSaved, writeNote } from "@/lib/notes";
 import { copyText } from "@/lib/share";
 import { finishParticipants, type ParticipantList } from "@/lib/participants";
 import {
@@ -220,6 +220,7 @@ function App() {
     setToasts((t) => [...t, { id, message, kind, action }]);
     // Actions and errors need more time.
     if (!action?.keep) window.setTimeout(() => dropToast(id), action || kind === "error" ? 6000 : 2200);
+    return () => dropToast(id);
   }, [dropToast]);
   // Read sidebar titles synchronously for completion toasts.
   const recentsRef = useRef<RecordingRow[]>([]);
@@ -406,15 +407,15 @@ function App() {
     // Somebody who left a microphone recording while it is saved stays where they are.
     const stay = () => micOnly && routeRef.current.view !== "recording";
     // For a note that has no other place left. It stays until the user takes it.
-    const copy: ToastAction = {
+    const copy = (read: () => Promise<string>): ToastAction => ({
       label: t.note.copy,
       keep: true,
       onClick: () =>
-        void copyText(note).then(
+        void read().then(copyText).then(
           () => toast(t.note.copied, "success"),
-          (error) => toast(t.note.copyFailed(String(error)), "error", copy),
+          (error) => toast(t.note.copyFailed(String(error)), "error", copy(read)),
         ),
-    };
+    });
     try {
       const res = await (micOnly
         ? stopMicRecording(micOnly.diarize, title, translations, recordOnly, participants.names, note)
@@ -422,7 +423,11 @@ function App() {
       if (participants.refused) toast(t.participants.notSaved(participants.refused), "error");
       if (res.note_error) {
         writeNote(res.recording_id, note);
-        saveNote(res.recording_id).catch((e) => toast(`${t.note.notSaved}: ${translateError(e, t)}`, "error", copy));
+        saveNote(res.recording_id).catch((e) => {
+          // Its page can have saved a newer text in the meantime, or do it later.
+          if (noteIsSaved(res.recording_id)) return;
+          whenSaved(res.recording_id, toast(`${t.note.notSaved}: ${translateError(e, t)}`, "error", copy(() => readNote(res.recording_id))));
+        });
       }
       setMeeting({ status: "idle", startedAt: null, title: null });
       refreshRecents();
@@ -438,7 +443,7 @@ function App() {
         navigate({ view: micOnly ? "recording" : "meeting" });
         return;
       }
-      toast(translateError(e, t), "error", note.trim() ? copy : undefined);
+      toast(translateError(e, t), "error", note.trim() ? copy(async () => note) : undefined);
       setMeeting({ status: "idle", startedAt: null, title: null });
       if (!stay()) navigate({ view: "home" });
     }
@@ -495,8 +500,8 @@ function App() {
     // Resources of a meeting may already be released.
     discardingRef.current = micOnly
       ? cancelMicRecording().then(
-          () => toast(t.recording.discarded, "info"),
-          (e) => toast(translateError(e, t), "error"),
+          () => void toast(t.recording.discarded, "info"),
+          (e) => void toast(translateError(e, t), "error"),
         )
       : cancelMeetingRecording().catch(() => {});
     await discardingRef.current;
@@ -664,7 +669,7 @@ function Router({ route }: { route: Route }) {
       return <HistoryView />;
     case "detail":
       // Remount per recording to reset playback, tracking, search and stop state (#110).
-      return route.id ? <DetailView key={route.id} id={route.id} line={route.line} find={route.find} /> : <HomeView />;
+      return route.id ? <DetailView key={route.id} id={route.id} line={route.line} find={route.find} note={route.note} /> : <HomeView />;
     case "settings":
       return <SettingsView section={route.section} />;
     case "meeting":

@@ -175,6 +175,9 @@ pub struct SearchHit {
     pub recording: Recording,
     /// FTS5 snippet for trigrams, or the start of the matching text for LIKE.
     pub snippet: String,
+    /// Only the note of the user has the words (Issue #644), so the recording opens there.
+    #[serde(default)]
+    pub in_note: bool,
 }
 
 /// One mutex-protected SQLite connection suffices for desktop concurrency.

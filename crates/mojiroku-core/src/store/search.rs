@@ -124,7 +124,11 @@ fn add_name_hits(
         if let Some((start, end)) = matching {
             let list: Vec<char> = people.join(SEPARATOR).chars().collect();
             let snippet = marked(&list, start, end);
-            hits.push(SearchHit { recording, snippet });
+            hits.push(SearchHit {
+                recording,
+                snippet,
+                in_note: false,
+            });
         }
     }
     Ok(())
@@ -219,7 +223,11 @@ fn add_summary_hits(conn: &Connection, q: &str, hits: &mut Vec<SearchHit>) -> Re
         let lines: Vec<String> = lines.map(plain_line).collect();
         if let Some(snippet) = snippet_around(&one_line(&lines.join(" ")), &q) {
             found.insert(recording.id.clone());
-            hits.push(SearchHit { recording, snippet });
+            hits.push(SearchHit {
+                recording,
+                snippet,
+                in_note: false,
+            });
         }
     }
     Ok(())
@@ -243,7 +251,11 @@ fn add_note_hits(conn: &Connection, q: &str, hits: &mut Vec<SearchHit>) -> Resul
             continue;
         }
         if let Some(snippet) = snippet_around(&one_line(&r.get::<_, String>(6)?), &q) {
-            hits.push(SearchHit { recording, snippet });
+            hits.push(SearchHit {
+                recording,
+                snippet,
+                in_note: true,
+            });
         }
     }
     Ok(())
@@ -357,6 +369,7 @@ fn search_fts(conn: &Connection, q: &str) -> Result<Vec<SearchHit>> {
         Ok(SearchHit {
             recording: row_to_recording(r)?,
             snippet,
+            in_note: false,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -390,6 +403,7 @@ fn search_like(conn: &Connection, q: &str) -> Result<Vec<SearchHit>> {
         Ok(SearchHit {
             recording: row_to_recording(r)?,
             snippet,
+            in_note: false,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -572,6 +586,8 @@ mod tests {
         let hits = s.search_recordings("abc").unwrap();
         assert_eq!(hits[0].snippet, "価格を聞く [ABC]社の［見積もり］");
         assert_eq!(hits.len(), 3);
+        assert!(hits.iter().all(|h| h.in_note));
+        assert!(!s.search_recordings("見積もり").unwrap()[0].in_note);
         assert!(s.search_recordings_any(&["abc"]).unwrap().is_empty());
         let hits = s.search_recordings_any(&["見積もり", "価格"]).unwrap();
         assert_eq!(hits.len(), 1);

@@ -130,7 +130,7 @@ function TabButton({
   );
 }
 
-export function DetailView({ id, line, find }: { id: string; line?: number; find?: string }) {
+export function DetailView({ id, line, find, note }: { id: string; line?: number; find?: string; note?: boolean }) {
   const { navigate, toast, refreshRecents, meeting, meetingStarting } = useApp();
   // Only macOS keeps the sound of the app itself out of the recording of a meeting (ADR-0084).
   const playbackBlocked = isWindows && !meeting.micOnly && (meetingStarting || meeting.status === "capturing");
@@ -352,6 +352,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
   const [outlinedIdx, setOutlinedIdx] = useState(line);
   // The words searched for in the history (#614), also used once.
   const [openedFind] = useState(find);
+  const [openedNote] = useState(note);
   useEffect(() => {
     if (loading || openedLine === undefined) return;
     scrollRef.current?.querySelector(`[data-seg-idx="${openedLine}"]`)?.scrollIntoView({ block: "center" });
@@ -828,7 +829,8 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
           // Playback from the start must not scroll away from the match.
           setFollowing(false);
         }
-        setTab(!found && !line && openedLine === undefined && (d.summaries.length > 0 || inflightSummary(id)) ? "minutes" : "transcript");
+        if (openedNote && !line) setTab("note");
+        else setTab(!found && !line && openedLine === undefined && (d.summaries.length > 0 || inflightSummary(id)) ? "minutes" : "transcript");
         setLoading(false);
         // Reconcile active_job once for missed events.
         if (d.active_job) {
@@ -845,7 +847,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
     return () => {
       cancelled = true;
     };
-  }, [id, openedLine, openedFind, navigate, reconcileActiveJob]);
+  }, [id, openedLine, openedFind, openedNote, navigate, reconcileActiveJob]);
 
   // Load saved live data without blocking details. An imported file has none.
   const isLive = detail?.recording.id === id && detail.recording.source_type !== "file";

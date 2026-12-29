@@ -260,6 +260,8 @@ export function recordingState(row: RecordingRow): RecordingState {
 export interface SearchHit {
   recording: Recording;
   snippet: string;
+  /** Only the note of the user has the words (#644). */
+  in_note?: boolean;
 }
 
 /**

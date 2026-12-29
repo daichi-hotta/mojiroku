@@ -27,6 +27,8 @@ export interface Route {
   line?: number;
   /** Words to find in the transcript when the details open (#614). */
   find?: string;
+  /** Open the note of the user, because only that has the words searched for (#644). */
+  note?: boolean;
   /** Initial settings section. */
   section?: SettingsSection;
 }
@@ -97,7 +99,8 @@ export interface AppApi {
   route: Route;
   navigate: (route: Route) => void;
   /** Show toasts for two seconds or six with an action. */
-  toast: (message: string, kind?: ToastKind, action?: ToastAction) => void;
+  /** Returns what takes the message away, for one that stays. */
+  toast: (message: string, kind?: ToastKind, action?: ToastAction) => () => void;
   /** Refresh recents after recording changes. */
   refreshRecents: () => void;
   /** The running recording. */
