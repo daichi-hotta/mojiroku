@@ -191,8 +191,10 @@ fn with_sources(
         let paths: Vec<_> = sources.iter().map(|(_, file)| file.clone()).collect();
         let written = write(&paths);
         let now = find()?;
-        // What was written stays good when the audio was deleted since.
-        if now == sources || (written.is_ok() && now.is_empty()) {
+        let silenced =
+            |(n, file): &(u64, PathBuf)| mojiroku_core::audio::silence::changes(file) != *n;
+        // What was written stays good when the audio was only deleted since.
+        if now == sources || (written.is_ok() && now.is_empty() && !sources.iter().any(silenced)) {
             return written;
         }
         sources = now;
@@ -1024,7 +1026,10 @@ mod tests {
                             file: file.clone(),
                             ms: 0..1_000,
                         };
-                        prepare(&[passage]).unwrap().apply().unwrap();
+                        prepare(&[passage])
+                            .unwrap()
+                            .apply(&Default::default())
+                            .unwrap();
                     }
                     Ok(())
                 },
@@ -1033,6 +1038,25 @@ mod tests {
             let mut samples = hound::WavReader::open(&out).unwrap();
             assert!(samples.samples::<i16>().all(|s| s.unwrap() == 0), "{id}");
         }
+        // Also when the audio was deleted after that.
+        let file = dir.join("d-mic.wav");
+        crate::commands::write_wav(&file, &[0.5; 9_000], 48_000, 1).unwrap();
+        let kept = with_sources(
+            || export_sources(&dir, "d", "mic"),
+            |sources| {
+                write_sources(sources, &out, 0)?;
+                let passage = Passage {
+                    file: file.clone(),
+                    ms: 0..1_000,
+                };
+                prepare(&[passage])
+                    .unwrap()
+                    .apply(&Default::default())
+                    .unwrap();
+                std::fs::remove_file(&file).map_err(|e| e.to_string())
+            },
+        );
+        assert_eq!(kept, Err("error.recording.audio_missing".to_string()));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

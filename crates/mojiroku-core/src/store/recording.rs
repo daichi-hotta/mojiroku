@@ -1020,8 +1020,9 @@ impl SqliteStore {
         let summary_id = insert_summary(&tx, recording_id, &summary, stale, true)?;
         // With the ticks that were carried over.
         summary.action_items = read_action_items(&tx, summary_id)?;
+        // Tidying up the whole file would make every correction slow, so what is owed waits for new minutes, the
+        // next removal or the next start.
         tx.commit()?;
-        super::passage::tidy_up_if_owed(&conn);
         Ok((summary_id, summary))
     }
 

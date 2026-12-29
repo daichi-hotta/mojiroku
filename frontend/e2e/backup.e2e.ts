@@ -68,8 +68,8 @@ test("recordings that are not here come back after a question", async ({ page })
 
 test("a backup without audio says so before the question", async ({ page }) => {
   for (const [silent, text] of [
-    ["2", "This backup has no audio for them."],
-    ["1", "1 of them have no audio in the backup."],
+    ["2", "This backup has no audio for the recordings."],
+    ["1", "1 of the recordings have no audio in the backup."],
   ]) {
     const main = await settings(page, `backup=2&silent=${silent}`);
     await main.getByRole("button", { name: "Restore" }).click();
@@ -99,12 +99,85 @@ test("a history opened during the return shows what came back", async ({ page })
   await expect(main.getByText("Brought back 1", { exact: true })).toBeVisible();
 });
 
+test("terms and templates come back, and the next term does not push them out", async ({ page }) => {
+  const main = await settings(page, "backup=0&words=1");
+  await main.getByRole("button", { name: "Restore" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Restore 2 terms and 1 summary template?")).toBeVisible();
+  await dialog.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("Restored 2 terms and 1 summary template.")).toBeVisible();
+  await expect(main.getByText("Weekly notes")).toBeVisible();
+  const terms = main.getByRole("list", { name: "Terms" });
+  await expect(terms.getByRole("listitem")).toHaveCount(3);
+  await main.getByRole("textbox", { name: "New term" }).fill("Aoi");
+  await page.keyboard.press("Enter");
+  await expect(terms.getByRole("listitem")).toHaveCount(4);
+  expect((await calls(page, "change_terms")).pop()).toMatchObject({ after: ["Mojiroku", "Kanade", "Tsumugi", "Aoi"] });
+});
+
 test("a backup with nothing new and another folder are said", async ({ page }) => {
   await settings(page, "backup=0");
   await page.getByRole("button", { name: "Restore" }).click();
-  await expect(page.getByText("Every recording in this backup is already in the app.")).toBeVisible();
+  await expect(page.getByText("Everything in this backup is already in the app.")).toBeVisible();
   await settings(page, "backup=no");
   await page.getByRole("button", { name: "Restore" }).click();
   await expect(page.getByText("This is no backup.")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("terms and templates without room, damaged or not saved are said", async ({ page }) => {
+  await settings(page, "backup=0&words=full");
+  await page.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("No room is left for 2 terms and 1 summary template.")).toBeVisible();
+  await expect(page.getByText("Everything in this backup")).toHaveCount(0);
+  await settings(page, "backup=0&words=damaged");
+  await page.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("The terms and summary templates in the backup cannot be read")).toBeVisible();
+  await settings(page, "backup=0&words=unread");
+  await page.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("All recordings in this backup are already in the app. Not everything can be restored. The saved templates could not be read.")).toBeVisible();
+  await settings(page, "backup=0&words=incomplete");
+  await page.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("Some terms or summary templates could not be read when this backup was made")).toBeVisible();
+  // In the question too, when something else comes back.
+  await settings(page, "backup=2&words=full");
+  await page.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByRole("dialog").getByText("No room is left for 2 terms")).toBeVisible();
+  const main = await settings(page, "backup=2&words=fail");
+  await page.getByRole("button", { name: "Restore" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Restore" }).click();
+  // What came back is counted after the return, not before it.
+  await expect(page.getByText("Restored 2 recordings and 2 terms. Not everything can be restored. The change to your templates could not be saved")).toBeVisible();
+  await page.getByRole("navigation").getByRole("button", { name: "History" }).click();
+  await expect(main.getByText("Brought back 1", { exact: true })).toBeVisible();
+});
+
+test("a backup without the templates says so", async ({ page }) => {
+  await settings(page, "notemplates=1");
+  await make(page);
+  await expect(page.getByText("Not everything is in it. The saved templates could not be read.")).toBeVisible();
+});
+
+test("a term that is saved before the list knows the terms from a backup does not push them out", async ({ page }) => {
+  const main = await settings(page, "backup=0&words=1");
+  const terms = main.getByRole("list", { name: "Terms" });
+  await expect(terms.getByRole("listitem")).toHaveCount(1);
+  // As if they came between the last look at the settings and the save.
+  await page.evaluate(() => (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke("restore_backup"));
+  await main.getByRole("textbox", { name: "New term" }).fill("Aoi");
+  await page.keyboard.press("Enter");
+  await expect(terms.getByRole("listitem")).toHaveCount(4);
+  await expect(terms.getByRole("textbox").nth(3)).toHaveValue("Aoi");
+});
+
+test("a term that is being edited stays when something comes back", async ({ page }) => {
+  const main = await settings(page, "backup=1&words=1&slowbackup=1");
+  await main.getByRole("button", { name: "Restore" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Restore" }).click();
+  const term = main.getByRole("list", { name: "Terms" }).getByRole("textbox").first();
+  await term.fill("Mojiroku 2");
+  await page.evaluate(() => window.__e2e!.emit("e2e://backup-copied", null));
+  await expect(main.getByRole("list", { name: "Terms" }).getByRole("listitem")).toHaveCount(3);
+  await expect(term).toHaveValue("Mojiroku 2");
+  await expect(term).toBeFocused();
 });

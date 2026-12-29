@@ -1,4 +1,8 @@
 // The Japanese dictionary defines the shape of all locales.
+import type { MissingHere } from "@/lib/tauri";
+
+const missingHere = ({ recordings = 0, terms, templates }: Pick<MissingHere, "terms" | "templates"> & { recordings?: number }) =>
+  [recordings && `録音${recordings}件`, terms && `用語${terms}件`, templates && `要約テンプレート${templates}件`].filter(Boolean).join("、");
 
 const ja = {
   common: {
@@ -647,14 +651,16 @@ const ja = {
     noFormat: "この録音の音声は、一部だけを消せない形式です",
     chooseFirst: "消したい部分の、最初の行をクリックしてください。",
     chooseLast: "続きも消すときは、最後の行をクリックしてください。",
+    chooseAnew: "別の行をクリックすると、選び直せます。",
     chosen: (range: string, n: number) => `${range}（${n}行）`,
     pick: "消す行として選ぶ",
     remove: "この部分を消す",
     range: (start: string, end: string | null) => `${start} – ${end ?? "最後"}`,
     confirmTitle: (n: number, hasAudio: boolean) => (hasAudio ? `${n}行と、その音声を消しますか？` : `${n}行を消しますか？`),
-    confirmBody: ({ range, hasAudio, hasMinutes, allCaptions }: { range: string; hasAudio: boolean; hasMinutes: boolean; allCaptions: boolean }) =>
+    confirmBody: ({ range, hasAudio, hasMinutes, captionsGo }: { range: string; hasAudio: boolean; hasMinutes: boolean; captionsGo?: "all" | "some" }) =>
       (hasAudio ? `${range} の音声は無音になります。元に戻せません。` : `${range} の文字起こしを消します。元に戻せません。`) +
-      (allCaptions ? "この録音のライブ字幕とライブ翻訳は時刻がわからないため、すべて消えます。" : "") +
+      (captionsGo === "all" ? "この録音のライブ字幕とライブ翻訳は時刻がわからないため、すべて消えます。" : "") +
+      (captionsGo === "some" ? "この録音のライブ字幕とライブ翻訳のうち、時刻がわからないものも消えます。" : "") +
       (hasMinutes ? "議事録は変わらないので、消した話が入っているときは作り直してください。" : "") +
       "メモ、タイトル、書き出したファイル、バックアップにあるものは消えません。",
     removed: (n: number, hasAudio: boolean) => (hasAudio ? `${n}行と、その音声を消しました。` : `${n}行を消しました。`),
@@ -663,9 +669,9 @@ const ja = {
   // Copies of the history in a folder of the user (ADR-0094).
   backup: {
     title: "バックアップ",
-    desc: "録音、文字起こし、議事録、メモをフォルダにコピーします。音声入力の履歴と設定は含みません。",
+    desc: "録音、文字起こし、議事録、メモ、用語、要約テンプレートをフォルダにコピーします。音声入力の履歴と、ほかの設定は含みません。",
     make: "バックアップを作る",
-    restore: "録音を戻す",
+    restore: "バックアップから戻す",
     withAudio: (size: string | null) => (size === null ? "音声も含める" : `音声も含める（${size}）`),
     note: "話者を見分けるための声の特徴も含みます。フォルダを開ける人は、中身を読めます。iCloud Drive などで同期しているフォルダを選ぶと、そのサービスにもコピーが送られます。",
     choosePlace: "保存先を選ぶ",
@@ -674,13 +680,23 @@ const ja = {
     stop: "中止",
     stopped: "中止しました。コピーは残っていません。",
     made: (name: string) => `バックアップをフォルダ「${name}」に作りました。`,
-    nothingMissing: "このバックアップの録音は、すべてアプリにあります。音声だけを削除した録音に、音声は戻せません。",
-    confirmTitle: (n: number) => `${n}件の録音を戻しますか？`,
-    confirmBody: (n: number, withoutAudio: number) =>
-      "バックアップにあって、アプリにない録音です。いまアプリにある録音は変わりません。" +
-      (withoutAudio === 0 ? "" : withoutAudio === n ? "このバックアップには、音声がありません。" : `このうち${withoutAudio}件は、バックアップに音声がありません。`),
+    notAllIn: (reasons: string) => `入っていないものがあります。${reasons}`,
+    noRecordingMissing: "バックアップにある録音は、すべてアプリにあります。",
+    // What of the backup does not come back.
+    leftOver: ({ termsLeft, templatesLeft, wordsDamaged, wordsIncomplete }: Pick<MissingHere, "termsLeft" | "templatesLeft"> & { wordsDamaged?: boolean; wordsIncomplete?: boolean }) =>
+      (termsLeft + templatesLeft === 0
+        ? ""
+        : `${missingHere({ terms: termsLeft, templates: templatesLeft })}は、保存できる数を超えるため戻せません。不要なものを減らしてから、もう一度戻してください。`) +
+      (wordsDamaged ? "バックアップの用語と要約テンプレートは、ファイルを読めないため戻せません。" : "") +
+      (wordsIncomplete ? "用語か要約テンプレートの一部は、バックアップを作ったときに読めなかったため、入っていません。" : ""),
+    notAllBack: (reasons: string) => `戻せないものがあります。${reasons}`,
+    nothingMissing: "このバックアップの内容は、すべてアプリにあります。音声だけを削除した録音に、音声は戻せません。",
+    confirmTitle: (m: MissingHere) => `${missingHere(m)}を戻しますか？`,
+    confirmBody: ({ recordings: n, withoutAudio }: MissingHere) =>
+      "バックアップにあって、アプリにないものです。いまアプリにあるものは変わりません。" +
+      (withoutAudio === 0 ? "" : withoutAudio === n ? "このバックアップには、音声がありません。" : `録音のうち${withoutAudio}件は、バックアップに音声がありません。`),
     confirm: "戻す",
-    restored: (n: number) => `${n}件の録音を戻しました。`,
+    restored: (m: Parameters<typeof missingHere>[0]) => `${missingHere(m)}を戻しました。`,
   },
 
   integrations: {
@@ -823,7 +839,7 @@ const ja = {
       },
       terms: {
         group: "用語",
-        note: "文字起こしで正しく書いてほしい名前や言葉です。一覧はこの Mac に保存されます。",
+        note: "文字起こしで正しく書いてほしい名前や言葉です。一覧はこの Mac と、作ったバックアップに保存されます。",
         applies: "変更は、このあと追加する録音やファイルから使われます。",
         long: "語が多いため、下のほうの語は使われないことがあります",
         newTerm: "新しい用語",
@@ -1140,6 +1156,7 @@ const ja = {
     "error.summary.empty": "本文が空のため、保存できませんでした。",
     "error.summary.busy": "議事録や要約を作成しているため、保存できませんでした。作成が終わってから保存してください。",
     "error.passage.audio": "音声を消せませんでした。もう一度試してください",
+    "error.passage.half": "音声の一部だけが無音になり、文字起こしの行は残っています。もう一度試してください",
     "error.passage.lines": "音声は無音になりましたが、文字起こしの行を消せませんでした。もう一度試してください",
     "error.passage.format": "この録音の音声は、一部だけを消せない形式です",
     "error.segment.busy": "この録音は処理中です。いまの処理が終わってから発言を直せます",
@@ -1148,6 +1165,8 @@ const ja = {
     "error.dictation.history": "履歴のファイルを開けませんでした。mojiroku を開き直してください",
     "error.dictation.gone": "この文章は、すでに履歴から消えています",
     "error.dictation.audio_gone": "音声は3日で消えるため、もう残っていません",
+    "error.settings.save_failed": "設定を保存できませんでした（ディスクの空き容量を確認してください）",
+    "error.settings.read_failed": "設定を読めません。ファイルが壊れている可能性があります（settings.json）",
     "error.settings.dictionary_too_long": "用語は 100 個まで、1 つ 50 文字までです",
     "error.minutes_folder.none": "保存先のフォルダが選ばれていません",
     "error.minutes_folder.write": "フォルダが見つからないか、書き込めません",

@@ -5,6 +5,7 @@ import { translateError, useI18n } from "@/i18n";
 import { addSummaryTemplate, deleteSummaryTemplate, listSummaryTemplates, updateSummaryTemplate } from "@/lib/tauri";
 import type { CustomTemplate, SummaryTemplate } from "@/lib/types";
 import { Button, ConfirmDialog, Modal, ModalHeader } from "@/components/ui";
+import { onRestored } from "@/features/backup/backupWork";
 import { GroupLabel, SettingsCard } from "../SettingsView";
 
 const NAME_MAX = 40;
@@ -27,6 +28,7 @@ export function SummaryTemplates({ visible }: { visible: boolean }) {
 
   const reload = () => listSummaryTemplates().then((l) => (setList(l), setListError(null)), setListError);
   useEffect(() => void reload(), []);
+  useEffect(() => onRestored(() => void reload()), []);
   // Reload on each opening because hidden sections stay mounted.
   useEffect(() => {
     if (visible) listSummaryTemplates().then((l) => (setList(l), setListError(null)), () => {});

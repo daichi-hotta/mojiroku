@@ -5,19 +5,39 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
 
 use crate::audio::silence::changes;
 use crate::error::{CoreError, Result};
 use crate::store::{Backup, SqliteStore};
+use crate::summarize::custom::CustomTemplate;
 
 /// The files of a backup. Its database has the name that it has in the app.
 const DB: &str = crate::app_data::DB_FILE;
 const AUDIO: &str = "recordings";
+const WORDS: &str = "terms-and-templates.json";
 /// A name of an audio file starts with the id of its recording, a UUID.
 const ID_LEN: usize = 36;
 /// In the folder of the recordings, for audio that comes back. The app empties it at the start.
 pub const INCOMING: &str = ".incoming";
+
+/// What the user wrote for all recordings: it is not in the database.
+#[derive(Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Words {
+    pub terms: Vec<String>,
+    pub templates: Vec<CustomTemplate>,
+    /// Some could not be read when the backup was made, so they are not in it.
+    pub incomplete: bool,
+}
+
+/// What goes into a backup.
+pub struct Source<'a> {
+    pub store: &'a SqliteStore,
+    /// The folder of the recordings, or `None` to leave the audio out.
+    pub audio: Option<&'a Path>,
+    /// Read when all else is copied, so that it fits the minutes made meanwhile.
+    pub words: &'a dyn Fn() -> Result<Words>,
+}
 
 /// Hears how many bytes of how many are copied. `false` stops the work.
 pub type Step<'a> = &'a mut dyn FnMut(u64, u64) -> bool;
@@ -199,12 +219,14 @@ fn finish(folder: &Path, place: &Path, name: &str) -> Result<PathBuf> {
     Err(cannot_write(io::ErrorKind::AlreadyExists.into()))
 }
 
-/// Makes the folder `name` in `place`. `audio` is the folder of the recordings, or `None` to leave the audio
-/// out. `scratch` is a place on this computer for a copy of the database. `hold` keeps the files of a recording
-/// from being changed. Nothing is left of a backup that fails or is stopped.
+/// Makes the folder `name` in `place`. `scratch` is a place on this computer for a copy of the database. `hold`
+/// keeps the files of a recording from being changed. Nothing is left of a backup that fails or is stopped.
 pub fn make<G>(
-    store: &SqliteStore,
-    audio: Option<&Path>,
+    Source {
+        store,
+        audio,
+        words,
+    }: Source,
     place: &Path,
     name: &str,
     scratch: &Path,
@@ -233,7 +255,7 @@ pub fn make<G>(
         }
     }
     loop {
-        let removals = store.removals.load(Ordering::SeqCst);
+        let removals = store.removals();
         // The database after the audio: what the user deleted while the audio was copied is not in it.
         // Made on this computer first: SQLite cannot lock its file on every network disk.
         let here = tempfile::tempdir_in(scratch).map_err(cannot_write)?;
@@ -277,11 +299,17 @@ pub fn make<G>(
             }
         }
         // The lines of a passage that was removed since then are still in the copy.
-        if store.removals.load(Ordering::SeqCst) == removals {
+        if store.removals() == removals {
             break;
         }
         fs::remove_file(folder.0.join(DB)).map_err(cannot_write)?;
     }
+    let json = serde_json::to_vec_pretty(&words()?).map_err(|e| cannot_write(e.into()))?;
+    let mut file = fs::File::create_new(folder.0.join(WORDS)).map_err(cannot_write)?;
+    file.write_all(&json).map_err(cannot_write)?;
+    sync(&file).map_err(cannot_write)?;
+    // Windows does not rename a folder with an open file in it.
+    drop(file);
     copying.go_on()?;
     finish(&folder.0, place, name)
 }
@@ -295,6 +323,10 @@ pub struct Found {
     pub missing: Vec<String>,
     /// How many of them have no audio in the backup.
     pub without_audio: usize,
+    /// All that it has. None if it was made before they went along.
+    pub words: Words,
+    /// They cannot be read. That must not keep the recordings from coming back.
+    pub words_damaged: bool,
 }
 
 /// Looks into a folder from [`make`]. `scratch` is a place for a copy of its database.
@@ -308,7 +340,14 @@ pub fn open(folder: &Path, store: &SqliteStore, scratch: &Path) -> Result<Found>
     let audio = files_in(&folder.join(AUDIO)).map_err(cannot_read)?;
     let backup = SqliteStore::open_backup(&db, scratch)?;
     let missing = backup.missing_from(store)?;
+    let words = match fs::read(folder.join(WORDS)) {
+        Ok(json) => serde_json::from_slice(&json).ok(),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Some(Words::default()),
+        Err(_) => None,
+    };
     Ok(Found {
+        words_damaged: words.is_none(),
+        words: words.unwrap_or_default(),
         without_audio: missing.iter().filter(|id| !audio.contains_key(*id)).count(),
         missing,
         backup,
@@ -407,8 +446,11 @@ mod tests {
         fn make(&self, step: Step) -> Result<PathBuf> {
             let audio = self.at("audio");
             make(
-                &self.store,
-                Some(&audio),
+                Source {
+                    store: &self.store,
+                    audio: Some(&audio),
+                    words: &|| Ok(words()),
+                },
                 &self.at("disk"),
                 "mojiroku 2026-12-30",
                 self.dir.path(),
@@ -418,6 +460,18 @@ mod tests {
         }
         fn count(&self) -> usize {
             self.store.list_recordings().unwrap().len()
+        }
+    }
+
+    fn words() -> Words {
+        Words {
+            terms: vec!["文字録".into()],
+            templates: vec![CustomTemplate {
+                id: "custom:1".into(),
+                name: "週次".into(),
+                prompt: "決定事項だけ".into(),
+            }],
+            incomplete: true,
         }
     }
 
@@ -443,7 +497,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(names(&old.at("disk")), ["mojiroku 2026-12-30"]);
-        assert_eq!(names(&folder), ["mojiroku.db", "recordings"]);
+        assert_eq!(names(&folder), ["mojiroku.db", "recordings", WORDS]);
         assert_eq!(names(&folder.join(AUDIO)).len(), 4);
         assert_eq!(*steps.last().unwrap(), (78, 78));
 
@@ -498,8 +552,11 @@ mod tests {
             assert!(names(&app.at("disk")).is_empty());
         }
         let gone = make(
-            &app.store,
-            None,
+            Source {
+                store: &app.store,
+                audio: None,
+                words: &|| Ok(words()),
+            },
             &app.at("gone"),
             "x",
             app.dir.path(),
@@ -540,8 +597,11 @@ mod tests {
     fn a_backup_without_audio_brings_the_rest_back() {
         let old = App::new(&[A]);
         let folder = make(
-            &old.store,
-            None,
+            Source {
+                store: &old.store,
+                audio: None,
+                words: &|| Ok(words()),
+            },
             &old.at("disk"),
             "x",
             old.dir.path(),
@@ -549,10 +609,21 @@ mod tests {
             &mut |_, _| true,
         )
         .unwrap();
-        assert_eq!(names(&folder), ["mojiroku.db"]);
+        assert_eq!(names(&folder), ["mojiroku.db", WORDS]);
         let new = App::new(&[]);
         let found = open(&folder, &new.store, new.dir.path()).unwrap();
         assert_eq!((found.missing.len(), found.without_audio), (1, 1));
+        assert_eq!(found.words, words());
+        // One that is damaged or was made before does not keep the recordings from coming back.
+        fs::write(folder.join(WORDS), "{").unwrap();
+        let damaged = open(&folder, &new.store, new.dir.path()).unwrap();
+        assert_eq!(
+            (damaged.missing.len(), damaged.words, damaged.words_damaged),
+            (1, Words::default(), true)
+        );
+        fs::remove_file(folder.join(WORDS)).unwrap();
+        let old = open(&folder, &new.store, new.dir.path()).unwrap();
+        assert_eq!((old.missing.len(), old.words_damaged), (1, false));
         // Also without audio it can be stopped.
         let stopped = restore(&found, &new.store, &new.at("audio"), &mut |_, _| false);
         assert!(matches!(stopped, Err(CoreError::Cancelled)));
@@ -721,7 +792,10 @@ mod tests {
                         file: file.clone(),
                         ms: 0..50,
                     };
-                    prepare(&[passage]).unwrap().apply().unwrap();
+                    prepare(&[passage])
+                        .unwrap()
+                        .apply(&Default::default())
+                        .unwrap();
                 }
                 true
             })

@@ -8,6 +8,7 @@ import {
   asksOf,
   clampQuestion,
   clearStoppedAsk,
+  forgetAnswers,
   isAsking,
   stoppedAskOf,
   subscribeAsks,
@@ -62,6 +63,23 @@ describe("asks", () => {
     await first;
     off();
     expect(isAsking("rec-c")).toBe(false);
+  });
+
+  it("forgets the answers after a passage was removed, also one that is on its way", async () => {
+    const first = ask("rec-cut", "first");
+    pending.get("rec-cut")!.resolve(ANSWER);
+    await first;
+    const second = ask("rec-cut", "second");
+    forgetAnswers("rec-cut");
+    expect(asksOf("rec-cut")).toMatchObject([{ question: "second", state: "running" }]);
+    pending.get("rec-cut")!.resolve(ANSWER);
+    await second;
+    expect(asksOf("rec-cut")).toEqual([]);
+    expect(stoppedAskOf("rec-cut")).toBe("second");
+    const third = ask("rec-cut", "third");
+    pending.get("rec-cut")!.resolve(ANSWER);
+    await third;
+    expect(asksOf("rec-cut")).toMatchObject([{ question: "third", state: "answered" }]);
   });
 
   it("keeps a failure as text", async () => {

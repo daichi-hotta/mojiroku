@@ -167,6 +167,28 @@ fn clamp_dictionary(terms: &[String]) -> Vec<String> {
     kept
 }
 
+/// The terms of a backup that are not in `here`, as many as there is room for, and how many do not fit.
+pub fn missing_terms(here: &[String], from: &[String]) -> (Vec<String>, usize) {
+    let mut new = clamp_dictionary(from);
+    new.retain(|t| !here.contains(t));
+    let all = new.len();
+    new.truncate(MAX_TERMS.saturating_sub(here.len()));
+    let left = all - new.len();
+    (new, left)
+}
+
+/// The terms after a change that the window made to `before`. What was added or removed here meanwhile stays so.
+pub fn change_terms(now: &[String], before: &[String], after: Vec<String>) -> Vec<String> {
+    if now == before {
+        return after;
+    }
+    let mut terms = now.to_vec();
+    terms.retain(|t| after.contains(t) || !before.contains(t));
+    let new = after.into_iter().filter(|t| !before.contains(t));
+    terms.extend(new);
+    terms
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -257,10 +279,25 @@ impl Settings {
 
 /// Use defaults if settings.json is missing or invalid.
 pub fn load(data_dir: &Path) -> Settings {
-    let mut settings = match std::fs::read(data_dir.join(FILE)) {
-        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
-        Err(_) => Settings::default(),
-    };
+    ready(read(data_dir).unwrap_or_default())
+}
+
+/// Like [`load`], but settings that cannot be read are an error. For what must not take the defaults for the
+/// choices of the user.
+pub fn load_readable(data_dir: &Path) -> Result<Settings, String> {
+    read(data_dir).map(ready)
+}
+
+fn read(data_dir: &Path) -> Result<Settings, String> {
+    let unreadable = |e: String| format!("error.settings.read_failed: {e}");
+    match std::fs::read(data_dir.join(FILE)) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| unreadable(e.to_string())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
+        Err(e) => Err(unreadable(e.to_string())),
+    }
+}
+
+fn ready(mut settings: Settings) -> Settings {
     settings.migrate_transcribe_language();
     settings.migrate_dictation_shortcut();
     settings.dictionary = clamp_dictionary(&settings.dictionary);
@@ -276,11 +313,11 @@ pub fn lock() -> MutexGuard<'static, ()> {
 /// Write settings.json atomically through a temporary file.
 pub fn save(data_dir: &Path, settings: &Settings) -> Result<(), String> {
     let path = data_dir.join(FILE);
-    let json = serde_json::to_vec_pretty(settings).map_err(|e| format!("settings encode: {e}"))?;
+    let failed = |e: std::io::Error| format!("error.settings.save_failed: {e}");
+    let json = serde_json::to_vec_pretty(settings).map_err(|e| failed(e.into()))?;
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, &json).map_err(|e| format!("settings write: {e}"))?;
-    std::fs::rename(&tmp, &path).map_err(|e| format!("settings rename: {e}"))?;
-    Ok(())
+    std::fs::write(&tmp, &json).map_err(failed)?;
+    std::fs::rename(&tmp, &path).map_err(failed)
 }
 
 #[cfg(test)]
@@ -411,6 +448,16 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[test]
+    fn terms_of_a_backup_come_after_those_that_are_here() {
+        let list = |terms: &[&str]| terms.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+        let here = list(&["Tauri", "文字録"]);
+        let from = list(&["文字録", " Whisper ", "", "Whisper"]);
+        assert_eq!(missing_terms(&here, &from), (list(&["Whisper"]), 0));
+        let full: Vec<_> = (0..MAX_TERMS - 1).map(|i| i.to_string()).collect();
+        assert_eq!(missing_terms(&full, &list(&["a", "b"])), (list(&["a"]), 1));
+    }
+
     /// An old file has no terms, and a malformed list never stops the rest from loading.
     #[test]
     fn dictionary_loads_from_old_and_malformed_files() {
@@ -428,6 +475,29 @@ mod tests {
             assert_eq!(s.language, "en", "{json}");
             assert_eq!(s.dictionary, expected, "{json}");
         }
+    }
+
+    #[test]
+    fn settings_that_cannot_be_read_are_no_defaults_for_everybody() {
+        let dir = std::env::temp_dir().join(format!("mojiroku-settings-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(load_readable(&dir).unwrap().dictionary.is_empty());
+        std::fs::write(dir.join(FILE), "{").unwrap();
+        let e = load_readable(&dir).unwrap_err();
+        assert!(e.starts_with("error.settings.read_failed: "), "{e}");
+        assert!(load(&dir).save_recordings);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_change_of_the_terms_keeps_what_came_meanwhile() {
+        let list = |terms: &str| terms.split(' ').map(String::from).collect::<Vec<_>>();
+        let change = |now, before, after| change_terms(&list(now), &list(before), list(after));
+        assert_eq!(change("a b", "a b", "x b c"), list("x b c"));
+        // "back" came from a backup, "b" was edited to "x".
+        assert_eq!(change("a b back", "a b", "a x"), list("a back x"));
+        // "a" was removed meanwhile.
+        assert_eq!(change("b", "a b", "a b c"), list("b c"));
     }
 
     #[test]

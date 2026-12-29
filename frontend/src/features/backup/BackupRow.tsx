@@ -1,4 +1,4 @@
-// Makes a backup and brings recordings back from one, in the storage group of Settings (ADR-0094).
+// Makes a backup and brings back what is missing from one, in the storage group of Settings (ADR-0094).
 import { useState } from "react";
 import { Button, ConfirmDialog, Popover, Spinner, Toggle } from "@/components/ui";
 import { translateError, useI18n } from "@/i18n";
@@ -21,11 +21,16 @@ export function BackupRow() {
     const isStop = String(e).startsWith("error.job.canceled");
     toast(isStop ? copy.stopped : translateError(e, t), isStop ? "info" : "error");
   };
+  const reasons = (problems: string[]) => problems.map((p) => translateError(p, t)).join(" ");
+  const notBack = (m: Parameters<typeof copy.leftOver>[0] & { problems: string[] }) =>
+    copy.leftOver(m) + (m.problems.length ? copy.notAllBack(reasons(m.problems)) : "");
   const make = () =>
     runBackupWork("make", async () => {
       try {
-        const name = await makeBackup(withAudio);
-        if (name !== null) toast(copy.made(name), "success");
+        const made = await makeBackup(withAudio);
+        if (!made) return;
+        const lacks = made.problems.length ? copy.notAllIn(reasons(made.problems)) : "";
+        toast(copy.made(made.name) + lacks, lacks ? "error" : "success");
       } catch (e) {
         failed(e);
       }
@@ -34,17 +39,26 @@ export function BackupRow() {
     runBackupWork("open", async () => {
       try {
         const found = await openBackup();
-        if (found?.recordings === 0) toast(copy.nothingMissing, "info");
+        if (found && found.recordings + found.terms + found.templates === 0) {
+          const left = notBack(found);
+          toast(left ? copy.noRecordingMissing + left : copy.nothingMissing, left ? "error" : "info");
+        }
         else setFoundBackup(found);
       } catch (e) {
         failed(e);
       }
     });
   const restore = () => {
+    const what = missing!;
     setFoundBackup(null);
     void runBackupWork("restore", async () => {
       try {
-        toast(copy.restored(await restoreBackup()), "success");
+        // The terms and templates can have changed since the question.
+        const words = await restoreBackup();
+        const back = { ...words, recordings: what.recordings };
+        const left = notBack(words);
+        const anything = back.recordings + back.terms + back.templates > 0;
+        toast((anything ? copy.restored(back) : left ? "" : copy.nothingMissing) + left, left ? "error" : anything ? "success" : "info");
         refreshRecents();
         recordingsRestored();
       } catch (e) {
@@ -123,8 +137,8 @@ export function BackupRow() {
       </div>
       <ConfirmDialog
         open={missing !== null}
-        title={copy.confirmTitle(missing?.recordings ?? 0)}
-        body={copy.confirmBody(missing?.recordings ?? 0, missing?.withoutAudio ?? 0)}
+        title={missing ? copy.confirmTitle(missing) : ""}
+        body={missing ? copy.confirmBody(missing) + notBack(missing) : ""}
         confirmLabel={copy.confirm}
         tone="primary"
         onConfirm={restore}

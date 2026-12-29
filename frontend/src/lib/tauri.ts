@@ -226,7 +226,7 @@ export const removePassage = async (recordingId: string, startMs: number, endMs:
     soundChanged();
   } catch (e) {
     // Some or all of the files can be silent then. Any other refusal changed nothing.
-    if (/^error\.passage\.(audio|lines)/.test(String(e))) soundChanged();
+    if (/^error\.passage\.(audio|half|lines)/.test(String(e))) soundChanged();
     throw e;
   }
 };
@@ -357,6 +357,8 @@ export const getSettings = () => invoke<Settings>("get_settings");
 /** Persist to settings.json. */
 export const setSettings = (settings: Settings) =>
   invoke<void>("set_settings", { settings });
+/** Changes the terms from the list `before` to `after`; `setSettings` leaves them alone. Returns the saved ones, also with what a backup brought meanwhile. */
+export const changeTerms = (before: string[], after: string[]) => invoke<string[]>("change_terms", { before, after });
 
 /** Save credentials in Keychain. */
 export const setSecret = (name: string, value: string) =>
@@ -678,17 +680,36 @@ export const askForKeys = (ask: boolean) => invoke<void>("ask_for_keys", { ask }
 /** Meanwhile, pressed keys that already have a purpose come this way, because the web view never sees them. */
 export const useRegisteredKeys = (handler: (keys: string) => void) => useTauriEvent<string>("shortcuts://pressed", handler);
 
-/** Asks for a place and makes a backup there. The name of its folder, or null when the user cancelled. */
-export const makeBackup = (audio: boolean) => invoke<string | null>("make_backup", { audio });
-export interface MissingRecordings {
+export interface MadeBackup {
+  /** The name of its folder. */
+  name: string;
+  /** Why the terms or the summary templates are not in it. */
+  problems: string[];
+}
+/** Asks for a place and makes a backup there. Null when the user cancelled. */
+export const makeBackup = (audio: boolean) => invoke<MadeBackup | null>("make_backup", { audio });
+export interface MissingHere {
   recordings: number;
   /** Those of them whose audio is not in the backup. */
   withoutAudio: number;
+  terms: number;
+  templates: number;
+  /** Those for which the app has no room. */
+  termsLeft: number;
+  templatesLeft: number;
+  /** The terms and templates of the backup cannot be read. */
+  wordsDamaged: boolean;
+  /** Some could not be read when the backup was made, so they are not in it. */
+  wordsIncomplete: boolean;
+  /** Why terms or templates of the backup cannot be compared with those here. They are not counted. */
+  problems: string[];
 }
-/** Asks for a backup. Which recordings of it are not here, or null when the user cancelled. */
-export const openBackup = () => invoke<MissingRecordings | null>("open_backup");
-/** Brings the recordings back that `openBackup` found. */
-export const restoreBackup = () => invoke<number>("restore_backup");
+/** What came back beside the recordings. `problems`: why terms or templates did not. */
+export type RestoredWords = Pick<MissingHere, "terms" | "templates" | "termsLeft" | "templatesLeft" | "problems">;
+/** Asks for a backup. How much of it is not here, or null when the user cancelled. */
+export const openBackup = () => invoke<MissingHere | null>("open_backup");
+/** Brings back what `openBackup` found, the recordings first. */
+export const restoreBackup = () => invoke<RestoredWords>("restore_backup");
 export const closeBackup = () => invoke<void>("close_backup");
 export const stopBackup = () => invoke<boolean>("stop_backup");
 export const onBackupProgress = (handler: (p: Progress) => void) =>

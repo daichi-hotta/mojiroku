@@ -660,9 +660,13 @@ export function createHandlers(): Record<string, Handler> {
       const translations = translation === "done" ? segments.map((s) => ({ source_text: s.text, translation: text(s) })) : [];
       return { translations, untranslated: segments.length - translations.length, job };
     },
+    // ?lonetranslation: one of them has no caption.
     list_live_translations: (a) =>
       a.id === "rec-1"
-        ? [{ source_id: 1, source_text: "Let's start with the beta release plan.", target: "ja", translation: "では、ベータ版のリリース計画から始めましょう。" }]
+        ? [
+            { source_id: 1, source_text: "Let's start with the beta release plan.", target: "ja", translation: "では、ベータ版のリリース計画から始めましょう。" },
+            ...(urlFlag("lonetranslation") ? [{ source_id: 9, source_text: "See you.", target: "ja", translation: "ではまた。" }] : []),
+          ]
         : [],
     // ?draft: the untranscribed recording also has captions saved during a meeting, so its
     // detail screen shows them as a draft transcript.
@@ -950,10 +954,11 @@ export function createHandlers(): Record<string, Handler> {
       return changes.length;
     },
     // `?cutfail=1`: the audio cannot be written. `?cutfail=lines`: it is silent, but the lines stay.
+    // `?cutfail=half`: a part of it is silent.
     // `?slowcut=1` waits until the test emits e2e://cut.
     remove_passage: async (a) => {
       const fails = new URLSearchParams(location.search).get("cutfail");
-      if (fails) throw fails === "lines" ? "error.passage.lines: fake" : "error.passage.audio: fake";
+      if (fails) throw `error.passage.${fails === "1" ? "audio" : fails}: fake`;
       if (urlFlag("slowcut")) await new Promise<void>((done) => void listen("e2e://cut", () => done()));
       const d = find(a.recordingId);
       if (!d) throw "error.recording.not_found";
@@ -1083,11 +1088,17 @@ export function createHandlers(): Record<string, Handler> {
       if (urlFlag("nosettings")) throw "error.settings.read_failed: fake";
       return { ...db.settings };
     },
-    set_settings: (a) => {
+    change_terms: (a) => {
+      const [before, after] = [a.before as string[], a.after as string[]];
+      const kept = db.settings.dictionary.filter((x) => after.includes(x) || !before.includes(x));
+      const same = db.settings.dictionary.join("\n") === before.join("\n");
+      const terms = same ? after : [...kept, ...after.filter((x) => !before.includes(x))];
       // Rust's limits on the terms (settings::clean_dictionary); "Unsaveable" stands in for a refused term.
-      const terms = (a.settings as Settings).dictionary ?? [];
       if (terms.length > 100 || terms.some((x) => Array.from(x).length > 50 || x === "Unsaveable"))
         throw "error.settings.dictionary_too_long";
+      return (db.settings.dictionary = terms);
+    },
+    set_settings: (a) => {
       // Stands in for keys that macOS does not give to the app.
       const { dictation_enabled: dictates, dictation_shortcut: keys } = a.settings as Settings;
       if (dictates && keys === "Control+Shift+Space" && urlFlag("keystaken")) throw "error.dictation.shortcut";
@@ -1102,7 +1113,7 @@ export function createHandlers(): Record<string, Handler> {
       if (nosave === "1" || (nosave === "once" && db.saves++ === 0)) throw "fake: no space left";
       if (new URLSearchParams(location.search).get("recordkeystaken") === "once") db.recordKeysTaken = false;
       const before = db.settings.transcribe_language;
-      db.settings = { ...(a.settings as Settings), minutes_folder: db.settings.minutes_folder };
+      db.settings = { ...(a.settings as Settings), minutes_folder: db.settings.minutes_folder, dictionary: db.settings.dictionary };
       // As in Rust, only a changed transcription language saved during a meeting also changes the
       // meeting (ADR-0061); saving another setting keeps the language the switch chose (#357).
       const stt = db.settings.transcribe_language;
@@ -1190,9 +1201,11 @@ export function createHandlers(): Record<string, Handler> {
     // Export and integrations
     export_text_file: () => true,
     export_docx: () => true,
-    // `?backup=N`: the chosen backup has N recordings that are not here, `?silent=N` of them without audio. `?backup=no`:
-    // it is another folder. `?slowopen=1` reads the backup until the test emits e2e://backup-read.
-    // `?slowbackup=1` copies until the test emits e2e://backup-copied or the user stops it.
+    // `?backup=N`: the chosen backup has N recordings that are not here, `?silent=N` of them without audio, and with
+    // `?words=1` two terms and a template. `?backup=no`: it is another folder. `?slowopen=1` reads the backup until the test emits e2e://backup-read.
+    // `?words=full`: no room for them. `?words=damaged`: they cannot be read. `?words=incomplete`: some could not be read for the backup. `?words=fail`: the template
+    // cannot be saved. `?words=unread`: the templates that are here cannot be read.
+    // `?notemplates=1`: the templates cannot be read for the backup. `?slowbackup=1` copies until the test emits e2e://backup-copied or the user stops it.
     make_backup: async () => {
       if (urlFlag("nofolder")) return null;
       if (urlFlag("slowbackup")) {
@@ -1202,14 +1215,17 @@ export function createHandlers(): Record<string, Handler> {
           db.stopBackup = () => stop("error.job.canceled");
         });
       }
-      return "mojiroku 2026-12-30";
+      return { name: "mojiroku 2026-12-30", problems: urlFlag("notemplates") ? ["error.template.unreadable: fake"] : [] };
     },
     open_backup: async () => {
       const backup = new URLSearchParams(location.search).get("backup") ?? "0";
       if (backup === "no") throw "error.backup.unreadable";
       if (urlFlag("slowopen")) await new Promise<void>((done) => void listen("e2e://backup-read", () => done()));
       const withoutAudio = Number(new URLSearchParams(location.search).get("silent") ?? 0);
-      return urlFlag("nofolder") ? null : { recordings: Number(backup), withoutAudio };
+      const words = new URLSearchParams(location.search).get("words");
+      const [termsLeft, templatesLeft] = words === "full" ? [2, 1] : [0, 0];
+      const [terms, templates] = words === "1" || words === "fail" ? [2, 1] : [0, 0];
+      return urlFlag("nofolder") ? null : { recordings: Number(backup), withoutAudio, terms, templates, termsLeft, templatesLeft, wordsDamaged: words === "damaged", wordsIncomplete: words === "incomplete", problems: words === "unread" ? ["error.template.unreadable: fake"] : [] };
     },
     // `?slowbackup=1` as above.
     restore_backup: async () => {
@@ -1221,7 +1237,16 @@ export function createHandlers(): Record<string, Handler> {
         db.recordings.push(back);
         audioBytes.set(back.recording.id, 100_000_000);
       }
-      return n;
+      if (new URLSearchParams(location.search).get("words") === "fail") {
+        db.settings.dictionary = [...db.settings.dictionary, "Kanade", "Tsumugi"];
+        return { terms: 2, templates: 0, termsLeft: 0, templatesLeft: 0, problems: ["error.template.save_failed: fake"] };
+      }
+      if (urlFlag("words")) {
+        db.settings.dictionary = [...db.settings.dictionary, "Kanade", "Tsumugi"];
+        templates = [...templates, { id: "tpl-back", name: "Weekly notes", prompt: "Only the decisions." }];
+      }
+      const [terms, templatesBack] = new URLSearchParams(location.search).get("words") === "1" ? [2, 1] : [0, 0];
+      return { terms, templates: templatesBack, termsLeft: 0, templatesLeft: 0, problems: [] };
     },
     close_backup: () => null,
     stop_backup: () => (db.stopBackup(), true),

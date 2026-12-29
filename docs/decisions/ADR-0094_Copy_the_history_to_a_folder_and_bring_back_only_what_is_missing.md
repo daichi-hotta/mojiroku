@@ -19,9 +19,17 @@ copying a hidden folder by hand. The history can now delete many recordings at o
 - **The audio is copied first and the database last.** A recording deleted during the copy is taken out again, and one
   that was made meanwhile is added. The files of a recording are held only until they are open, so that a long copy
   keeps nobody waiting.
+- **Terms and summary templates go along** in `terms-and-templates.json`, because they are the user's own words and are
+  not in the database. They are read last, so that they fit the minutes made during the copy. A folder without the
+  file, or with a damaged one, still brings its recordings back, and the app says when it is damaged. If the terms or
+  templates cannot be read for the backup, it is made without them, the message says so, and the file notes it for the
+  day it is used.
 - **Bringing back only adds.** Recordings that the app does not have come back with everything that belongs to them,
   under their old ID. A recording that is here stays as it is, whatever the backup says. The app asks first and says how
-  many there are. All of them come back or none.
+  many there are. All of them come back or none. Terms and templates are added after them, below those that are here
+  and only as many as fit. The question says how many do not. If they cannot be saved, the recordings stay and the
+  message says so. A template with a known ID is not added again. One with the same name and text under another ID is,
+  because the minutes that come back know their template by its ID.
 - **A person saved on both computers becomes one.** Two entries for one voice would leave neither clearly the nearest,
   and nobody would be named by voice any more. Somebody who comes with a backup and has the name and the voice of a
   person who is here is joined with that person. The voices must agree as much as for naming by voice (ADR-0058).
@@ -46,7 +54,8 @@ copying a hidden folder by hand. The history can now delete many recordings at o
 
 - A backup holds the voice embeddings and is not encrypted. Settings and the privacy policy say so.
 - A recording that somebody asked to have deleted stays in older backups. The privacy policy says so.
-- The dictation history, the settings, the terms and the summary templates are not in a backup.
+- The dictation history and the other settings are not in a backup.
+- A term or a template that was deleted here comes back too. The question says how many there are.
 - A recording that comes back no longer knows its file in the folder for minutes (ADR-0092). The next save writes a
   new file beside the old one.
 - A person of the speaker library comes back only with a recording that knows them.
