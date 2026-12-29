@@ -14,7 +14,7 @@ import {
 import type { Dictation } from "@/lib/types";
 import { cx } from "@/lib/cx";
 import { SearchIcon, SettingsIcon, XIcon } from "@/components/icons";
-import { Button, ConfirmDialog, Drawer, IconButton, Toggle } from "@/components/ui";
+import { Button, ConfirmDialog, DialogTitle, Drawer, IconButton, Toggle } from "@/components/ui";
 import { DictationRow } from "./DictationRow";
 import { byDay, withFirstPage, withOpen } from "./dictations";
 import { DictationSettings, keyOptions } from "./DictationSettings";
@@ -290,7 +290,7 @@ export function DictationView() {
       {/* Escape closes the question first and the settings after it. */}
       <Drawer open={showsSettings} onClose={() => question === null && setShowsSettings(false)}>
         <div className="flex items-center justify-between border-b border-line px-5 py-4">
-          <h2 className="text-[15px] font-bold text-ink">{td.settingsTitle}</h2>
+          <DialogTitle>{td.settingsTitle}</DialogTitle>
           <IconButton label={t.common.close} onClick={() => setShowsSettings(false)}><XIcon size={16} /></IconButton>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">{settings}</div>

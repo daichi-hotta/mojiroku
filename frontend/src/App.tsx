@@ -570,7 +570,8 @@ function App() {
     <AppCtx.Provider
       value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, startMic, silencedCount, withoutMic, setWithoutMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, setMeetingParticipants, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
     >
-      <div className="flex h-screen w-screen overflow-hidden bg-bg text-body">
+      {/* A dialog makes this part unreachable (components/ui.tsx). */}
+      <div id="mj-app" className="flex h-screen w-screen overflow-hidden bg-bg text-body">
         <Sidebar recents={recents} activeJobIds={activeJobIds} />
         <main id="mj-main" className="relative min-w-0 flex-1 overflow-y-auto">
           <Router route={route} />
@@ -591,7 +592,7 @@ function App() {
       )}
 
       {/* Toasts */}
-      <div className="pointer-events-none fixed bottom-5 left-1/2 z-[60] flex -translate-x-1/2 flex-col items-center gap-2">
+      <div role="status" className="pointer-events-none fixed bottom-5 left-1/2 z-[60] flex -translate-x-1/2 flex-col items-center gap-2">
         {toasts.map((t) => (
           <div
             key={t.id}

@@ -149,6 +149,11 @@ const ja = {
     deleteManyTitle: (n: number) => `${n}件の録音を削除しますか？`,
     deleteManyBody: (n: number) => `${n}件の録音と、その文字起こし・要約をすべて削除します。元に戻せません。`,
     deleteLeft: (n: number, reason: string) => `${n}件を削除できませんでした。最初の理由：${reason}`,
+    transcribeChosen: "文字起こし",
+    transcribeStarted: (n: number, left: number, reason: string) =>
+      (n === 0 ? "文字起こしを始められませんでした。" : `${n}件の文字起こしを始めました。`) +
+      (left > 0 ? `${left}件は除きました。` : "") +
+      (reason && `最初の理由：${reason}`),
   },
 
   // Initial model setup (#112).

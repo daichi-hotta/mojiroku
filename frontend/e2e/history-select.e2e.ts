@@ -59,6 +59,7 @@ test("the keyboard ticks a card, and Escape closes the question before it leaves
   await main.getByRole("button", { name: "Delete", exact: true }).click();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(main.getByRole("button", { name: "Delete", exact: true })).toBeFocused();
   await expect(box).toBeChecked();
   await page.keyboard.press("Escape");
   await expect(box).toHaveCount(0);
@@ -68,14 +69,90 @@ test("the keyboard cannot change the choice behind the question", async ({ page 
   const main = await choose(page);
   await main.getByRole("button", { name: "Select all" }).click();
   await main.getByRole("button", { name: "Delete", exact: true }).press("Enter");
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("Delete 3 recordings?");
-  // Go through everything that Tab reaches: it is the dialog or outside the history.
+  const dialog = page.getByRole("dialog", { name: "Delete 3 recordings?" });
+  await expect(dialog).toBeFocused();
+  // Go through everything that Tab reaches: it is only the dialog.
   for (let i = 0; i < 30; i++) {
     await page.keyboard.press("Tab");
-    expect(await page.evaluate(() => !!document.activeElement?.closest("main"))).toBe(false);
+    expect(await page.evaluate(() => !!document.activeElement?.closest("#mj-app"))).toBe(false);
   }
   await dialog.getByRole("button", { name: "Delete" }).click();
   await expect(dialog).toHaveCount(0);
   expect(await deleted(page)).toEqual(["rec-1", "rec-2", "rec-3"]);
+});
+
+const started = (page: Page) =>
+  page.evaluate(() => window.__e2e!.calls.filter((c) => c.cmd === "transcribe_recording").map((c) => (c.args as { recordingId: string }).recordingId));
+// The dialog of a deletion covers the sidebar, but the menu bar can still open another view.
+const reopen = async (page: Page) => {
+  for (const name of ["Settings", "History"]) {
+    await page.getByRole("navigation").getByRole("button", { name }).dispatchEvent("click");
+    await expect(page.getByRole("main").getByRole("heading", { name: "History" })).toHaveCount(name === "History" ? 1 : 0);
+  }
+};
+
+test("a history opened again during a deletion loses the deleted recordings at its end", async ({ page }) => {
+  const main = await choose(page, "/?keeps=1");
+  await main.getByRole("button", { name: "Select all" }).click();
+  await main.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+  await expect.poll(() => deleted(page)).toEqual(["rec-1"]);
+  await reopen(page);
+  // The first load is over, so only the end of the deletion can remove them.
+  await expect(main.getByText("3 items")).toBeVisible();
+  // Meanwhile nothing else is started or deleted from here.
+  await main.getByRole("button", { name: "More" }).first().click();
+  await expect(page.getByRole("menuitem", { name: "Delete" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(main.locator(".group").getByRole("button", { name: "Transcribe" })).toBeDisabled();
+  await page.evaluate(() => window.__e2e!.emit("e2e://release-delete", null));
+  await expect(main.getByText("1 item", { exact: true })).toBeVisible();
+  await expect(main.getByRole("button", { name: "Interview notes" })).toBeVisible();
+});
+
+test("a chosen recording without its audio is left out, and the other is started once", async ({ page }) => {
+  const main = await choose(page, "/?noaudio=1&waiting=1");
+  await main.getByRole("checkbox", { name: "Weekly product sync" }).check();
+  await main.getByRole("checkbox", { name: "Lecture audio" }).check();
+  const start = main.getByRole("button", { name: "Transcribe", exact: true });
+  await start.dblclick();
+  // The fake backend holds the start: the bar is busy, and Escape does not leave the mode.
+  await expect(main.locator("[aria-busy=true]")).toBeVisible();
+  await expect(start).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(main.getByText("2 selected")).toBeVisible();
+  await page.evaluate(() => window.__e2e!.emit("e2e://release-start", null));
+
+  await expect(page.getByText("Transcription started for 1 recording. 1 left out. First reason: This recording's audio")).toBeVisible();
+  await expect(main.getByText("0 selected")).toBeVisible();
+  await expect(main.locator("[aria-busy=true]")).toHaveCount(0);
+  expect(await started(page)).toEqual(["rec-1"]);
+});
+
+test("a history opened again during a start is busy until its end", async ({ page }) => {
+  const main = await choose(page, "/?waiting=1");
+  await main.getByRole("button", { name: "Select all" }).click();
+  await main.getByRole("button", { name: "Transcribe", exact: true }).click();
+  await expect.poll(() => started(page)).toEqual(["rec-1"]);
+  await reopen(page);
+  await main.getByRole("button", { name: "Select", exact: true }).click();
+  await expect(main.locator("[aria-busy=true]")).toBeVisible();
+  await page.evaluate(() => window.__e2e!.emit("e2e://release-start", null));
+  await expect(main.getByText("Processing")).toHaveCount(2);
+  await expect(main.locator("[aria-busy=true]")).toHaveCount(0);
+  expect(await started(page)).toEqual(["rec-1", "rec-3"]);
+});
+
+test("a chosen recording that was started elsewhere meanwhile is not started again", async ({ page }) => {
+  const main = await choose(page, "/?waiting=1");
+  await main.getByRole("button", { name: "Select all" }).click();
+  await main.getByRole("button", { name: "Transcribe", exact: true }).click();
+  await expect.poll(() => started(page)).toEqual(["rec-1"]);
+  await reopen(page);
+  await main.getByRole("button", { name: "Lecture audio" }).click();
+  await main.getByRole("button", { name: "Transcribe", exact: true }).click();
+  await expect.poll(() => started(page)).toEqual(["rec-1", "rec-3"]);
+  await page.evaluate(() => window.__e2e!.emit("e2e://release-start", null));
+  await expect(page.getByText("Transcription started for 1 recording. 2 left out.")).toBeVisible();
+  expect(await started(page)).toEqual(["rec-1", "rec-3"]);
 });

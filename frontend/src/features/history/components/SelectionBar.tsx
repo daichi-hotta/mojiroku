@@ -5,16 +5,21 @@ import { Button, Spinner } from "@/components/ui";
 export function SelectionBar({
   count,
   busy,
+  canTranscribe,
   allChosen,
   onSelectAll,
+  onTranscribe,
   onDelete,
   onDone,
 }: {
   count: number;
   busy: boolean;
+  /** One of the chosen recordings waits for a transcript. */
+  canTranscribe: boolean;
   /** Every recording shown is chosen, or none is shown. */
   allChosen: boolean;
   onSelectAll: () => void;
+  onTranscribe: () => void;
   onDelete: () => void;
   onDone: () => void;
 }) {
@@ -30,6 +35,9 @@ export function SelectionBar({
       </span>
       <Button size="sm" onClick={onSelectAll} disabled={busy || allChosen}>
         {t.history.selectAll}
+      </Button>
+      <Button size="sm" onClick={onTranscribe} disabled={busy || !canTranscribe}>
+        {t.history.transcribeChosen}
       </Button>
       <Button size="sm" variant="destructive" onClick={onDelete} disabled={busy || count === 0}>
         {t.common.delete}

@@ -152,6 +152,11 @@ const en: Dict = {
       `${n} recordings, along with their transcripts and summaries, will be deleted. This cannot be undone.`,
     deleteLeft: (n: number, reason: string) =>
       `${n === 1 ? "1 recording" : `${n} recordings`} could not be deleted. First reason: ${reason}`,
+    transcribeChosen: "Transcribe",
+    transcribeStarted: (n: number, left: number, reason: string) =>
+      (n === 0 ? "No transcription started." : `Transcription started for ${n === 1 ? "1 recording" : `${n} recordings`}.`) +
+      (left > 0 ? ` ${left} left out.` : "") +
+      (reason && ` First reason: ${reason}`),
   },
 
   setup: {
