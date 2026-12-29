@@ -12,9 +12,9 @@ All of them count time from the first sample.
 
 ## Decision
 
-- **The capture goes on, and silence takes the place of the sound** in `SharedPcm::push`, the one place through
-  which the sound of the microphone and of the computer goes. The sound of a pause reaches neither the disk nor the
-  live captions.
+- **The capture goes on, and silence takes the place of the sound** as soon as the app gets it: in `SharedPcm::push` for
+  the microphone and for the sound of a Mac, in `Track::block` of `system_audio/loopback.rs` for that of a PC. The sound
+  of a pause reaches neither the disk nor the live captions.
 - **The clock goes on too.** The times in the transcript are those of the meeting, and playback has a silent part.
 - **A pause is easy to see**: a line on the page of the recording, and the sidebar on every page says 「一時停止中」. After
   ten minutes, and every ten minutes after that, a notification reminds of it, because a forgotten pause loses the
@@ -28,7 +28,8 @@ All of them count time from the first sample.
 
 ## Consequences
 
-- Code that holds sound back before `SharedPcm::push` must silence it on its own, or it comes out after the pause. On
-  Windows the timeline that mixes the output devices does so (`system_audio/loopback.rs`).
+- Code that holds sound back before it goes to `SharedPcm` silences it when it comes and then uses `push_waited`. With
+  `push` the sound just before a pause would be lost. The timeline that mixes the output devices of Windows is the only
+  such place.
 - macOS shows its sign for a microphone in use also during a pause.
 - A pause takes space until the tracks are FLAC. The file for playback keeps it.

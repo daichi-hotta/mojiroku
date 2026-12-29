@@ -242,7 +242,7 @@ export const ja: PrivacyPolicyCopy = {
     bullets: [
       "録音してよいかどうかの確認は、利用者の責任で行ってください。国や地域によっては通話や会議の録音に同席者全員の同意が必要ですが、mojiroku は同意の取得を代行しません。",
       "書き出しやクラウド要約を使うと、同席者の発言も送信先へ渡ります。誰の情報をどこへ出すのかを確認したうえで操作してください。AI アプリを MCP で接続すると、以降の会議もアプリが参照した際に提供元へ渡るため、接続前にあらかじめ確認してください。",
-      "同席者から削除を求められた場合は、該当する録音をアプリの履歴から削除してください。同じ名前が付いた録音がほかにもあるときは、本人が話している録音は同様に削除し、声が似ていた別人に誤って付いただけであれば名前だけを削除してください。なお、作成済みの議事録や要約に入った名前は、話者名を消しても残ります。それも残したくない場合は録音ごと削除してください。最後に、話者ライブラリに登録されている名前も必ず削除してください。当方で保持しているデータはありません。",
+      "同席者から削除を求められた場合は、該当する録音をアプリの履歴から削除してください。同じ名前が付いた録音がほかにもあるときは、本人が話している録音は同様に削除し、声が似ていた別人に誤って付いただけであれば名前だけを削除してください。なお、作成済みの議事録や要約に入った名前は、話者名を消しても残ります。それも残したくない場合は録音ごと削除してください。残す録音の参加者やメモにその人の名前がある場合は、そこからも削除してください。最後に、話者ライブラリに登録されている名前も必ず削除してください。当方で保持しているデータはありません。",
     ],
   },
   broker: {
@@ -576,7 +576,7 @@ export const en: PrivacyPolicyCopy = {
       "If you use an export or a cloud summary, other people's words go to that destination too. Check whose information you are sending, and where, before you act. If you connect an AI app through MCP, later meetings also go to its provider whenever the app looks them up. Consider this before you connect one.",
     ],
     bullets: [
-      "If someone asks you to delete their data, delete that recording from the app's history. If other recordings show the same name, delete those in which the person speaks too, and only clear the name where it is another person with a similar voice. Clearing a name does not remove it from minutes and summaries already made. To remove it there too, delete that recording as well. Then delete the name from the speaker library as well. We hold nothing of it.",
+      "If someone asks you to delete their data, delete that recording from the app's history. If other recordings show the same name, delete those in which the person speaks too, and only clear the name where it is another person with a similar voice. Clearing a name does not remove it from minutes and summaries already made. To remove it there too, delete that recording as well. If the name is among the participants or in the notes of a recording you keep, remove it there too. Then delete the name from the speaker library as well. We hold nothing of it.",
     ],
   },
   broker: {

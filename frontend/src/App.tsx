@@ -123,6 +123,11 @@ function App() {
   });
   const meetingRef = useRef(meeting);
   meetingRef.current = meeting;
+  // The ref at once, so that a late answer of an earlier call does not bring the recording back.
+  const endMeeting = useCallback(() => {
+    meetingRef.current = { status: "idle", startedAt: null, title: null };
+    setMeeting(meetingRef.current);
+  }, []);
   // Block repeated starts synchronously while waiting on permission checks.
   const startingRef = useRef(false);
   // Disable competing home cards during startup.
@@ -440,7 +445,7 @@ function App() {
           shown(toast(`${t.note.notSaved}: ${translateError(e, t)}`, "error", action));
         });
       }
-      setMeeting({ status: "idle", startedAt: null, title: null });
+      endMeeting();
       refreshRecents();
       const open = () => navigate({ view: "detail", id: res.recording_id });
       if (stay()) toast(t.recording.saved, "success", { label: t.job.open, onClick: open });
@@ -455,7 +460,7 @@ function App() {
         return;
       }
       toast(translateError(e, t), "error", note.trim() ? copy(async () => note) : undefined);
-      setMeeting({ status: "idle", startedAt: null, title: null });
+      endMeeting();
       if (!stay()) navigate({ view: "home" });
     }
   }, [toast, refreshRecents, navigate, t]);
@@ -524,7 +529,7 @@ function App() {
     const { micOnly } = meetingRef.current;
     translation.reset();
     setLiveSnapshot(null);
-    setMeeting({ status: "idle", startedAt: null, title: null });
+    endMeeting();
     // Resources of a meeting may already be released.
     discardingRef.current = micOnly
       ? cancelMicRecording().then(
