@@ -1,6 +1,7 @@
 // The keys that start and stop a recording while another app is in front.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/i18n";
+import { recordShortcutWorks } from "@/lib/tauri";
 import type { Settings } from "@/lib/types";
 import { keysLabel } from "../dictationKeys";
 import { SelectRow } from "../SettingsView";
@@ -17,22 +18,28 @@ export function RecordKeys({
 }: {
   keys: string;
   visible: boolean;
-  onChange: (patch: Pick<Settings, "record_shortcut">) => void;
+  onChange: (patch: Pick<Settings, "record_shortcut">, onSaved: () => void) => void;
 }) {
   const { t } = useI18n();
   const tk = t.settings.general.recordKeys;
   const [waits, setWaits] = useState(false);
   const stopWaiting = useCallback(() => setWaits(false), []);
+  // Another app may hold the saved keys since the start.
+  const [works, setWorks] = useState(true);
+  const look = useCallback(() => {
+    recordShortcutWorks().then(setWorks).catch(() => {});
+  }, []);
   // The section stays mounted while another one is shown, and must not take keys there.
   useEffect(() => {
-    if (!visible) stopWaiting();
-  }, [visible, stopWaiting]);
+    if (visible) look();
+    else stopWaiting();
+  }, [visible, look, stopWaiting]);
   const save = useRef(onChange);
   save.current = onChange;
   const choose = useCallback((next: string) => {
     setWaits(false);
-    save.current({ record_shortcut: next });
-  }, []);
+    save.current({ record_shortcut: next }, look);
+  }, [look]);
 
   const values = keys && !COMBINATIONS.includes(keys) ? [...COMBINATIONS, keys] : COMBINATIONS;
   return (
@@ -50,6 +57,7 @@ export function RecordKeys({
         last
       />
       {waits && visible && <KeyRecorder onKeys={choose} onCancel={stopWaiting} />}
+      {!works && !waits && <p className="border-t border-line px-4 py-3 text-[12px] text-amber">{tk.refused}</p>}
     </>
   );
 }

@@ -215,7 +215,7 @@ function GeneralSection({ visible }: { visible: boolean }) {
             keys={cfg.record_shortcut}
             visible={visible}
             // Keys that macOS refuses must not stay in the list as if they worked.
-            onChange={(p) => patch(p, undefined, { record_shortcut: cfg.record_shortcut })}
+            onChange={(p, onSaved) => patch(p, onSaved, true)}
           />
         )}
       </SettingsCard>

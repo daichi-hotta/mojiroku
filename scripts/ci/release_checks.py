@@ -86,9 +86,12 @@ CHECKS = [
         " clipboard is as before. ⌘C and ⌘Tab with the right ⌘ still work and type nothing. The display"
         " may appear for a moment, with its two sounds. The page lists each text, plays its audio and transcribes"
         " it again. What is dictated into a password field is not in the list."
+        " Choose keys for recording in the settings and press them twice in another app: a recording starts, then"
+        " it is saved."
         " The runner cannot give the permission.",
         [
             "src-tauri/src/dictation/*",
+            "src-tauri/src/shortcuts.rs",
             "src-tauri/sounds/*",
             "src-tauri/src/commands/settings.rs",
             "src-tauri/src/settings.rs",
@@ -98,6 +101,7 @@ CHECKS = [
             *TRANSCRIPTION,
             "frontend/src/features/dictation/*",
             "frontend/src/features/settings/*ictation*",
+            "frontend/src/features/settings/components/*Key*",
         ],
         {
             "tauri-plugin-global-shortcut",

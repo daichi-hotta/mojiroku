@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useI18n } from "@/i18n";
+import { askForKeys, useRegisteredKeys } from "@/lib/tauri";
 import { Button } from "@/components/ui";
 import { pressedKeys } from "../dictationKeys";
 
@@ -10,6 +11,11 @@ export function KeyRecorder({ alone: allowedAlone, onKeys, onCancel }: {
   onCancel: () => void;
 }) {
   const { t } = useI18n();
+  useEffect(() => {
+    void askForKeys(true).catch(() => {});
+    return () => void askForKeys(false).catch(() => {});
+  }, []);
+  useRegisteredKeys(onKeys);
   useEffect(() => {
     let alone: string | null = null;
     const down = (e: KeyboardEvent) => {

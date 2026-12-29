@@ -1,11 +1,12 @@
 //! The key combinations that macOS gives to the app while another one is in front: one is held for
 //! dictation (ADR-0065), one starts and stops a recording.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use tauri::plugin::TauriPlugin;
-use tauri::{AppHandle, Wry};
+use tauri::{AppHandle, Emitter, Manager, Wry};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 use crate::settings::Settings;
@@ -22,6 +23,37 @@ pub(crate) enum Purpose {
 /// What is registered for dictation and for recording.
 static REGISTERED: Mutex<[Option<Shortcut>; 2]> = Mutex::new([None; 2]);
 
+/// The settings screen waits for the keys that the user wants to choose.
+static ASKED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn ask_for_keys(ask: bool) {
+    ASKED.store(ask, Ordering::Relaxed);
+}
+
+/// macOS does not show the web view keys that are registered, so the settings screen would not learn
+/// of them, and they would record or dictate. In another app they work as ever.
+fn answers_the_settings(app: &AppHandle) -> bool {
+    ASKED.load(Ordering::Relaxed)
+        && app
+            .get_webview_window("main")
+            .is_some_and(|main| main.is_focused().unwrap_or(false))
+}
+
+/// The keys as the settings screen and settings.json write them.
+fn notation(keys: &Shortcut) -> String {
+    [
+        (Modifiers::CONTROL, "Control+"),
+        (Modifiers::ALT, "Alt+"),
+        (Modifiers::SHIFT, "Shift+"),
+        (Modifiers::SUPER, "Super+"),
+    ]
+    .iter()
+    .filter(|(modifier, _)| keys.mods.contains(*modifier))
+    .map(|(_, name)| *name)
+    .collect::<String>()
+        + &keys.key.to_string()
+}
+
 fn registered() -> [Option<Shortcut>; 2] {
     *REGISTERED.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -35,7 +67,9 @@ pub(crate) fn plugin() -> TauriPlugin<Wry> {
         .with_handler(|app, keys, event| {
             let [dictates, records] = registered();
             let pressed = event.state == ShortcutState::Pressed;
-            if dictates.as_ref() == Some(keys) {
+            if pressed && answers_the_settings(app) {
+                let _ = app.emit("shortcuts://pressed", notation(keys));
+            } else if dictates.as_ref() == Some(keys) {
                 dictation::follow_keys(app, pressed, Instant::now());
             } else if records.as_ref() == Some(keys) && pressed {
                 tray::toggle_recording(app);
@@ -95,7 +129,12 @@ fn recording_keys(settings: &Settings) -> Result<Option<Shortcut>, String> {
     }
 }
 
-/// Registers the saved keys for recording at startup.
+/// Whether macOS gives the app the keys of the setting, which may be none.
+pub(crate) fn works(settings: &Settings) -> bool {
+    recording_keys(settings) == Ok(registered()[Purpose::Recording as usize])
+}
+
+/// Registers the saved keys for recording at startup. The settings screen says if that failed.
 pub(crate) fn setup(app: &AppHandle, settings: &Settings) {
     let done = recording_keys(settings).and_then(|keys| replace(app, Purpose::Recording, keys));
     if let Err(e) = done {
@@ -108,10 +147,8 @@ pub(crate) fn change(app: &AppHandle, old: &Settings, new: &Settings) -> Result<
     if old.record_shortcut == new.record_shortcut {
         // They may be free again since the start. Other settings are saved here too, so this must
         // not fail.
-        if let Ok(Some(keys)) = recording_keys(new) {
-            if !has(Purpose::Recording, keys) {
-                let _ = replace(app, Purpose::Recording, Some(keys));
-            }
+        if !works(new) {
+            let _ = recording_keys(new).and_then(|keys| replace(app, Purpose::Recording, keys));
         }
         return Ok(());
     }
@@ -130,6 +167,19 @@ mod tests {
         }
         for keys in ["", "KeyD", "Shift+KeyD", "Super+KeyV", "MetaLeft"] {
             assert!(key_combination(keys).is_none(), "{keys}");
+        }
+    }
+
+    /// The settings screen gets the keys in the notation that it saves.
+    #[test]
+    fn keys_are_written_as_the_settings_write_them() {
+        for keys in [
+            "Control+Alt+KeyR",
+            "Alt+Shift+Digit2",
+            "Shift+Super+Space",
+            "F6",
+        ] {
+            assert_eq!(notation(&key_combination(keys).unwrap()), keys);
         }
     }
 

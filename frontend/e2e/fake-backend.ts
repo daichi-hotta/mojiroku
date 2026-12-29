@@ -104,7 +104,8 @@ function seed() {
     transcribe_language: "en",
     auto_record_prompt: false,
     call_record_prompt: false,
-    record_shortcut: "",
+    // `recordkeystaken=1`: another app holds the saved keys.
+    record_shortcut: urlFlag("recordkeystaken") ? "Control+Shift+KeyR" : "",
     local_summary_model: "",
     // `cohere=1`: a transcription model that takes no terms (#625).
     transcription_model: urlFlag("cohere") ? "cohere-transcribe-2.0-Q4_K_M.gguf" : "",
@@ -460,6 +461,8 @@ export function createHandlers(): Record<string, Handler> {
       return newJob("rec-3");
     },
     set_tray_recording: () => null,
+    ask_for_keys: () => null,
+    record_shortcut_works: () => !(db.settings.record_shortcut === "Control+Shift+KeyR" && urlFlag("recordkeystaken")),
     start_mic_recording: () => {
       db.meetingLanguage = db.settings.transcribe_language === "ja" ? "ja" : "en";
       return null;

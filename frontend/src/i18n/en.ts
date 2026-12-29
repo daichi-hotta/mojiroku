@@ -790,6 +790,7 @@ const en: Dict = {
         title: "Keys to start and stop a recording",
         desc: "They work in any app: press them to start recording a meeting, and again to stop and save it.",
         none: "None",
+        refused: "These keys could not be used, so they start no recording. Choose others.",
       },
       silentEvents: {
         title: "Events without a prompt",

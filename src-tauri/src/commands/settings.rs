@@ -54,6 +54,25 @@ pub(crate) fn set_settings(
     Ok(())
 }
 
+/// The settings screen waits for keys to choose, or does so no longer.
+#[tauri::command]
+pub(crate) fn ask_for_keys(ask: bool) {
+    #[cfg(target_os = "macos")]
+    crate::shortcuts::ask_for_keys(ask);
+    #[cfg(not(target_os = "macos"))]
+    let _ = ask;
+}
+
+/// Whether the keys that start and stop a recording work, which is also so when none are chosen.
+#[tauri::command]
+pub(crate) fn record_shortcut_works(app: AppHandle) -> Result<bool, String> {
+    let settings = load_settings(&app)?;
+    #[cfg(target_os = "macos")]
+    return Ok(crate::shortcuts::works(&settings));
+    #[cfg(not(target_os = "macos"))]
+    Ok(settings.record_shortcut.is_empty())
+}
+
 /// Allow only known credential slots from the webview.
 fn is_known_secret(name: &str) -> bool {
     name == secrets::NOTION_TOKEN_KEY
