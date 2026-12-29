@@ -683,11 +683,12 @@ const ja = {
     notAllIn: (reasons: string) => `入っていないものがあります。${reasons}`,
     noRecordingMissing: "バックアップにある録音は、すべてアプリにあります。",
     // What of the backup does not come back.
-    leftOver: ({ termsLeft, templatesLeft, wordsDamaged }: Pick<MissingHere, "termsLeft" | "templatesLeft"> & { wordsDamaged?: boolean }) =>
+    leftOver: ({ termsLeft, templatesLeft, wordsDamaged, wordsIncomplete }: Pick<MissingHere, "termsLeft" | "templatesLeft"> & { wordsDamaged?: boolean; wordsIncomplete?: boolean }) =>
       (termsLeft + templatesLeft === 0
         ? ""
         : `${missingHere({ terms: termsLeft, templates: templatesLeft })}は、保存できる数を超えるため戻せません。不要なものを減らしてから、もう一度戻してください。`) +
-      (wordsDamaged ? "バックアップの用語と要約テンプレートは、ファイルを読めないため戻せません。" : ""),
+      (wordsDamaged ? "バックアップの用語と要約テンプレートは、ファイルを読めないため戻せません。" : "") +
+      (wordsIncomplete ? "用語か要約テンプレートの一部は、バックアップを作ったときに読めなかったため、入っていません。" : ""),
     notAllBack: (reasons: string) => `戻せないものがあります。${reasons}`,
     nothingMissing: "このバックアップの内容は、すべてアプリにあります。音声だけを削除した録音に、音声は戻せません。",
     confirmTitle: (m: MissingHere) => `${missingHere(m)}を戻しますか？`,
@@ -838,7 +839,7 @@ const ja = {
       },
       terms: {
         group: "用語",
-        note: "文字起こしで正しく書いてほしい名前や言葉です。一覧はこの Mac に保存されます。",
+        note: "文字起こしで正しく書いてほしい名前や言葉です。一覧はこの Mac と、作ったバックアップに保存されます。",
         applies: "変更は、このあと追加する録音やファイルから使われます。",
         long: "語が多いため、下のほうの語は使われないことがあります",
         newTerm: "新しい用語",
@@ -1164,6 +1165,7 @@ const ja = {
     "error.dictation.history": "履歴のファイルを開けませんでした。mojiroku を開き直してください",
     "error.dictation.gone": "この文章は、すでに履歴から消えています",
     "error.dictation.audio_gone": "音声は3日で消えるため、もう残っていません",
+    "error.settings.save_failed": "設定を保存できませんでした（ディスクの空き容量を確認してください）",
     "error.settings.read_failed": "設定を読めません。ファイルが壊れている可能性があります（settings.json）",
     "error.settings.dictionary_too_long": "用語は 100 個まで、1 つ 50 文字までです",
     "error.minutes_folder.none": "保存先のフォルダが選ばれていません",

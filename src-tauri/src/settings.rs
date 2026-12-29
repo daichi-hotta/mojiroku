@@ -313,11 +313,11 @@ pub fn lock() -> MutexGuard<'static, ()> {
 /// Write settings.json atomically through a temporary file.
 pub fn save(data_dir: &Path, settings: &Settings) -> Result<(), String> {
     let path = data_dir.join(FILE);
-    let json = serde_json::to_vec_pretty(settings).map_err(|e| format!("settings encode: {e}"))?;
+    let failed = |e: std::io::Error| format!("error.settings.save_failed: {e}");
+    let json = serde_json::to_vec_pretty(settings).map_err(|e| failed(e.into()))?;
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, &json).map_err(|e| format!("settings write: {e}"))?;
-    std::fs::rename(&tmp, &path).map_err(|e| format!("settings rename: {e}"))?;
-    Ok(())
+    std::fs::write(&tmp, &json).map_err(failed)?;
+    std::fs::rename(&tmp, &path).map_err(failed)
 }
 
 #[cfg(test)]

@@ -18,10 +18,11 @@ pub(crate) fn change_terms(
     after: Vec<String>,
 ) -> Result<Vec<String>, String> {
     let _changing = settings::lock();
-    let mut now = load_settings(&app)?;
+    let data_dir = resolve_app_data_dir(&app)?;
+    // With the defaults in place of a file that cannot be read, all of `before` would seem to be removed.
+    let mut now = settings::load_readable(&data_dir)?;
     let terms = settings::change_terms(&now.dictionary, &before, after);
     now.dictionary = settings::clean_dictionary(&terms)?;
-    let data_dir = resolve_app_data_dir(&app)?;
     std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
     settings::save(&data_dir, &now)?;
     Ok(now.dictionary)
@@ -37,11 +38,13 @@ pub(crate) fn set_settings(
 ) -> Result<(), String> {
     let _changing = settings::lock();
     let old = load_settings(&app);
-    // Only `change_terms` changes them, because the window can have an older list.
-    settings.dictionary = match &old {
-        Ok(old) => old.dictionary.clone(),
-        Err(_) => Vec::new(),
-    };
+    // Only `change_terms` changes them, because the window can have an older list. If the file cannot be read, that
+    // list is all there is.
+    settings.dictionary =
+        match resolve_app_data_dir(&app).and_then(|dir| settings::load_readable(&dir)) {
+            Ok(old) => old.dictionary,
+            Err(_) => settings::clean_dictionary(&settings.dictionary)?,
+        };
     settings.minutes_folder = match &old {
         Ok(old) => old.minutes_folder.clone(),
         Err(_) => String::new(),

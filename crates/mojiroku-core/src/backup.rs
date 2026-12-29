@@ -26,6 +26,8 @@ pub const INCOMING: &str = ".incoming";
 pub struct Words {
     pub terms: Vec<String>,
     pub templates: Vec<CustomTemplate>,
+    /// Some could not be read when the backup was made, so they are not in it.
+    pub incomplete: bool,
 }
 
 /// What goes into a backup.
@@ -469,6 +471,7 @@ mod tests {
                 name: "週次".into(),
                 prompt: "決定事項だけ".into(),
             }],
+            incomplete: true,
         }
     }
 

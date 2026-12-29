@@ -117,12 +117,15 @@ impl SqliteStore {
         )?;
 
         // Somebody can be heard without getting a line, because another voice was there longer. Nothing says when
-        // that was, so it counts as during the passage.
+        // that was, so it counts as during the passage, also when the user gave them a line since.
         let without_a_line: Vec<String> = tx
             .prepare(
                 "SELECT speaker_id FROM speaker_embeddings e WHERE recording_id = ?1
-                   AND NOT EXISTS (SELECT 1 FROM segments
-                                    WHERE recording_id = ?1 AND speaker_id = e.speaker_id)
+                   AND NOT EXISTS (SELECT 1 FROM segments s
+                                    WHERE s.recording_id = ?1 AND s.speaker_id = e.speaker_id
+                                      AND NOT EXISTS (SELECT 1 FROM speaker_corrections c
+                                                       WHERE c.recording_id = ?1 AND c.idx = s.idx
+                                                         AND c.predicted IS NOT e.speaker_id))
                    AND NOT EXISTS (SELECT 1 FROM speaker_corrections
                                     WHERE recording_id = ?1 AND predicted = e.speaker_id)",
             )?
@@ -479,6 +482,29 @@ mod tests {
             let left = column::<String>(&s, &format!("SELECT speaker_id FROM {table}"));
             assert!(!left.contains(&"S9".to_string()), "{table}: {left:?}");
         }
+    }
+
+    #[test]
+    fn a_voice_that_got_a_line_only_by_hand_loses_its_voiceprint() {
+        let s = store();
+        s.conn()
+            .execute_batch(
+                "INSERT INTO speakers (recording_id, speaker_id, label) VALUES ('r', 'S9', 'S9');
+                 INSERT INTO speaker_embeddings VALUES ('r', 'S9', x'0000803f', 'm', 9);
+                 DELETE FROM speaker_corrections;
+                 INSERT INTO speaker_corrections (recording_id, idx, predicted, corrected)
+                   SELECT 'r', 0, speaker_id, 'S9' FROM segments WHERE recording_id = 'r' AND idx = 0;
+                 UPDATE segments SET speaker_id = 'S9' WHERE recording_id = 'r' AND idx = 0;",
+            )
+            .unwrap();
+        s.remove_passage("r", 8_000..12_000, 1, || Ok(())).unwrap();
+        let has = |table: &str| {
+            column::<String>(&s, &format!("SELECT speaker_id FROM {table}"))
+                .contains(&"S9".to_string())
+        };
+        assert!(!has("speaker_embeddings"));
+        // The line is still theirs.
+        assert!(has("speakers"));
     }
 
     #[test]

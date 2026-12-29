@@ -699,6 +699,8 @@ export interface MissingHere {
   templatesLeft: number;
   /** The terms and templates of the backup cannot be read. */
   wordsDamaged: boolean;
+  /** Some could not be read when the backup was made, so they are not in it. */
+  wordsIncomplete: boolean;
   /** Why terms or templates of the backup cannot be compared with those here. They are not counted. */
   problems: string[];
 }

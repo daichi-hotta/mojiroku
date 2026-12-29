@@ -21,7 +21,9 @@ copying a hidden folder by hand. The history can now delete many recordings at o
   keeps nobody waiting.
 - **Terms and summary templates go along** in `terms-and-templates.json`, because they are the user's own words and are
   not in the database. They are read last, so that they fit the minutes made during the copy. A folder without the
-  file, or with a damaged one, still brings its recordings back, and the app says when it is damaged.
+  file, or with a damaged one, still brings its recordings back, and the app says when it is damaged. If the terms or
+  templates cannot be read for the backup, it is made without them, the message says so, and the file notes it for the
+  day it is used.
 - **Bringing back only adds.** Recordings that the app does not have come back with everything that belongs to them,
   under their old ID. A recording that is here stays as it is, whatever the backup says. The app asks first and says how
   many there are. All of them come back or none. Terms and templates are added after them, below those that are here

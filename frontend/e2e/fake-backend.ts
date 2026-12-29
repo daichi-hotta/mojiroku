@@ -1203,7 +1203,7 @@ export function createHandlers(): Record<string, Handler> {
     export_docx: () => true,
     // `?backup=N`: the chosen backup has N recordings that are not here, `?silent=N` of them without audio, and with
     // `?words=1` two terms and a template. `?backup=no`: it is another folder. `?slowopen=1` reads the backup until the test emits e2e://backup-read.
-    // `?words=full`: no room for them. `?words=damaged`: they cannot be read. `?words=fail`: the template
+    // `?words=full`: no room for them. `?words=damaged`: they cannot be read. `?words=incomplete`: some could not be read for the backup. `?words=fail`: the template
     // cannot be saved. `?words=unread`: the templates that are here cannot be read.
     // `?notemplates=1`: the templates cannot be read for the backup. `?slowbackup=1` copies until the test emits e2e://backup-copied or the user stops it.
     make_backup: async () => {
@@ -1225,7 +1225,7 @@ export function createHandlers(): Record<string, Handler> {
       const words = new URLSearchParams(location.search).get("words");
       const [termsLeft, templatesLeft] = words === "full" ? [2, 1] : [0, 0];
       const [terms, templates] = words === "1" || words === "fail" ? [2, 1] : [0, 0];
-      return urlFlag("nofolder") ? null : { recordings: Number(backup), withoutAudio, terms, templates, termsLeft, templatesLeft, wordsDamaged: words === "damaged", problems: words === "unread" ? ["error.template.unreadable: fake"] : [] };
+      return urlFlag("nofolder") ? null : { recordings: Number(backup), withoutAudio, terms, templates, termsLeft, templatesLeft, wordsDamaged: words === "damaged", wordsIncomplete: words === "incomplete", problems: words === "unread" ? ["error.template.unreadable: fake"] : [] };
     },
     // `?slowbackup=1` as above.
     restore_backup: async () => {

@@ -17,10 +17,15 @@ fn all_changes() -> MutexGuard<'static, HashMap<PathBuf, u64>> {
     CHANGES.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// How often this file was silenced since the start. A copy that was made before the last time is out of date.
+/// How often this file, or the WAV file that it was made from, was silenced since the start. A copy that was made before the last time is out of date.
 /// Waits while a file is being silenced, so nobody takes the new number and still reads the old sound.
 pub fn changes(file: &Path) -> u64 {
-    all_changes().get(file).copied().unwrap_or(0)
+    all_changes().get(&sound(file)).copied().unwrap_or(0)
+}
+
+/// What the count belongs to. A track that became a FLAC file (ADR-0090) is still the same sound.
+fn sound(file: &Path) -> PathBuf {
+    file.with_extension("")
 }
 
 /// A file of a recording and the passage in the time of that file.
@@ -99,18 +104,19 @@ impl Prepared {
         let files = self.wavs.iter().map(|(wav, _)| wav);
         let mut files = files.chain(self.flacs.iter().map(|part| &part.flac));
         let mut counts = all_changes();
-        let old = |part: &Part| part.changes != counts.get(&part.flac).copied().unwrap_or(0);
+        let old =
+            |part: &Part| part.changes != counts.get(&sound(&part.flac)).copied().unwrap_or(0);
         if files.any(|file| !file.is_file()) || self.flacs.iter().any(old) {
             return Err(CoreError::Cancelled);
         }
         for (wav, frames) in &self.wavs {
             // Also when it fails halfway: a copy that is being made may hold the old samples.
-            *counts.entry(wav.clone()).or_default() += 1;
+            *counts.entry(sound(wav)).or_default() += 1;
             silence_wav(wav, frames, begun)?;
         }
         for part in &self.flacs {
             make_writable(&part.flac)?;
-            *counts.entry(part.flac.clone()).or_default() += 1;
+            *counts.entry(sound(&part.flac)).or_default() += 1;
             std::fs::rename(&part.part, &part.flac).map_err(io)?;
             begun.set(true);
         }
@@ -214,6 +220,19 @@ mod tests {
             .filter(|(_, s)| **s == [0, 0])
             .map(|(i, _)| i)
             .collect()
+    }
+
+    #[test]
+    fn a_track_keeps_its_count_as_a_flac_file() {
+        let (dir, wav, _) = folder("count");
+        let before = changes(&wav);
+        let flac = flac::copy_of(&wav).unwrap().take_the_place().unwrap();
+        let prepared = prepare(&[passage(&flac, 0..500)]).unwrap();
+        prepared.apply(&Cell::default()).unwrap();
+        std::fs::remove_file(&flac).unwrap();
+        // For an export that read the WAV file before all of this.
+        assert_eq!(changes(&wav), before + 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

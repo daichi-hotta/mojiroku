@@ -39,7 +39,8 @@ somebody asked to have deleted. Until now only the whole recording or all of its
 - **The audio goes first, then the lines.** If the app ends in between, the lines are still there, and doing it again
   finishes the work. The message says when only the lines, or a part of the audio, are left to do.
 - **Without audio only the lines go.** A user who deleted the audio before can still remove what was said.
-- **A copy that is being made is checked.** Each file has a count of how often it was silenced. The FLAC copy of a track
+- **A copy that is being made is checked.** Each file has a count of how often it was silenced, which a
+  track keeps when it becomes a FLAC file. The FLAC copy of a track
   and a backup compare it and do their work again. A backup also copies the database again when a passage was removed
   meanwhile. A title that is being made is dropped when lines went, and minutes do not begin with lines that are gone.
 

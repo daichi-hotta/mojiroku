@@ -136,6 +136,9 @@ test("terms and templates without room, damaged or not saved are said", async ({
   await settings(page, "backup=0&words=unread");
   await page.getByRole("button", { name: "Restore" }).click();
   await expect(page.getByText("All recordings in this backup are already in the app. Not everything can be restored. The saved templates could not be read.")).toBeVisible();
+  await settings(page, "backup=0&words=incomplete");
+  await page.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("Some terms or summary templates could not be read when this backup was made")).toBeVisible();
   // In the question too, when something else comes back.
   await settings(page, "backup=2&words=full");
   await page.getByRole("button", { name: "Restore" }).click();

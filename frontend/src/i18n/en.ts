@@ -692,11 +692,12 @@ const en: Dict = {
     made: (name: string) => `The backup is in the folder "${name}".`,
     notAllIn: (reasons) => ` Not everything is in it. ${reasons}`,
     noRecordingMissing: "All recordings in this backup are already in the app.",
-    leftOver: ({ termsLeft, templatesLeft, wordsDamaged }) =>
+    leftOver: ({ termsLeft, templatesLeft, wordsDamaged, wordsIncomplete }) =>
       (termsLeft + templatesLeft === 0
         ? ""
         : ` No room is left for ${missingHere({ terms: termsLeft, templates: templatesLeft })}. Delete some that you do not need, then restore again.`) +
-      (wordsDamaged ? " The terms and summary templates in the backup cannot be read, so they do not come back." : ""),
+      (wordsDamaged ? " The terms and summary templates in the backup cannot be read, so they do not come back." : "") +
+      (wordsIncomplete ? " Some terms or summary templates could not be read when this backup was made, so they are not in it." : ""),
     notAllBack: (reasons) => ` Not everything can be restored. ${reasons}`,
     nothingMissing: "Everything in this backup is already in the app. Audio that was deleted on its own does not come back.",
     confirmTitle: (m) => `Restore ${missingHere(m)}?`,
@@ -847,7 +848,7 @@ const en: Dict = {
       },
       terms: {
         group: "Terms",
-        note: "Names and words that transcription should write correctly. The list stays on this Mac.",
+        note: "Names and words that transcription should write correctly. The list is saved on this Mac and in backups that you make.",
         applies: "A change applies to recordings and files added after it.",
         long: "The list is long, so terms near the end may not be used",
         newTerm: "New term",
@@ -1167,6 +1168,7 @@ const en: Dict = {
     "error.dictation.history": "The history could not be opened. Open mojiroku again",
     "error.dictation.gone": "This text is no longer in the history",
     "error.dictation.audio_gone": "The audio is no longer there. It is deleted after 3 days",
+    "error.settings.save_failed": "The settings could not be saved (check the free disk space)",
     "error.settings.read_failed": "The settings could not be read. The file may be damaged (settings.json)",
     "error.settings.dictionary_too_long": "Use up to 100 terms, each up to 50 characters",
     "error.minutes_folder.none": "No folder is chosen for the minutes",

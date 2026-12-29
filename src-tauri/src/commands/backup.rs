@@ -57,6 +57,8 @@ pub(crate) struct Missing {
     templates_left: usize,
     /// The terms and templates of the backup cannot be read.
     words_damaged: bool,
+    /// Some could not be read when the backup was made, so they are not in it.
+    words_incomplete: bool,
     /// Why terms or templates of the backup cannot be compared with those here. They are not counted.
     problems: Vec<String>,
 }
@@ -155,9 +157,14 @@ pub(crate) fn make_backup(
             audio: audio.then_some(rec_dir.as_path()),
             words: &|| {
                 let mut problems = problems.borrow_mut();
+                let (terms, templates) = (
+                    or_problem(terms(&app), &mut problems),
+                    or_problem(templates(&app), &mut problems),
+                );
                 Ok(Words {
-                    terms: or_problem(terms(&app), &mut problems),
-                    templates: or_problem(templates(&app), &mut problems),
+                    terms,
+                    templates,
+                    incomplete: !problems.is_empty(),
                 })
             },
         },
@@ -190,6 +197,7 @@ pub(crate) fn open_backup(
     let Words {
         terms: old_terms,
         templates: old_templates,
+        incomplete,
     } = &backup.words;
     let mut problems = Vec::new();
     let (mut new_terms, mut new_templates) = ((0, 0), (0, 0));
@@ -215,6 +223,7 @@ pub(crate) fn open_backup(
         terms_left: new_terms.1,
         templates_left: new_templates.1,
         words_damaged: backup.words_damaged,
+        words_incomplete: *incomplete,
         problems,
     };
     if missing.recordings + missing.terms + missing.templates > 0 {
