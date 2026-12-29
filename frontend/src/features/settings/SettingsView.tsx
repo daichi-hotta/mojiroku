@@ -537,8 +537,7 @@ function ModelStorage({ downloads, visible }: { downloads: Record<string, ModelD
     void reload();
   }, [doneKey]);
 
-  if (!models) return null;
-  const rows = groupModelRows(models);
+  const rows = groupModelRows(models ?? []);
   const total = rows.reduce((sum, r) => sum + r.bytes, 0);
   const labels = t.settings.models.storage.labels;
   const nameOf = (row: ModelRow) => (row.label === "other" ? row.key : labels[row.label]);
@@ -564,7 +563,7 @@ function ModelStorage({ downloads, visible }: { downloads: Record<string, ModelD
       <div className="relative rounded-card border border-border bg-surface">
         <div className="flex items-center gap-4 px-4 py-3">
           <div className="min-w-0 flex-1 text-[13px] font-semibold text-ink">
-            {t.settings.models.storage.total(formatModelBytes(total))}
+            {t.settings.models.storage.total(models ? formatModelBytes(total) : "–")}
           </div>
           {rows.length > 0 && (
             <Popover

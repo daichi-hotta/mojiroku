@@ -171,6 +171,30 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
   const [audioToDelete, setAudioToDelete] = useState<AudioToDelete | null>(null);
   // Known to have no audio, unlike before the first answer.
   const [audioGone, setAudioGone] = useState(false);
+  // Counts the reads, so that a late answer changes nothing for another recording.
+  const audioRead = useRef(0);
+  const readAudio = useCallback(() => {
+    const read = ++audioRead.current;
+    // Audio is optional: without an answer nothing changes.
+    recordingAudioSrc(id)
+      .then((src) => {
+        if (read !== audioRead.current) return;
+        setAudioSrc(src);
+        if (!src) {
+          setPlaying(false);
+          setPlayMs(0);
+        }
+      })
+      .catch(() => {});
+    recordingAudioExports(id)
+      .then((a) => {
+        if (read !== audioRead.current) return;
+        const kept = a.kinds.length > 0 || a.notWav;
+        setHasAudioFile(kept);
+        setAudioGone(!kept);
+      })
+      .catch(() => {});
+  }, [id]);
   // Follow AudioPlayer position in the transcript (#110).
   const playerRef = useRef<AudioPlayerHandle>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -576,10 +600,8 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
       .catch(() => {
         /* Keep existing content on refresh failure. */
       });
-    recordingAudioSrc(id)
-      .then(setAudioSrc)
-      .catch(() => {});
-  }, [id, closeOffer]);
+    readAudio();
+  }, [id, closeOffer, readAudio]);
 
   // Reconcile jobs missed between fetching details and subscribing.
   const reconcileActiveJob = useCallback(
@@ -767,21 +789,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
     // Reset local selection without changing the saved preference.
     setTranscribeDiarizeState(getDiarizePref());
     // Load playback URLs independently of the main view.
-    recordingAudioSrc(id)
-      .then((src) => {
-        if (!cancelled) setAudioSrc(src);
-      })
-      .catch(() => {
-        /* Audio is optional. */
-      });
-    recordingAudioExports(id)
-      .then((a) => {
-        if (cancelled) return;
-        const kept = a.kinds.length > 0 || a.notWav;
-        setHasAudioFile(kept);
-        setAudioGone(!kept);
-      })
-      .catch(() => {});
+    readAudio();
     getRecording(id)
       .then((d) => {
         if (cancelled) return;
@@ -1152,6 +1160,8 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
     } catch (e) {
       toast(translateError(e, t), "error");
       setDeleting(false);
+      // A part of the audio can be gone.
+      readAudio();
     }
   };
 
@@ -1244,7 +1254,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
   // Hide follow-up actions during processing (ADR-0024).
   const canTranscribe = !processing && !hasTranscript;
   const canDiarize =
-    !processing && hasTranscript && speakers.length === 0 && !isMeetingSource(rec.source_type);
+    !processing && !audioGone && hasTranscript && speakers.length === 0 && !isMeetingSource(rec.source_type);
   // Existing speakers can be re-analysed, including meetings (remote track only; Issue #102).
   // A meeting with no speaker rows (its earlier run found no remote turns) can also retry.
   const canRediarize =
@@ -1314,13 +1324,6 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
       toast(translateError(e, t), "error");
     }
   };
-  const onAudioDeleted = () => {
-    setAudioSrc(null);
-    setPlaying(false);
-    setPlayMs(0);
-    setHasAudioFile(false);
-    setAudioGone(true);
-  };
 
   const moreItems: MoreMenuItem[] = [
     { label: t.history.rename, onSelect: beginEditTitle, disabled: generatingTitle },
@@ -1383,7 +1386,9 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
     </div>
   ) : null;
 
-  const transcribeButton = (
+  const transcribeButton = audioGone ? (
+    <span className="text-[12px] text-muted">{t.detail.share.audioMissing}</span>
+  ) : (
     <button
       onClick={() => void startTranscribe()}
       disabled={starting}
@@ -1924,7 +1929,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
                 <div className="mb-4 flex items-center justify-between gap-4 rounded-card border border-amber/35 bg-amber/8 px-4 py-3">
                   <span className="text-[13px] text-sub">{page.draftNote}</span>
                   <span className="flex shrink-0 items-center gap-4">
-                    {!isMeetingSource(rec.source_type) && diarizeChoice}
+                    {!isMeetingSource(rec.source_type) && !audioGone && diarizeChoice}
                     {transcribeButton}
                   </span>
                 </div>
@@ -1974,7 +1979,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
             <div className="flex flex-col items-center gap-3 py-16 text-center">
               <div className="text-[15px] font-semibold text-ink">{page.untranscribedTitle}</div>
               {transcribeButton}
-              {diarizeChoice}
+              {!audioGone && diarizeChoice}
             </div>
           ) : (
             <EmptyState title={t.detail.noTranscriptTitle} />
@@ -2079,7 +2084,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
         recordingId={id}
         onSeek={seekMinutes}
       />
-      <DeleteAudioDialog target={audioToDelete} onDeleted={onAudioDeleted} onClose={() => setAudioToDelete(null)} />
+      <DeleteAudioDialog target={audioToDelete} onSettled={readAudio} onClose={() => setAudioToDelete(null)} />
       <ConfirmDialog
         open={confirmCancel}
         title={t.job.cancelConfirmTitle}

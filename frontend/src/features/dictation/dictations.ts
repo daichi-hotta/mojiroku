@@ -87,6 +87,9 @@ const CONTRACTION = /['’](?:m|ll|ve|d|re|t)$/i;
 /** Words that have a capital letter only for their place in the sentence. */
 const EVERYDAY = /^(?:an?|the|this|that|these|those|i|we|you|he|she|it|they|my|our|your|his|her|its|their|is|are|and|but|or|so|if|in|on|at|for|to|with|please|let|yes|no|not|what|when|where|who|why|how|there|here)$/i;
 const SENTENCE_START = /(?:^|\n|[.!?。！？]["'”’)」]*|["“])\s*$/;
+const JAPANESE = "[\\p{Script=Han}\\p{Script=Katakana}\\p{Script=Hiragana}ー]";
+const JAPANESE_START = new RegExp(`^\\s*${JAPANESE}`, "u");
+const JAPANESE_END = new RegExp(`${JAPANESE}\\s*$`, "u");
 const TITLE = /\b(?:Dr|Mr|Mrs|Ms|Prof|St)\.\s*$/;
 
 type Span = { start: number; end: number };
@@ -110,15 +113,25 @@ function newPart(run: Span, words: (Span & { isNew: boolean })[], text: string):
   return { start: parts[from].start, end: parts[to].end };
 }
 
-/** The new words after "Replace all" (#625). The typed text is judged in the middle of a sentence, because the lines can
- *  have it at their start or inside a longer word. One letter is only a part of a word, so there a line decides. */
+/** The new words after "Replace all" (#625). The typed text is judged in a sentence of its own, because a line can have
+ *  it inside a longer word. It stands at the start there if all lines have it at a start, where a capital says nothing.
+ *  One letter is only a part of a word, so there a line decides. */
 export function replacedTerms(edits: { before: string; after: string }[], words: string, typed: string, known: string[]): string[] {
   if (typed.trim().length < 2) {
     return edits.map((e) => newTerms(e.before, e.after, known)).find((terms) => terms.length > 0) ?? [];
   }
-  const japanese = edits.some((e) => /\p{Script=Hiragana}/u.test(e.after));
+  // What stands around the words in each line.
+  const places = edits.flatMap(({ before }) => {
+    const parts = before.toLowerCase().split(words.toLowerCase());
+    return parts.slice(1).map((after, i) => ({ start: parts.slice(0, i + 1).join(words), after }));
+  });
+  const japanese =
+    EAST_ASIAN.test(typed) || places.some((p) => JAPANESE_END.test(p.start) || JAPANESE_START.test(p.after));
+  const atStart = places.length > 0 && places.every((p) => SENTENCE_START.test(p.start));
   const within = (text: string) =>
-    japanese ? `これはいつも ${text.trim()} という名前でここにあります` : `it was about ${text.trim()} for the rest of the day`;
+    japanese
+      ? `これはいつも ${text.trim()} という名前でここにあります`
+      : `${atStart ? "" : "it was about "}${text.trim()} for the rest of the day and the week`;
   return newTerms(within(words), within(typed), known);
 }
 

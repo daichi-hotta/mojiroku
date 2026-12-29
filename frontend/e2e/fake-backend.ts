@@ -666,18 +666,23 @@ export function createHandlers(): Record<string, Handler> {
       return d && { ...d };
     },
     delete_recording: (a) => {
+      if (urlFlag("audioleft")) throw "error.recording.audio_delete";
       db.recordings = db.recordings.filter((d) => d.recording.id !== a.id);
       return null;
     },
-    // Like the app (Issue #626): the largest first, and refused while a job reads the audio.
-    list_recording_audio: () =>
-      [...audioBytes].filter(([id]) => !deletedAudio.has(id) && find(id)).map(([recordingId, bytes]) => ({ recordingId, bytes })),
+    // Like the app (Issue #626): the largest first, and refused while a job reads the audio. `?audioleft=1`: one file
+    // of the audio stays. `?audiounread=1`: the folder cannot be read.
+    list_recording_audio: () => {
+      if (urlFlag("audiounread")) throw "error.recording.audio_read";
+      return [...audioBytes].filter(([id]) => !deletedAudio.has(id) && find(id)).map(([recordingId, bytes]) => ({ recordingId, bytes }));
+    },
     delete_recording_audio: (a) => {
       if (!find(a.id)) throw "error.recording.not_found";
       const reads = (j: Job) => j.recording_id === a.id && !["title", "translate"].includes(j.kind) && ["pending", "running"].includes(j.status);
       if (db.jobs.some(reads)) throw "error.recording.audio_busy";
       if (deletedAudio.has(a.id)) return 0;
       deletedAudio.add(a.id);
+      if (urlFlag("audioleft")) throw "error.recording.audio_delete";
       return audioBytes.get(String(a.id)) ?? 0;
     },
     rename_recording: (a) => {
@@ -1058,9 +1063,9 @@ export function createHandlers(): Record<string, Handler> {
     has_secret: (a) => db.secrets.has(String(a.name)),
     // Export and integrations
     export_text_file: () => true,
-    // The weekly sync is a meeting whose two tracks were kept; the others have no audio.
+    // The weekly sync is a meeting whose two tracks were kept. `?noaudio=1`: the others lost their audio.
     recording_audio_exports: (a) => ({
-      kinds: a.id === "rec-1" && !deletedAudio.has(a.id) ? ["mixed", "mic", "system"] : [],
+      kinds: deletedAudio.has(a.id) || (a.id !== "rec-1" && urlFlag("noaudio")) ? [] : a.id === "rec-1" ? ["mixed", "mic", "system"] : ["recording"],
       notWav: false,
     }),
     export_recording_audio: () => true,

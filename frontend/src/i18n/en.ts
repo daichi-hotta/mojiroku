@@ -586,9 +586,9 @@ const en: Dict = {
     deleteOf: (name: string) => `Delete only the audio of ${name}`,
     confirmTitle: "Delete only the audio?",
     confirmBody: (name: string, size: string) =>
-      `The transcript and minutes of "${name}" stay. You can no longer play it, transcribe it again or redetect its speakers. This cannot be undone. This frees ${size}.`,
+      `The transcript and minutes of "${name}" stay. You can no longer play it, transcribe it again or redetect its speakers. This cannot be undone. The audio is ${size}.`,
     confirmBodyNoText: (name: string, size: string) =>
-      `"${name}" has no transcript yet, so nothing of it is left without its audio. This cannot be undone. This frees ${size}.`,
+      `"${name}" has no transcript yet, so nothing of it is left without its audio. This cannot be undone. The audio is ${size}.`,
     deleted: (size: string) => `Deleted the audio (${size})`,
   },
 
