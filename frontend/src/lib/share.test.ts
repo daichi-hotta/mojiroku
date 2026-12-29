@@ -117,6 +117,8 @@ describe("obsidianMarkdown", () => {
     const md = obsidianMarkdown(detail(), "ja", null, ["顧客 A", "R&D/2026", "データ"]);
     expect(md).toContain('tags: [mojiroku, meeting, "顧客-A", "R-D/2026", "データ"]');
     expect(obsidianMarkdown(detail(), "ja", null, ["2026", "🎉", "R&D", "R-D"])).toContain('tags: [mojiroku, meeting, "_2026", "R-D"]');
+    expect(obsidianMarkdown(detail(), "ja", null, ["Meeting", "mojiroku", "Sales", "sales!"])).toContain('tags: [mojiroku, meeting, "Sales", "sales-"]');
+    expect(obsidianMarkdown(detail(), "ja", null, ["R&D", "r-d"])).toContain('tags: [mojiroku, meeting, "R-D"]');
   });
 
   it("defaults to Meeting for missing English titles", () => {

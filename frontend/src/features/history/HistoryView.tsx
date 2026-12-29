@@ -84,8 +84,9 @@ export function HistoryView() {
   const [filter, setFilter] = useState<Filter>("all");
   const [chosenTag, setChosenTag] = useState<string | null>(null);
   const [allTags, setAllTags] = useState(false);
-  // The tags of the chosen recordings are being changed.
   const [tagsOpen, setTagsOpen] = useState(false);
+  // Chosen recordings whose tags were changed. They stay in the list, whatever tag it is filtered by.
+  const [kept, setKept] = useState<Set<string>>(new Set());
   // Null only while loading for the first time.
   const [items, setItems] = useState<SearchHit[] | null>(null);
   // The query that `items` belongs to. The field can already hold another one.
@@ -195,10 +196,12 @@ export function HistoryView() {
     [chosen, rowsById],
   );
   const commonTags = tags.filter((name) => chosenRows.length > 0 && chosenRows.every((row) => row.tags.includes(name)));
+  const partlyTags = tags.filter((name) => !commonTags.includes(name) && chosenRows.some((row) => row.tags.includes(name)));
   const tagChosen = async (name: string, on: boolean): Promise<boolean> => {
     if (atWork) return false;
     atWork = true;
     setBusy(true);
+    setKept((ids) => new Set([...ids, ...chosenRows.map((row) => row.recording.id)]));
     let left = 0;
     let reason = "";
     const changed: string[] = [];
@@ -271,10 +274,13 @@ export function HistoryView() {
   // A search result opens at the words it was found by (#614).
   const open = (h: SearchHit) => navigate({ view: "detail", id: h.recording.id, find: itemsQuery || undefined, note: h.in_note });
 
-  // Filter small result sets locally. While tags are changed, the chosen recordings stay: the next tag is for them too.
+  const choosing = chosen !== null;
+  // Kept until the choosing ends or something else is looked for.
+  useEffect(() => setKept((ids) => (ids.size > 0 ? new Set() : ids)), [choosing, chosenTag, filter, query]);
+  // Filter small result sets locally.
   const filtered = useMemo(() => {
     const all = items ?? [];
-    const list = tag === null ? all : all.filter((h) => rowsById.get(h.recording.id)?.tags.includes(tag) || (tagsOpen && chosen?.has(h.recording.id)));
+    const list = tag === null ? all : all.filter((h) => rowsById.get(h.recording.id)?.tags.includes(tag) || kept.has(h.recording.id));
     if (filter === "all") return list;
     if (filter === "week") {
       const since = Date.now() - WEEK_MS;
@@ -284,7 +290,7 @@ export function HistoryView() {
       const row = rowsById.get(h.recording.id);
       return !!row && canStartTranscription(row);
     });
-  }, [items, filter, rowsById, tag, tagsOpen, chosen]);
+  }, [items, filter, rowsById, tag, kept]);
 
   const count = filtered.length;
 
@@ -316,7 +322,6 @@ export function HistoryView() {
 
   // Asked each time the choosing begins, because the settings are another page.
   const [hasFolder, setHasFolder] = useState(false);
-  const choosing = chosen !== null;
   useEffect(() => {
     if (choosing) getSettings().then((s) => setHasFolder(!!s.minutes_folder), () => setHasFolder(false));
   }, [choosing]);
@@ -325,11 +330,11 @@ export function HistoryView() {
     if (atWork) return;
     atWork = true;
     setBusy(true);
-    const { saved, errors } = await saveToFolder(withMinutes.map((row) => row.recording.id), lang);
+    const { saved, gone, errors } = await saveToFolder(withMinutes.map((row) => row.recording.id), lang);
     atWork = false;
     await reloadOpenViews();
     if (errors.length > 0) toast(t.history.saveLeft(errors.length, translateError(errors[0], t)), "error");
-    else toast(t.history.savedChosen(saved, chosenRows.length - saved), "success");
+    else toast(t.history.savedChosen(saved, chosenRows.length - saved - gone), "success");
   };
 
   // Nothing out of sight stays chosen or is deleted, not even when a search ends behind the question.
@@ -434,6 +439,7 @@ export function HistoryView() {
           canSave={hasFolder ? withMinutes.length > 0 : null}
           allChosen={chosen.size === count}
           tags={commonTags}
+          partlyTags={partlyTags}
           knownTags={tags}
           onTag={tagChosen}
           onTagsOpen={setTagsOpen}
@@ -454,10 +460,10 @@ export function HistoryView() {
         <EmptyState
           icon={<ClockIcon size={28} />}
           title={
-            searching
-              ? t.history.empty.noMatch(query.trim())
-              : (filter !== "all" || tag !== null) && (items?.length ?? 0) > 0
-                ? t.history.empty.noneFiltered
+            items.length > 0
+              ? t.history.empty.noneFiltered
+              : searching
+                ? t.history.empty.noMatch(query.trim())
                 : t.history.empty.none
           }
           hint={searching || filter !== "all" || tag !== null ? undefined : t.history.empty.hint}

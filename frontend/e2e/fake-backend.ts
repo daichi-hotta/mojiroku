@@ -1208,7 +1208,7 @@ export function createHandlers(): Record<string, Handler> {
     // `?owed=1`: the minutes of the weekly sync did not get into the folder before. An update is owed as if every
     // recording had a file.
     owe_minutes_file: (a) => {
-      if (db.settings.minutes_folder) db.owedFiles.set(String(a.recordingId), ++db.fileChanges);
+      if (db.settings.minutes_folder && find(a.recordingId)) db.owedFiles.set(String(a.recordingId), ++db.fileChanges);
       return null;
     },
     // `?owed=old`: its file is there, from a day in another time zone.
@@ -1218,8 +1218,17 @@ export function createHandlers(): Record<string, Handler> {
         revision,
         date: new URLSearchParams(location.search).get("owed") === "old" ? "2026-01-02" : null,
       })),
-    // `?between=N`: a job changes the recording during the first N saves.
+    // `?between=N`: a job changes the recording during the first N saves. `?meanwhile=deleted` or `=nofolder`: while
+    // the first file is written, rec-2 is deleted or the folder given up.
     save_minutes_file: (a) => {
+      const meanwhile = new URLSearchParams(location.search).get("meanwhile");
+      if (meanwhile === "deleted") {
+        db.recordings = db.recordings.filter((d) => d.recording.id !== "rec-2");
+        db.owedFiles.delete("rec-2");
+      } else if (meanwhile === "nofolder" && db.fileSaves > 0) {
+        db.settings.minutes_folder = "";
+        db.owedFiles.clear();
+      }
       if (db.settings.minutes_folder === "/Users/me/Notes" && new URLSearchParams(location.search).get("folder") === "gone") throw "error.minutes_folder.write: fake";
       if ((db.owedFiles.get(String(a.recordingId)) ?? 0) <= Number(a.revision)) db.owedFiles.delete(String(a.recordingId));
       return !!db.settings.minutes_folder && db.fileSaves++ >= Number(new URLSearchParams(location.search).get("between") ?? 0);

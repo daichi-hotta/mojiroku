@@ -159,8 +159,8 @@ export function Chip({
   children,
 }: {
   active?: boolean;
-  /** For a chip that is switched on and off by itself. */
-  pressed?: boolean;
+  /** For a chip that is switched on and off by itself. `mixed`: on for some of several. */
+  pressed?: boolean | "mixed";
   onClick?: () => void;
   className?: string;
   children: ReactNode;

@@ -365,6 +365,7 @@ const ja = {
     new: "新しいタグ",
     save: "追加",
     more: (n: number) => `ほか ${n} 個`,
+    takeOff: (name: string) => `「${name}」を外す`,
     left: (n: number, reason: string) => `${n}件の録音のタグを変えられませんでした。最初の理由：${reason}`,
   },
   participants: {
@@ -1122,6 +1123,7 @@ const ja = {
     "error.dictation.gone": "この文章は、すでに履歴から消えています",
     "error.dictation.audio_gone": "音声は3日で消えるため、もう残っていません",
     "error.settings.dictionary_too_long": "用語は 100 個まで、1 つ 50 文字までです",
+    "error.minutes_folder.none": "保存先のフォルダが選ばれていません",
     "error.minutes_folder.write": "フォルダが見つからないか、書き込めません",
     "error.backup.write": "コピーを書き込めませんでした。ディスクの接続と空き容量を確認してください",
     "error.backup.read": "ファイルを読み取れませんでした",

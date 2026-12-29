@@ -373,6 +373,7 @@ const en: Dict = {
     new: "New tag",
     save: "Add",
     more: (n: number) => `${n} more`,
+    takeOff: (name: string) => `Take off ${name}`,
     left: (n: number, reason: string) =>
       `Couldn't change the tags of ${n} ${n === 1 ? "recording" : "recordings"}. First reason: ${reason}`,
   },
@@ -1118,6 +1119,7 @@ const en: Dict = {
     "error.dictation.gone": "This text is no longer in the history",
     "error.dictation.audio_gone": "The audio is no longer there. It is deleted after 3 days",
     "error.settings.dictionary_too_long": "Use up to 100 terms, each up to 50 characters",
+    "error.minutes_folder.none": "No folder is chosen for the minutes",
     "error.minutes_folder.write": "The folder is missing or can't be written to",
     "error.backup.write": "The copy could not be written. Check that the disk is connected and has enough space",
     "error.backup.read": "The files could not be read",

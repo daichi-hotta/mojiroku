@@ -2834,6 +2834,12 @@
       "args": { "set_tag": { "recordingId": "rec-3", "tag": "Client B", "on": true } },
       "expect": ["main >> role=button[name=\"Client B\"][pressed=true]", "main >> text=3 selected"]
     },
+    { "id": "history.untag-selected", "screen": "history-tags", "action": "Take a tag off those of the chosen recordings that have it",
+      "steps": [{ "click": "main >> role=button[name=\"Select\"]" }, { "click": "main >> role=button[name=\"Select all\"]" }, { "click": "main >> role=button[name=\"Tags\"]" }, { "click": "main >> role=button[name=\"Take off Client A\"]" }],
+      "commands": ["set_tag"],
+      "args": { "set_tag": { "tag": "Client A", "on": false } },
+      "expect": ["main >> text=3 selected"]
+    },
     { "id": "history.save-selected", "screen": "history-folder", "action": "Save the minutes of the chosen recordings to the folder",
       "steps": [{ "click": "main >> role=button[name=\"Select\"]" }, { "click": "main >> role=button[name=\"Select all\"]" }, { "click": "main >> role=button[name=\"Save to folder\"]" }],
       "commands": ["owe_minutes_file", "owed_minutes_files", "save_minutes_file"],

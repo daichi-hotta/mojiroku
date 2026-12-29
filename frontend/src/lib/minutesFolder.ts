@@ -47,8 +47,10 @@ export function minutesFolderChosen(): void {
   folderListeners.forEach((fn) => fn());
 }
 
-/** Whether the folder has the file now. Null: there were no minutes to save. */
-async function save({ recording_id: id, revision, date }: OwedMinutes, appLang: Locale): Promise<boolean | null> {
+/** `saved`: the folder has the file now. `gone`: the recording was deleted meanwhile. */
+type Outcome = "saved" | "unsaved" | "no-minutes" | "gone";
+
+async function save({ recording_id: id, revision, date }: OwedMinutes, appLang: Locale): Promise<Outcome> {
   const { language } = await getSettings();
   // Right after the start the app may not know the chosen language yet.
   const lang = language === "ja" || language === "en" ? language : appLang;
@@ -58,41 +60,45 @@ async function save({ recording_id: id, revision, date }: OwedMinutes, appLang: 
     listSummaryTemplates().then((l) => l.custom, () => null),
     getTags(id),
   ]);
-  if (!detail || detail.summaries.length === 0) return null;
+  if (!detail) return "gone";
+  if (detail.summaries.length === 0) return "no-minutes";
   // A file keeps its day, also when the user travels.
   const day = date ?? localDay(detail.recording);
-  return saveMinutesFile(id, revision, day, obsidianMarkdown(detail, lang, custom, tags, day));
+  return (await saveMinutesFile(id, revision, day, obsidianMarkdown(detail, lang, custom, tags, day))) ? "saved" : "unsaved";
 }
 
-/** Whether the file of a recording is in the folder after this. Null: it has no minutes. */
-async function saveNow(id: string, lang: Locale): Promise<boolean | null> {
+async function saveNow(id: string, lang: Locale): Promise<Outcome> {
   // Again, because a save that was waiting before this one may have written it. The answer has to be true now.
   await oweMinutesFile(id, true);
   const own = (await owedMinutesFiles()).find((o) => o.recording_id === id);
-  // Nothing is owed when the folder was given up meanwhile.
-  return own ? save(own, lang) : false;
+  if (own) return save(own, lang);
+  // Nothing is owed without a folder either.
+  if (!(await getSettings()).minutes_folder) throw "error.minutes_folder.none";
+  return "gone";
 }
 
-/** Writes the minutes of these recordings, also those from before the folder was chosen. */
-export async function saveToFolder(ids: string[], lang: Locale): Promise<{ saved: number; errors: unknown[] }> {
+/** Writes the minutes of these recordings, also those from before the folder was chosen. `gone`: deleted meanwhile. */
+export async function saveToFolder(ids: string[], lang: Locale): Promise<{ saved: number; gone: number; errors: unknown[] }> {
   const errors: unknown[] = [];
   let saved = 0;
+  let gone = 0;
   // All at once, so that quitting loses none. A failure shows below.
   await Promise.allSettled(ids.map((id) => oweMinutesFile(id, true)));
   await queue(async () => {
     for (const id of ids) {
       try {
         // Once more when a job changed the recording while its text was read.
-        let isThere = await saveNow(id, lang);
-        if (isThere === false) isThere = await saveNow(id, lang);
-        if (isThere === false) throw "error.minutes_folder.write";
-        if (isThere) saved++;
+        let outcome = await saveNow(id, lang);
+        if (outcome === "unsaved") outcome = await saveNow(id, lang);
+        if (outcome === "unsaved") throw "error.minutes_folder.write";
+        if (outcome === "saved") saved++;
+        if (outcome === "gone") gone++;
       } catch (e) {
         errors.push(e);
       }
     }
   });
-  return { saved, errors };
+  return { saved, gone, errors };
 }
 
 /** Writes all that is owed. Fails with the first error of `ids`: the user was told of the others before. */
