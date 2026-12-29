@@ -941,7 +941,11 @@ VARIANTS = {
 def recording_tracks(recordings: Path, recording: dict) -> list[tuple[Path, str, int]]:
     """Audio the app would transcribe, as (path, speaker label, shift ms) like merge_tracks."""
     rid = recording["id"]
-    mic, system = recordings / f"{rid}-mic.wav", recordings / f"{rid}-system.wav"
+    # The app keeps the tracks as FLAC with the same samples after a while (ADR-0090).
+    mic, system = (
+        next((p for p in (recordings / f"{rid}-{name}.wav", recordings / f"{rid}-{name}.flac") if p.exists()),
+             recordings / f"{rid}-{name}.wav")
+        for name in ("mic", "system"))
     offset = recording.get("mic_offset_ms") or 0
     if recording["source_type"] == "live" and (mic.exists() or system.exists()):
         tracks = []

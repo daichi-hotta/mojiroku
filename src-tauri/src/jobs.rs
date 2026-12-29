@@ -5,6 +5,7 @@
 //! A job must never kill the worker. Convert both panics in spawn_blocking and core errors to
 //! set_job_failed. Propagating a JoinError here would strand every later job.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -12,6 +13,7 @@ use std::sync::Arc;
 use mojiroku_core::store::{CaptionTrack, Job, SqliteStore, TITLE_JOB_KIND, TRANSLATE_JOB_KIND};
 use tauri::{AppHandle, Manager};
 
+use crate::commands::audio_storage::{track, Track};
 use crate::commands::transcription::{cached_summary_model_path, run_local_llm, TITLE_MAX_TOKENS};
 use crate::commands::{
     acquire_heavy_job_permit, core_err, emit_job_update, gives_way, heavy_job_busy,
@@ -70,6 +72,7 @@ pub fn spawn_worker(app: AppHandle) {
             }
         }
 
+        let mut kept_as_wav = HashSet::new();
         loop {
             // Fetch one pending job. Release State borrows before awaiting.
             let next = {
@@ -88,9 +91,11 @@ pub fn spawn_worker(app: AppHandle) {
                 }
                 Ok(Some(job)) => run_one_job(&app, job).await,
                 Ok(None) => {
-                    // Sleep until wake() when empty. A stored permit prevents missed wakeups.
+                    // Save space, or sleep until wake() when there is nothing to save. A stored
+                    // permit prevents missed wakeups.
                     let queue = app.state::<JobQueue>();
-                    queue.notify.notified().await;
+                    crate::smaller_tracks::until(queue.notify.notified(), &app, &mut kept_as_wav)
+                        .await;
                 }
                 Err(e) => {
                     // Retry temporary database errors after a short delay.
@@ -516,15 +521,10 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
     };
 
     // For meetings, use the system audio for the others, and the microphone for people in the same room.
-    let mic = rec_dir.join(format!("{id}-mic.wav"));
-    let mic = (source_type == SourceType::Live && mic.exists()).then_some(mic);
+    let mic = track(&rec_dir, &id, Track::Mic).filter(|_| source_type == SourceType::Live);
     let audio = match source_type {
         SourceType::Live | SourceType::System => {
-            let system = rec_dir.join(format!("{id}-system.wav"));
-            if !system.exists() {
-                return Err("error.job.no_pertrack".to_string());
-            }
-            system
+            track(&rec_dir, &id, Track::System).ok_or("error.job.no_pertrack")?
         }
         SourceType::Mic | SourceType::File => find_primary_audio(&rec_dir, &id)?,
     };
@@ -689,7 +689,7 @@ impl TranscribePlan {
     }
 }
 
-/// Choose tracks from source_type and available WAV files.
+/// Choose tracks from source_type and available files.
 fn resolve_transcribe_plan(
     rec_dir: &Path,
     id: &str,
@@ -699,26 +699,22 @@ fn resolve_transcribe_plan(
     use mojiroku_core::SourceType;
     match source_type {
         SourceType::Live => {
-            let mic = rec_dir.join(format!("{id}-mic.wav"));
-            let system = rec_dir.join(format!("{id}-system.wav"));
-            match (mic.exists(), system.exists()) {
-                (true, true) => Ok(TranscribePlan::DualTrack { mic, system }),
+            match (
+                track(rec_dir, id, Track::Mic),
+                track(rec_dir, id, Track::System),
+            ) {
+                (Some(mic), Some(system)) => Ok(TranscribePlan::DualTrack { mic, system }),
                 // System only. Transcribe and separate remote speakers.
-                (false, true) => Ok(TranscribePlan::Diarize(system)),
+                (None, Some(system)) => Ok(TranscribePlan::Diarize(system)),
                 // Mic only. Transcribe as one speaker.
-                (true, false) => Ok(TranscribePlan::SttOnly(mic)),
-                (false, false) => Err("error.job.no_pertrack".to_string()),
+                (Some(mic), None) => Ok(TranscribePlan::SttOnly(mic)),
+                (None, None) => Err("error.job.no_pertrack".to_string()),
             }
         }
         // Mic-free meetings use the remote-only path (Issue #347).
-        SourceType::System => {
-            let system = rec_dir.join(format!("{id}-system.wav"));
-            if system.exists() {
-                Ok(TranscribePlan::Diarize(system))
-            } else {
-                Err("error.job.no_pertrack".to_string())
-            }
-        }
+        SourceType::System => track(rec_dir, id, Track::System)
+            .map(TranscribePlan::Diarize)
+            .ok_or_else(|| "error.job.no_pertrack".to_string()),
         SourceType::Mic | SourceType::File => {
             let path = find_primary_audio(rec_dir, id)?;
             if diarize {
@@ -818,6 +814,16 @@ mod tests {
         match resolve_transcribe_plan(&dir, "r", SourceType::System, false) {
             Ok(TranscribePlan::Diarize(p)) => assert_eq!(p, dir.join("r-system.wav")),
             _ => panic!("expected speaker detection on the system track"),
+        }
+        // Tracks that were made smaller are found as well.
+        std::fs::rename(dir.join("r-system.wav"), dir.join("r-system.flac")).unwrap();
+        std::fs::write(dir.join("r-mic.flac"), b"").unwrap();
+        match resolve_transcribe_plan(&dir, "r", SourceType::Live, false) {
+            Ok(TranscribePlan::DualTrack { mic, system }) => assert_eq!(
+                (mic, system),
+                (dir.join("r-mic.flac"), dir.join("r-system.flac"))
+            ),
+            _ => panic!("expected both tracks"),
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

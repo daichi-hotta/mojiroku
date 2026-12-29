@@ -205,7 +205,7 @@ fn cover(app: &AppHandle, calendar_asks: bool) -> Cover {
     }
 }
 
-fn is_recording(app: &AppHandle) -> bool {
+pub(crate) fn is_recording(app: &AppHandle) -> bool {
     app.state::<MicState>().0.lock().unwrap().is_some()
         || app.state::<SystemAudioState>().0.lock().unwrap().is_some()
 }

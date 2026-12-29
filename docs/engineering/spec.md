@@ -126,7 +126,9 @@ The menu bar icon starts a meeting recording, and stops and saves any running re
 
 On macOS, keys chosen in Settings (`record_shortcut`, empty by default) do what that entry offers, from any app. `src-tauri/src/shortcuts.rs` registers them next to the keys of dictation; the same keys cannot serve both, and keys that type a letter are refused.
 
-For lectures and webinars (#347), pass `withoutMic: true` to `start_meeting_recording`. System audio and live captions run without opening the mic. On stop, `source_type` is stored as `system` (`SourceType::System`), while a normal meeting with a muted mic stays `live`. The default title is "Mac audio" ("Mac の音声" in Japanese). Transcription and diarization run on `-system.wav`. Because `source_type` is free text, no migration is required; older readers treat `system` as `file`.
+For lectures and webinars (#347), pass `withoutMic: true` to `start_meeting_recording`. System audio and live captions run without opening the mic. On stop, `source_type` is stored as `system` (`SourceType::System`), while a normal meeting with a muted mic stays `live`. The default title is "Mac audio" ("Mac の音声" in Japanese). Transcription and diarization run on the system track. Because `source_type` is free text, no migration is required; older readers treat `system` as `file`.
+
+While the job queue is empty and nothing is recorded, the app replaces `<id>-mic.wav` and `<id>-system.wav` by FLAC files with the same samples, one at a time (`smaller_tracks.rs`, [ADR-0090](../decisions/ADR-0090_Keep_the_tracks_of_a_meeting_as_FLAC.md)). Look a track up with `audio_storage::track`, which knows both names. The file for playback, `<id>.wav`, stays.
 
 ## 8. Summary providers
 

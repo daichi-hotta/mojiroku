@@ -2,6 +2,8 @@
 //!
 //! Use Symphonia for decoding, then downmix and resample.
 
+pub mod flac;
+
 use std::fs::File;
 use std::path::Path;
 
@@ -29,23 +31,7 @@ pub fn decode_to_pcm16k_mono<P: AsRef<Path>>(path: P) -> Result<Vec<f32>> {
 
 /// Decode to mono f32 at the original sample rate.
 fn decode_to_mono_f32<P: AsRef<Path>>(path: P) -> Result<(Vec<f32>, u32)> {
-    let file = File::open(path.as_ref()).map_err(|e| CoreError::Io(e.to_string()))?;
-    let mss = MediaSourceStream::new(Box::new(file), Default::default());
-
-    let mut hint = Hint::new();
-    if let Some(ext) = path.as_ref().extension().and_then(|e| e.to_str()) {
-        hint.with_extension(ext);
-    }
-
-    let probed = symphonia::default::get_probe()
-        .format(
-            &hint,
-            mss,
-            &FormatOptions::default(),
-            &MetadataOptions::default(),
-        )
-        .map_err(|e| CoreError::Audio(format!("probe: {e}")))?;
-    let mut format = probed.format;
+    let mut format = open_format(path.as_ref())?;
 
     let track = default_track(format.as_ref())?;
     let mut track_id = track.id;
@@ -100,6 +86,26 @@ fn decode_to_mono_f32<P: AsRef<Path>>(path: P) -> Result<(Vec<f32>, u32)> {
     }
 
     Ok((mono, src_rate))
+}
+
+fn open_format(path: &Path) -> Result<Box<dyn FormatReader>> {
+    let file = File::open(path).map_err(|e| CoreError::Io(e.to_string()))?;
+    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+
+    let mut hint = Hint::new();
+    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+        hint.with_extension(ext);
+    }
+
+    let probed = symphonia::default::get_probe()
+        .format(
+            &hint,
+            mss,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
+        .map_err(|e| CoreError::Audio(format!("probe: {e}")))?;
+    Ok(probed.format)
 }
 
 fn default_track(format: &dyn FormatReader) -> Result<&Track> {

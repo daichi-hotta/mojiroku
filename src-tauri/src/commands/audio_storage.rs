@@ -3,7 +3,7 @@
 use super::history::{belongs_to_recording, is_recording_id};
 use super::*;
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tauri::State;
 
 #[derive(Debug, PartialEq, serde::Serialize)]
@@ -39,6 +39,35 @@ pub(crate) fn delete_recording_audio(
     store
         .with_unused_audio(&id, || delete_audio(&rec_dir, &id))
         .map_err(core_err)?
+}
+
+/// One of the two separate tracks of a meeting.
+#[derive(Clone, Copy)]
+pub(crate) enum Track {
+    Mic,
+    System,
+}
+
+impl Track {
+    pub(crate) const ALL: [Self; 2] = [Self::Mic, Self::System];
+
+    /// What the file name has after the id. The recording is a WAV file; a smaller FLAC file with
+    /// the same samples takes its place later (ADR-0090).
+    pub(crate) fn file_name(self, id: &str, extension: &str) -> String {
+        let track = match self {
+            Self::Mic => "mic",
+            Self::System => "system",
+        };
+        format!("{id}-{track}.{extension}")
+    }
+}
+
+/// The file of a track. While both exist, the WAV file counts: it goes last.
+pub(crate) fn track(rec_dir: &Path, id: &str, which: Track) -> Option<PathBuf> {
+    ["wav", "flac"]
+        .map(|extension| rec_dir.join(which.file_name(id, extension)))
+        .into_iter()
+        .find(|path| path.is_file())
 }
 
 /// The files in the folder; none when there is no folder yet.
@@ -97,7 +126,6 @@ pub(super) fn delete_audio(rec_dir: &Path, id: &str) -> Result<u64, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     const MEETING: &str = "11111111-1111-4111-8111-111111111111";
     const IMPORTED: &str = "11111111-1111-4111-8111-222222222222";

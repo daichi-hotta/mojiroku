@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use super::audio_storage::{track, Track};
 use super::*;
 use crate::jobs::JobQueue;
 use crate::meeting_language::MeetingLanguageState;
@@ -51,8 +52,8 @@ fn single_audio_file(rec_dir: &Path, id: &str) -> Result<Option<PathBuf>, String
 }
 
 fn audio_exports(rec_dir: &Path, id: &str) -> Result<AudioExports, String> {
-    let has = |suffix: &str| rec_dir.join(format!("{id}{suffix}.wav")).is_file();
-    let (mic, system) = (has("-mic"), has("-system"));
+    let has = |which| track(rec_dir, id, which).is_some();
+    let (mic, system) = (has(Track::Mic), has(Track::System));
     if mic || system {
         let mut kinds = Vec::new();
         if mic && system {
@@ -141,11 +142,12 @@ pub(crate) async fn export_recording_audio(
     {
         return Err("error.recording.audio_missing".into());
     }
-    let track = |suffix: &str| rec_dir.join(format!("{id}{suffix}.wav"));
+    let mic = track(&rec_dir, &id, Track::Mic);
+    let system = track(&rec_dir, &id, Track::System);
     let sources: Vec<PathBuf> = match kind.as_str() {
-        "mixed" => vec![track("-mic"), track("-system")],
-        "mic" => vec![track("-mic")],
-        "system" => vec![track("-system")],
+        "mixed" => mic.into_iter().chain(system).collect(),
+        "mic" => mic.into_iter().collect(),
+        "system" => system.into_iter().collect(),
         _ => single_audio_file(&rec_dir, &id)?.into_iter().collect(),
     };
     let app_dir = resolve_app_data_dir(&app)?;
@@ -159,6 +161,10 @@ pub(crate) async fn export_recording_audio(
                 offset,
             )
             .map_err(|e| format!("error.recording.audio_write: {e}")),
+            [track] if track.extension().is_some_and(|e| e == "flac") => {
+                mojiroku_core::audio::flac::write_wav(track, tmp)
+                    .map_err(|e| format!("error.recording.audio_write: {e}"))
+            }
             [src] => std::fs::copy(src, tmp)
                 .map(|_| ())
                 .map_err(|e| format!("error.recording.audio_write: {e}")),
@@ -764,6 +770,11 @@ mod tests {
         // Only one track kept: there is nothing to mix.
         touch("s-system.wav");
         assert_eq!(kinds("s"), ["system"]);
+        // One track is smaller already, the other not yet.
+        touch("f.wav");
+        touch("f-mic.flac");
+        touch("f-system.wav");
+        assert_eq!(kinds("f"), ["mixed", "mic", "system"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
