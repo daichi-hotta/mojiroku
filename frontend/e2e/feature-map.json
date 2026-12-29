@@ -291,6 +291,12 @@
       ]
     },
     {
+      "id": "detail-audio-pause",
+      "view": "detail",
+      "url": "/?audio=1&pause=1",
+      "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }]
+    },
+    {
       "id": "detail-audio",
       "view": "detail",
       "url": "/?audio=1",
@@ -4589,6 +4595,14 @@
       ]
     },
     {
+      "id": "detail.player-skip-silence",
+      "screen": "detail-audio-pause",
+      "action": "Let playback skip long silences; e2e/player.e2e.ts checks the position",
+      "steps": [{ "click": "role=button[name=\"Skip silence\"]" }],
+      "commands": [],
+      "expect": ["role=button[name=\"Skip silence\"][pressed=true]"]
+    },
+    {
       "id": "detail.minutes-topic-seek",
       "screen": "detail-audio",
       "action": "Play the recording from the time of a topic in the minutes",
@@ -4703,6 +4717,11 @@
       ],
       "commands": ["get_segment_translations", "translate_recording"],
       "expect": ["main >> text=This transcript is already in English."]
+    },
+    { "id": "speakers.show-recordings", "screen": "speakers", "action": "See the recordings with a person in the history",
+      "steps": [{ "click": "main >> role=button[name=\"2 recordings: Show the recordings with Alex in the history\"]" }],
+      "commands": ["list_recording_rows"],
+      "expect": ["main >> role=button[name=\"Weekly product sync\"]", "main >> role=button[name=\"Showing only recordings with Alex. Click to show all\"]"]
     },
     {
       "id": "speakers.rename",

@@ -29,6 +29,8 @@ export interface Route {
   find?: string;
   /** Open the note of the user, because only that has the words searched for (#644). */
   note?: boolean;
+  /** Show only the recordings with this person of the speaker library in the history. */
+  person?: { id: string; name: string };
   /** Initial settings section. */
   section?: SettingsSection;
 }

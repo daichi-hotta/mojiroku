@@ -227,6 +227,8 @@ export interface RecordingRow {
   latest_job: { kind: string; status: string; error: string | null } | null;
   /** Tags of the user. */
   tags: string[];
+  /** IDs of the people of the speaker library who are linked to a speaker. */
+  people: string[];
 }
 
 /** List state gives active work precedence over failures. */

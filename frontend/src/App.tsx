@@ -701,7 +701,7 @@ function Router({ route }: { route: Route }) {
     case "home":
       return <HomeView />;
     case "history":
-      return <HistoryView />;
+      return <HistoryView person={route.person} />;
     case "detail":
       // Remount per recording to reset playback, tracking, search and stop state (#110).
       return route.id ? <DetailView key={route.id} id={route.id} line={route.line} find={route.find} note={route.note} /> : <HomeView />;

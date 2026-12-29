@@ -151,6 +151,8 @@ pub struct RecordingRow {
     pub latest_job: Option<JobBrief>,
     /// Tags of the user, in their order.
     pub tags: Vec<String>,
+    /// The people of the speaker library who are linked to a speaker, by their IDs.
+    pub people: Vec<String>,
 }
 
 /// A to-do that is not ticked yet, from the newest version of one template (Issue #342).
@@ -3127,6 +3129,32 @@ mod tests {
             ("diarize", "failed")
         );
         assert_eq!(failed.error.as_deref(), Some("error.job.no_speakers_found"));
+    }
+
+    #[test]
+    fn recording_rows_have_the_people_of_the_library() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        for id in ["a", "b", "c"] {
+            s.save_recording(&rec(id), &transcript(), &[]).unwrap();
+        }
+        s.add_library_speaker("P1", "Kim").unwrap();
+        s.add_library_speaker("P2", "Lee").unwrap();
+        // Two voices of one person are one person.
+        s.link_speaker("a", "S1", "P1", 1.0).unwrap();
+        s.link_speaker("a", "S2", "P1", 1.0).unwrap();
+        s.link_speaker("b", "S1", "P2", 1.0).unwrap();
+        s.link_speaker("b", "S2", "P1", 1.0).unwrap();
+        let people = |id: &str| {
+            let rows = s.list_recording_rows().unwrap();
+            let row = rows.into_iter().find(|r| r.recording.id == id);
+            row.unwrap().people
+        };
+        assert_eq!(people("a"), ["P1"]);
+        assert_eq!(people("b"), ["P1", "P2"]);
+        assert!(people("c").is_empty());
+        assert_eq!(s.list_library_speakers().unwrap()[0].identified_count, 2);
+        s.delete_library_speaker("P1").unwrap();
+        assert_eq!(people("b"), ["P2"]);
     }
 
     #[test]

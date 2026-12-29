@@ -114,6 +114,7 @@ const ja = {
       week: "今週",
       untranscribed: "未文字起こし",
     },
+    clearPerson: (name: string) => `${name} さんの録音だけを表示中。クリックすると解除します`,
     count: (n: number) => `${n}件`,
     countMatch: (n: number) => `${n}件 一致`,
     empty: {
@@ -282,6 +283,7 @@ const ja = {
     emptyTitle: "まだだれもいません",
     emptyBody: "録音の詳細で話者に名前をつけると、ここに並びます。",
     recordingCount: (n: number) => `${n}件の録音`,
+    showRecordings: (name: string) => `${name} さんの録音を履歴で見る`,
     nameLabel: "名前",
     rename: "名前を変える",
     deleteTitle: "この人を削除しますか？",
@@ -551,6 +553,8 @@ const ja = {
       rate: (r: number) => `再生速度 ${r} 倍（押すと切り替え）`,
       volume: "音量",
       mute: "消音",
+      skipQuiet: "無音をとばす",
+      skipQuietHint: "文字起こしのない部分が 3 秒以上続くと、次の発言までとばします",
     },
     templateModal: {
       // Use the custom template name.

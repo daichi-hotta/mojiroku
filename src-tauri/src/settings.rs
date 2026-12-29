@@ -310,13 +310,17 @@ pub fn lock() -> MutexGuard<'static, ()> {
     CHANGING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Write settings.json atomically through a temporary file.
+/// Write settings.json atomically through a temporary file. A file that cannot be read stays beside it as
+/// `settings.damaged.json`, because it can still hold the terms of the user.
 pub fn save(data_dir: &Path, settings: &Settings) -> Result<(), String> {
     let path = data_dir.join(FILE);
     let failed = |e: std::io::Error| format!("error.settings.save_failed: {e}");
     let json = serde_json::to_vec_pretty(settings).map_err(|e| failed(e.into()))?;
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, &json).map_err(failed)?;
+    if read(data_dir).is_err() {
+        std::fs::rename(&path, path.with_extension("damaged.json")).map_err(failed)?;
+    }
     std::fs::rename(&tmp, &path).map_err(failed)
 }
 
@@ -486,6 +490,12 @@ mod tests {
         let e = load_readable(&dir).unwrap_err();
         assert!(e.starts_with("error.settings.read_failed: "), "{e}");
         assert!(load(&dir).save_recordings);
+        // Saving the defaults over it keeps what was in it.
+        save(&dir, &Settings::default()).unwrap();
+        save(&dir, &Settings::default()).unwrap();
+        let kept = std::fs::read_to_string(dir.join("settings.damaged.json")).unwrap();
+        assert_eq!(kept, "{");
+        assert!(load_readable(&dir).is_ok());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

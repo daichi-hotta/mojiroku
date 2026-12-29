@@ -1292,12 +1292,15 @@ impl SqliteStore {
                     None => None,
                 },
                 tags: Vec::new(),
+                people: Vec::new(),
             })
         })?;
         let mut rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
         let mut tags = super::tag::all_tags(&conn)?;
+        let mut people = super::speaker::all_people(&conn)?;
         for row in &mut rows {
             row.tags = tags.remove(&row.recording.id).unwrap_or_default();
+            row.people = people.remove(&row.recording.id).unwrap_or_default();
         }
         Ok(rows)
     }
