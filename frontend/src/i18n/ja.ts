@@ -114,6 +114,8 @@ const ja = {
       week: "今週",
       untranscribed: "未文字起こし",
     },
+    month: "月で絞り込む",
+    allMonths: "すべての月",
     clearPerson: (name: string) => `${name} さんの録音だけを表示中。クリックすると解除します`,
     count: (n: number) => `${n}件`,
     countMatch: (n: number) => `${n}件 一致`,

@@ -172,6 +172,7 @@
       ]
     },
     { "id": "history-tags", "view": "history", "url": "/?tags=1", "open": [{ "click": "role=navigation >> role=button[name=\"History\"]" }] },
+    { "id": "history-months", "view": "history", "url": "/?months=1", "open": [{ "click": "role=navigation >> role=button[name=\"History\"]" }] },
     { "id": "history-folder", "view": "history", "url": "/?folder=1", "open": [{ "click": "role=navigation >> role=button[name=\"History\"]" }] },
     { "id": "history-note", "view": "history", "url": "/?note=1", "open": [{ "click": "role=navigation >> role=button[name=\"History\"]" }] },
     {
@@ -2798,6 +2799,12 @@
       "expect": [
         "text=2 items"
       ]
+    },
+    { "id": "history.filter-month", "screen": "history-months", "action": "Show only the recordings of a month",
+      "steps": [{ "select": "main >> role=combobox[name=\"Filter by month\"]", "value": "2026-10" }],
+      "commands": [],
+      "expect": ["main >> role=button[name=\"Interview notes\"]", "text=1 item"],
+      "absent": ["main >> role=button[name=\"Weekly product sync\"]"]
     },
     { "id": "history.filter-tag", "screen": "history-tags", "action": "Show only the recordings with a tag",
       "steps": [{ "click": "main >> role=button[name=\"Weekly\"][pressed=false]" }],

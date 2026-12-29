@@ -621,16 +621,34 @@ export function recordingTitle(rec: Recording, lang: Lang): string {
   return f.untitledTitle(f.sourceKind[rec.source_type] ?? f.sourceKind.file, when);
 }
 
-/** Localized month and day from UTC. */
-/** History date including weekday. */
-export function formatDateWeekday(iso: string, lang: Lang): string {
+/** History date including weekday, with the year outside the current one. */
+export function formatDateWeekday(iso: string, lang: Lang, now: number = Date.now()): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
+  const otherYear = d.getFullYear() !== new Date(now).getFullYear();
   if (lang === "ja") {
     const wd = d.toLocaleDateString("ja-JP", { weekday: "short" });
-    return `${d.getMonth() + 1}月${d.getDate()}日（${wd}）`;
+    return `${otherYear ? `${d.getFullYear()}年` : ""}${d.getMonth() + 1}月${d.getDate()}日（${wd}）`;
   }
-  return d.toLocaleDateString(bcp47(lang), { weekday: "short", month: "short", day: "numeric" });
+  return d.toLocaleDateString(bcp47(lang), {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: otherYear ? "numeric" : undefined,
+  });
+}
+
+/** The month of a date in the local zone, such as 2026-09. Null for an unreadable date. */
+export function monthOf(iso: string): string | null {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return `${d.getFullYear().toString().padStart(4, "0")}-${(d.getMonth() + 1).toString().padStart(2, "0")}`;
+}
+
+/** The name of a month from `monthOf`. */
+export function formatMonth(month: string, lang: Lang): string {
+  const [year, number] = month.split("-").map(Number);
+  return new Date(year, number - 1, 1).toLocaleDateString(bcp47(lang), { year: "numeric", month: "long" });
 }
 
 /** The time of day in the local zone, such as 09:05. */
@@ -647,7 +665,7 @@ export function formatDay(iso: string, lang: Lang, now: number = Date.now()): st
   const midnight = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.round((midnight(new Date(now)) - midnight(d)) / 86_400_000);
   const f = dicts[lang].format;
-  return days === 0 ? f.today : days === 1 ? f.yesterday : formatDateWeekday(iso, lang);
+  return days === 0 ? f.today : days === 1 ? f.yesterday : formatDateWeekday(iso, lang, now);
 }
 
 /** `created_at` of a recording made in the app is its end. A file has only that one time. */

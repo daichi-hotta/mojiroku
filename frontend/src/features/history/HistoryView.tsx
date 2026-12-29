@@ -24,10 +24,10 @@ import {
 import { getDiarizePref } from "@/lib/prefs";
 import type { Route } from "@/lib/app";
 import type { RecordingRow, SearchHit } from "@/lib/types";
-import { canStartTranscription, formatDateWeekday, formatDurationHuman, recordingState, recordingTitle } from "@/lib/types";
+import { canStartTranscription, formatDateWeekday, formatDurationHuman, formatMonth, monthOf, recordingState, recordingTitle } from "@/lib/types";
 import { Button, Chip, ConfirmDialog, MoreMenu, Spinner } from "@/components/ui";
 import { EmptyState, RecordingStateBadge, SourceIcon } from "@/components/composite";
-import { CheckIcon, ClockIcon, PencilIcon, SearchIcon, TagIcon, TrashIcon, UsersIcon, XIcon } from "@/components/icons";
+import { CheckIcon, ChevronDownIcon, ClockIcon, PencilIcon, SearchIcon, TagIcon, TrashIcon, UsersIcon, XIcon } from "@/components/icons";
 import { SelectionBar } from "./components/SelectionBar";
 
 type Filter = "all" | "week" | "untranscribed";
@@ -85,6 +85,7 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [chosenTag, setChosenTag] = useState<string | null>(null);
+  const [chosenMonth, setChosenMonth] = useState<string | null>(null);
   const [person, setPerson] = useState(openedFor);
   useEffect(() => setPerson(openedFor), [openedFor]);
   const [allTags, setAllTags] = useState(false);
@@ -123,6 +124,21 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
     if (chosenTag !== null && tag === null) setChosenTag(null);
   }, [chosenTag, tag]);
   const shownTags = allTags ? tags : tags.filter((name, i) => i < MAX_TAGS_SHOWN || name === tag);
+
+  // The months that have recordings, the newest first.
+  const months = useMemo(() => {
+    const found = new Set<string>();
+    for (const row of rowsById.values()) {
+      const month = monthOf(row.recording.created_at);
+      if (month) found.add(month);
+    }
+    return [...found].sort().reverse();
+  }, [rowsById]);
+  // As with the tags: a month without recordings filters nothing, and does not come back by itself.
+  const month = chosenMonth !== null && months.includes(chosenMonth) ? chosenMonth : null;
+  useEffect(() => {
+    if (chosenMonth !== null && month === null) setChosenMonth(null);
+  }, [chosenMonth, month]);
 
   const load = useCallback(
     async (q: string) => {
@@ -281,11 +297,12 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
 
   const choosing = chosen !== null;
   // Kept until the choosing ends or something else is looked for.
-  useEffect(() => setKept((ids) => (ids.size > 0 ? new Set() : ids)), [choosing, chosenTag, filter, query]);
+  useEffect(() => setKept((ids) => (ids.size > 0 ? new Set() : ids)), [choosing, chosenTag, chosenMonth, filter, query]);
   // Filter small result sets locally.
   const filtered = useMemo(() => {
     const all = items ?? [];
-    const withPerson = person ? all.filter((h) => rowsById.get(h.recording.id)?.people.includes(person.id)) : all;
+    const inMonth = month === null ? all : all.filter((h) => monthOf(h.recording.created_at) === month);
+    const withPerson = person ? inMonth.filter((h) => rowsById.get(h.recording.id)?.people.includes(person.id)) : inMonth;
     const list = tag === null ? withPerson : withPerson.filter((h) => rowsById.get(h.recording.id)?.tags.includes(tag) || kept.has(h.recording.id));
     if (filter === "all") return list;
     if (filter === "week") {
@@ -296,7 +313,7 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
       const row = rowsById.get(h.recording.id);
       return !!row && canStartTranscription(row);
     });
-  }, [items, filter, rowsById, tag, person, kept]);
+  }, [items, filter, rowsById, tag, month, person, kept]);
 
   const count = filtered.length;
 
@@ -403,12 +420,43 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
         <Chip active={filter === "all"} onClick={() => setFilter("all")}>
           {t.history.filters.all}
         </Chip>
-        <Chip active={filter === "week"} onClick={() => setFilter("week")}>
+        <Chip
+          active={filter === "week"}
+          onClick={() => {
+            setFilter("week");
+            setChosenMonth(null);
+          }}
+        >
           {t.history.filters.week}
         </Chip>
         <Chip active={filter === "untranscribed"} onClick={() => setFilter("untranscribed")}>
           {t.history.filters.untranscribed}
         </Chip>
+        {months.length > 1 && (
+          <span className="relative">
+            <select
+              aria-label={t.history.month}
+              value={month ?? ""}
+              onChange={(e) => {
+                setChosenMonth(e.target.value || null);
+                // An earlier month has nothing from this week.
+                if (e.target.value && filter === "week") setFilter("all");
+              }}
+              className={cx(
+                "appearance-none rounded-full border py-1 pl-3 pr-7 text-[13px] transition-colors",
+                month !== null ? "border-brand/60 bg-brand/16 text-brand-lighter" : "border-border-2 bg-transparent text-sub hover:bg-hover hover:text-body",
+              )}
+            >
+              <option value="">{t.history.allMonths}</option>
+              {months.map((m) => (
+                <option key={m} value={m}>
+                  {formatMonth(m, lang)}
+                </option>
+              ))}
+            </select>
+            <ChevronDownIcon size={12} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-faint" />
+          </span>
+        )}
         {items && count > 0 && (
           <span className="ml-auto self-center font-mono text-[11px] text-dim tnum">
             {searching ? t.history.countMatch(count) : t.history.count(count)}

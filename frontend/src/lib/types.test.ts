@@ -5,6 +5,9 @@ import {
   elapsedSeconds,
   formatDateShort,
   formatDateTime,
+  formatDateWeekday,
+  formatMonth,
+  monthOf,
   formatDuration,
   canStartTranscription,
   recordingState,
@@ -21,6 +24,29 @@ import {
   speakerName,
   type Speaker,
 } from "./types";
+
+describe("months of the history", () => {
+  // Local times, so that the test does not depend on the zone it runs in.
+  const at = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h).toISOString();
+
+  it("takes the month in the local zone", () => {
+    expect(monthOf(at(2026, 9, 1, 0))).toBe("2026-09");
+    expect(monthOf(at(2026, 9, 30, 23))).toBe("2026-09");
+    expect(monthOf("")).toBeNull();
+  });
+
+  it("names a month with its year", () => {
+    expect(formatMonth("2026-09", "ja")).toBe("2026年9月");
+    expect(formatMonth("2025-12", "en")).toBe("December 2025");
+  });
+
+  it("shows the year of a date only outside the current year", () => {
+    const now = new Date(2026, 11, 10).getTime();
+    expect(formatDateWeekday(at(2026, 10, 9), "ja", now)).toBe("10月9日（金）");
+    expect(formatDateWeekday(at(2025, 10, 9), "ja", now)).toBe("2025年10月9日（木）");
+    expect(formatDateWeekday(at(2025, 10, 9), "en", now)).toBe("Thu, Oct 9, 2025");
+  });
+});
 
 describe("normalizeSegmentText (#308)", () => {
   it("trims each line and joins the lines with one space, like the core", () => {

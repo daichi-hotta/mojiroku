@@ -52,6 +52,7 @@ const MINUTES: Summary = {
   action_items: [{ text: "Run the release checklist", assignee: "Sam", due: "2026-12-11" }],
 };
 
+// `?months=1`: the three recordings are from three months and two years.
 function seed() {
   const recordings: RecordingDetail[] = [
     {
@@ -79,7 +80,7 @@ function seed() {
       active_job: null,
     },
     {
-      recording: recording("rec-2", "Interview notes", "mic", 1 * DAY, 12),
+      recording: recording("rec-2", "Interview notes", "mic", (urlFlag("months") ? 60 : 1) * DAY, 12),
       transcript: {
         language: "en",
         segments: [{ idx: 0, start_ms: 0, end_ms: 5000, text: "Thanks for joining today.", speaker_id: null }],
@@ -92,7 +93,7 @@ function seed() {
       // ?draft: a meeting whose final transcript is missing (its live captions are shown instead);
       // with &mic a recording of only the microphone (#473).
       // ?lecture: a meeting recorded without the microphone (#349).
-      recording: recording("rec-3", "Lecture audio", urlFlag("draft") ? (urlFlag("mic") ? "mic" : "live") : urlFlag("lecture") ? "system" : "file", 3 * DAY, 48),
+      recording: recording("rec-3", "Lecture audio", urlFlag("draft") ? (urlFlag("mic") ? "mic" : "live") : urlFlag("lecture") ? "system" : "file", (urlFlag("months") ? 400 : 3) * DAY, 48),
       transcript: { language: null, segments: [] },
       summaries: [],
       speakers: [],
