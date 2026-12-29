@@ -25,7 +25,8 @@ export function TagPicker({
   const [draft, setDraft] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const add = async () => {
-    if (!busy && draft.trim() && (await onAdd(draft))) setDraft("");
+    // The next one may be in the field when this one is saved.
+    if (!busy && draft.trim() && (await onAdd(draft))) setDraft((now) => (now === draft ? "" : now));
     input.current?.focus();
   };
   // Those that are on first, also when they are new.

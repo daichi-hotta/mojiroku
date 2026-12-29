@@ -10,13 +10,12 @@ import type { Dict } from "@/i18n/ja";
 import {
   deleteRecording,
   getSettings,
-  getTags,
   listRecordingRows,
   audioServes,
   recordingAudioExports,
   renameRecording,
   searchRecordings,
-  setTags,
+  setTag,
   transcribeRecording,
   useJobUpdate,
 } from "@/lib/tauri";
@@ -197,15 +196,16 @@ export function HistoryView() {
     setBusy(true);
     let left = 0;
     let reason = "";
+    const changed: string[] = [];
     for (const { recording } of chosenRows) {
       try {
-        const now = await getTags(recording.id);
-        await setTags(recording.id, on ? [...now, name] : now.filter((x) => x !== name));
-        recordingChanged(recording.id);
+        await setTag(recording.id, name, on);
+        changed.push(recording.id);
       } catch (e) {
         if (left++ === 0) reason = translateError(e, t);
       }
     }
+    recordingChanged(changed);
     atWork = false;
     await reloadOpenViews();
     if (left > 0) toast(t.tags.left(left, reason), "error");
@@ -318,11 +318,11 @@ export function HistoryView() {
     if (atWork) return;
     atWork = true;
     setBusy(true);
-    const errors = await saveToFolder(withMinutes.map((row) => row.recording.id), lang);
+    const { saved, errors } = await saveToFolder(withMinutes.map((row) => row.recording.id), lang);
     atWork = false;
     await reloadOpenViews();
     if (errors.length > 0) toast(t.history.saveLeft(errors.length, translateError(errors[0], t)), "error");
-    else toast(t.history.savedChosen(withMinutes.length, chosenRows.length - withMinutes.length), "success");
+    else toast(t.history.savedChosen(saved, chosenRows.length - saved), "success");
   };
 
   // Nothing out of sight stays chosen or is deleted, not even when a search ends behind the question.

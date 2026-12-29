@@ -2803,8 +2803,8 @@
         { "fill": "role=textbox[name=\"New tag\"]", "value": "Client A" },
         { "click": "main >> role=button[name=\"Add\"s]" }
       ],
-      "commands": ["list_tags", "set_tags"],
-      "args": { "set_tags": { "recordingId": "rec-1", "tags": ["Client A"] } },
+      "commands": ["list_tags", "set_tag"],
+      "args": { "set_tag": { "recordingId": "rec-1", "tag": "Client A", "on": true } },
       "expect": ["main >> role=button[name=\"Tags: Client A\"]"]
     },
     { "id": "history.select", "screen": "history", "action": "Choose recordings: a click on a card ticks it instead of opening it",
@@ -2828,8 +2828,8 @@
     },
     { "id": "history.tag-selected", "screen": "history", "action": "Put a tag on all chosen recordings",
       "steps": [{ "click": "main >> role=button[name=\"Select\"]" }, { "click": "main >> role=button[name=\"Select all\"]" }, { "click": "main >> role=button[name=\"Tags\"]" }, { "fill": "role=textbox[name=\"New tag\"]", "value": "Client B" }, { "click": "main >> role=button[name=\"Add\"s]" }],
-      "commands": ["get_tags", "set_tags"],
-      "args": { "set_tags": { "recordingId": "rec-3", "tags": ["Client B"] } },
+      "commands": ["set_tag"],
+      "args": { "set_tag": { "recordingId": "rec-3", "tag": "Client B", "on": true } },
       "expect": ["main >> role=button[name=\"Client B\"][pressed=true]", "main >> text=3 selected"]
     },
     { "id": "history.save-selected", "screen": "history-folder", "action": "Save the minutes of the chosen recordings to the folder",

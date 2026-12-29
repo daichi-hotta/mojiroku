@@ -218,7 +218,7 @@ export const ja: PrivacyPolicyCopy = {
         host: "選んだフォルダの同期サービス（iCloud Drive など）",
         when: "議事録を保存するフォルダとして、同期サービスの対象になっているフォルダを選んだとき",
         what: "そのフォルダに保存した議事録のファイル（タイトル、日付、長さ、録音の種類、タグ、話者名、議事録・要約、文字起こし）。mojiroku はフォルダに保存するのみで、外部への送信は同期サービス側が行います",
-        trigger: "設定でフォルダを選んだとき（以降は議事録を作るたび、または内容が変わったときに自動）",
+        trigger: "設定でフォルダを選んだとき（以降は議事録を作るたび、または内容が変わったときに自動）と、履歴で録音を選んでフォルダに保存したとき",
       },
       {
         host: "docs.google.com",
@@ -245,7 +245,7 @@ export const ja: PrivacyPolicyCopy = {
   others: {
     heading: "同席者のデータについて",
     body: [
-      "会議の録音には、ご本人以外の同席者の声も含まれます。同席者の音声・発言内容・話者ラベル・声の特徴量も Mac 内に保存され、当方には届きません。議事録を保存するフォルダを選んだ場合は、議事録・文字起こしと話者名がそのフォルダにも保存されます。",
+      "会議の録音には、ご本人以外の同席者の声も含まれます。同席者の音声・発言内容・話者ラベル・声の特徴量も Mac 内に保存され、当方には届きません。議事録を保存するフォルダを選んだ場合は、議事録・文字起こしと話者名、録音のタイトルとタグがそのフォルダにも保存されます。",
     ],
     bullets: [
       "録音してよいかどうかの確認は、利用者の責任で行ってください。国や地域によっては通話や会議の録音に同席者全員の同意が必要ですが、mojiroku は同意の取得を代行しません。",
@@ -253,7 +253,7 @@ export const ja: PrivacyPolicyCopy = {
       "同席者から削除を求められた場合は、該当する録音をアプリの履歴から削除してください。同じ名前が付いた録音がほかにもあるときは、本人が話している録音は同様に削除し、声が似ていた別人に誤って付いただけであれば名前だけを削除してください。なお、作成済みの議事録や要約に入った名前は、話者名を消しても残ります。それも残したくない場合は録音ごと削除してください。最後に、話者ライブラリに登録されている名前も必ず削除してください。当方で保持しているデータはありません。",
       "その人の名前は、ほかの場所にも残っていることがあります。残す録音のタイトル・参加者・タグ・メモ・文字起こし、設定の「用語」と要約テンプレート、音声入力の履歴を確認し、名前があれば削除または修正してください。予定名に名前が入っている場合は、設定の「録音のしかたを覚えている予定」で「選択を消す」を押すと、保存された予定名が消えます（0.14.0 以前のバージョンにはこの操作がないため、先にアプリを更新してください）。",
       "画面上で名前を直しても、録音のデータには直す前の名前が残ります。たとえば、以前の議事録や要約（ToDo を含む）、録音中のライブ文字起こしとその翻訳、文字起こしに使った用語の控えです。用語の控えは、その用語を登録している間に文字起こし・翻訳・話者の検出を始めたすべての録音に（途中で止めた場合や失敗した場合も）残り、本人が話していない録音も含みます。これらは個別に修正や削除ができないため、残したくない場合は録音ごと削除してください。",
-      "削除した内容はアプリには表示されなくなりますが、Mac 内のデータベースのファイルには、新しいデータで上書きされるまで断片が残ることがあります。書き出したファイル、選んだフォルダに自動で保存した議事録のファイル、Slack・Notion などへ送った内容は、mojiroku で録音を削除しても残ります。それぞれの場所で削除してください。",
+      "削除した内容はアプリには表示されなくなりますが、Mac 内のデータベースのファイルには、新しいデータで上書きされるまで断片が残ることがあります。書き出したファイル、選んだフォルダに保存した議事録のファイル、Slack・Notion などへ送った内容は、mojiroku で録音を削除しても残ります。それぞれの場所で削除してください。",
     ],
   },
   broker: {
@@ -300,7 +300,7 @@ export const ja: PrivacyPolicyCopy = {
       "Google から取得したデータを当方のサーバーへ送信することはありません。認可も予定の取得も、端末と Google の間で直接行います（PKCE + loopback リダイレクト）。Slack・Notion 用の中継サーバーは一切関与せず、当方が mojiroku を通じて予定を閲覧することもできません。",
       "**外部サービスへの送信に関する注意**：予定名がタイトルになっている議事録を Notion や Slack へ書き出したり、「ChatGPT で開く」「Claude で開く」で渡したりすると、そのタイトルも外部へ渡ります。候補から選んだ名前が話者名になっている場合は、書き出す議事録や渡す文字起こしにその名前も含まれます。ここまでは、ご自身で操作したときだけ発生します。",
       "また、Claude Desktop などの AI アプリを MCP で接続すると、そのアプリが会議を参照するたびに、タイトルと話者名も提供元（Claude なら Anthropic）へ渡ることがあります。接続するかどうかは任意で、いつでも解除できます。Claude Desktop は mojiroku 側で解除したあとに再起動すると会議を読めなくなります。Claude Code のようにコマンドで接続したアプリは、アプリ側で解除してください。",
-      "議事録を保存するフォルダとして、iCloud Drive などで同期しているフォルダを選ぶと、議事録を作るたび、または内容が変わるたびに、タイトルと話者名を含むファイルがその同期サービスにも渡ります。議事録の自動作成をオンにしている場合は、録音ごとに操作しなくても渡ります。保存は設定でいつでもやめられますが、保存済みのファイルは残ります。",
+      "議事録を保存するフォルダとして、iCloud Drive などで同期しているフォルダを選ぶと、議事録を作るたび、内容が変わるたび、または履歴で録音を選んでフォルダに保存したときに、タイトルと話者名を含むファイルがその同期サービスにも渡ります。議事録の自動作成をオンにしている場合は、録音ごとに操作しなくても渡ります。保存は設定でいつでもやめられますが、保存済みのファイルは残ります。",
     ],
     bullets: [
       "アクセストークンとリフレッシュトークンは macOS のキーチェーンに保管します。",
@@ -348,7 +348,7 @@ export const ja: PrivacyPolicyCopy = {
   deletion: {
     heading: "データの削除",
     body: [
-      "アプリが扱うデータはすべて端末内にあるため、削除も手元で完結します。ただしアプリ本体を消すだけでは残るデータがあるため、以下の手順で削除してください。同期しているフォルダに議事録を保存した場合は、同期サービス側にもファイルが残ることがあります。そのサービスでも削除してください。",
+      "アプリのデータは端末内にあるため、手元で削除できます。ただしアプリ本体を消すだけでは残るデータがあるため、以下の手順で削除してください。書き出し・連携・フォルダの同期などで外部のサービスに渡ったデータは、手元で削除しても残ることがあります。それぞれのサービスでも削除してください。",
     ],
     bullets: [
       "**個別の録音・議事録**：アプリの履歴から削除できます。音声ファイル・文字起こし・要約・メモ・タグ・話者・声の特徴量がまとめて消えます。文字起こしや議事録を残して、音声だけを削除することもできます。議事録を保存するフォルダを選んでいる場合、そこに保存したファイルは残るため、Finder などで削除してください。",
@@ -369,7 +369,7 @@ export const ja: PrivacyPolicyCopy = {
   rights: {
     heading: "利用者の権利と請求の手続き",
     body: [
-      "アプリが扱うデータは、同期しているフォルダに保存した議事録のファイルを除いて端末内だけにあるため、内容の確認や削除は当方を介さず手元で行えます（手順は「データの削除」をご覧ください）。",
+      "アプリのデータは端末内にあるため、内容の確認や削除は当方を介さず手元で行えます（手順は「データの削除」をご覧ください）。「外部と通信する場面」の表にある場面で外部のサービスに渡ったデータは、手元の操作では消えません。それぞれのサービスで確認・削除してください。",
       "当方が取得した情報（問い合わせメール、フィードバックの回答、Issue でのやり取り）については、利用目的の通知・開示・訂正・追加・削除・利用停止・第三者提供の停止の請求を受け付けています。対象となる情報を特定できる形で、末尾の連絡先までご連絡ください。手数料はかかりません。",
       "ただし、フィードバックの回答からは通常回答者を特定できないため、回答の内容をご指定いただけないかぎり対象を絞り込めない場合があります。Microsoft Store の統計・障害情報も、通常はどの利用者のものか特定できません。",
       "個人で運営しているため当方の住所は公開していませんが、ご本人からの求めに応じて遅滞なく回答します。必要な場合は末尾の連絡先までご連絡ください。",
@@ -564,7 +564,7 @@ export const en: PrivacyPolicyCopy = {
         host: "The service that syncs a folder you choose (such as iCloud Drive)",
         when: "When you choose a folder for minutes that such a service syncs",
         what: "The files with the minutes saved there: the title, the date, the length, the kind of recording, the tags, speaker names, minutes and summaries, and the transcript. mojiroku only saves them in the folder; the service sends them on",
-        trigger: "Once you choose the folder; from then on automatically, whenever minutes are made or their content changes",
+        trigger: "Once you choose the folder; from then on automatically, whenever minutes are made or their content changes, and each time you save selected recordings to the folder from the history",
       },
       {
         host: "docs.google.com",
@@ -591,7 +591,7 @@ export const en: PrivacyPolicyCopy = {
   others: {
     heading: "Other people in the meeting",
     body: [
-      "A meeting recording contains voices other than yours. Their audio, what they said, their speaker labels and their voice embeddings are stored on your Mac, exactly as above, and never reach us. If you choose a folder for minutes, the minutes, the transcript and the speaker names are saved there too.",
+      "A meeting recording contains voices other than yours. Their audio, what they said, their speaker labels and their voice embeddings are stored on your Mac, exactly as above, and never reach us. If you choose a folder for minutes, the minutes, the transcript, the speaker names, and the title and the tags of the recording are saved there too.",
       "**Confirming that recording is permitted is your responsibility.** In some countries and regions, recording a call or meeting requires the consent of everyone present. mojiroku does not obtain that consent for you.",
       "If you use an export or a cloud summary, other people's words go to that destination too. Check whose information you are sending, and where, before you act. If you connect an AI app through MCP, later meetings also go to its provider whenever the app looks them up. Consider this before you connect one, and before you choose a synced folder for minutes.",
     ],
@@ -599,7 +599,7 @@ export const en: PrivacyPolicyCopy = {
       "If someone asks you to delete their data, delete that recording from the app's history. If other recordings show the same name, delete those in which the person speaks too, and only clear the name where it is another person with a similar voice. Clearing a name does not remove it from minutes and summaries already made. To remove it there too, delete that recording as well. Then delete the name from the speaker library as well. We hold nothing of it.",
       "The name can also remain in other places. Look at the title, the participants, the tags, the notes and the transcript of the recordings you keep, at the terms and the summary templates in Settings, and at the dictation history, and remove or change the name there. If the name is part of an event name, press “Forget” next to the event under “Events with a saved choice” in Settings, which deletes the saved event name. Version 0.14.0 and earlier cannot do this, so update the app first.",
       "When you correct a name on the screen, the data of the recording still holds the name from before. Examples are earlier versions of the minutes and summaries with their to-dos, the live captions and their translation, and a copy of the terms used for the transcript. The copy of the terms is in every recording for which a transcription, a translation or a detection of the speakers was started while the term was in the list, even if it was stopped or failed, also where the person does not speak. These cannot be changed or deleted by themselves. If you do not want to keep them, delete the recording.",
-      "The app no longer shows what you deleted, but fragments can stay in the database file on your Mac until new data overwrites them. Files you exported, minutes saved automatically in a folder you chose, and what you sent to Slack, Notion or another service stay when you delete the recording in mojiroku. Delete those where they are.",
+      "The app no longer shows what you deleted, but fragments can stay in the database file on your Mac until new data overwrites them. Files you exported, minutes saved in a folder you chose, and what you sent to Slack, Notion or another service stay when you delete the recording in mojiroku. Delete those where they are.",
     ],
   },
   broker: {
@@ -646,7 +646,7 @@ export const en: PrivacyPolicyCopy = {
       "**We never transmit data obtained from Google to a server of ours.** Both the authorisation and the event fetch happen directly between your device and Google (PKCE with a loopback redirect). The Slack and Notion relay described above plays no part in handling Google data. We cannot read your events through mojiroku.",
       "However, if an event name has been used as a recording title and you then export those minutes to Notion or Slack, or pass them on with Open in ChatGPT or Open in Claude, **that title goes to that service too**. If a name you chose from the suggestions is the name of a speaker, that name is also part of the minutes that you export to Notion or Slack, and of the transcript that you paste after pressing Open in ChatGPT or Open in Claude. All of this happens only when you act.",
       "If you connect Claude Desktop or another AI app through MCP, the title and the speaker names can also go to that app's provider (Anthropic for Claude) whenever the app looks up a meeting. You decide whether to connect an app, and you can disconnect it at any time. After you disconnect Claude Desktop in mojiroku, restart it, and it can no longer read your meetings. An app connected with a command, such as Claude Code, is disconnected in that app.",
-      "If you choose a folder for minutes that iCloud Drive or a similar service syncs, a file with the title and the speaker names also goes to that service whenever minutes are made or their content changes. If minutes are made automatically, this happens without any action for that recording. You can stop saving to the folder in Settings at any time. The files already saved stay.",
+      "If you choose a folder for minutes that iCloud Drive or a similar service syncs, a file with the title and the speaker names also goes to that service whenever minutes are made or their content changes, and when you save selected recordings to the folder from the history. If minutes are made automatically, this happens without any action for that recording. You can stop saving to the folder in Settings at any time. The files already saved stay.",
     ],
     bullets: [
       "Access and refresh tokens are stored in the macOS Keychain.",
@@ -695,7 +695,7 @@ export const en: PrivacyPolicyCopy = {
   deletion: {
     heading: "Deleting your data",
     body: [
-      "Everything the app handles lives on your device, so deletion happens entirely in your hands. **Removing the app alone leaves some things behind**, so work through these in order. If you saved minutes in a synced folder, the files can also stay with the service that syncs it. Delete them there too.",
+      "The data of the app lives on your device, so you can delete it yourself. **Removing the app alone leaves some things behind**, so work through these in order. Data that went to another service, by an export, a connection or a synced folder, can stay there. Delete it at that service too.",
     ],
     bullets: [
       "**Individual recordings and minutes** can be deleted from the app's history. The audio, transcript, summary, notes, tags, speakers and voice embeddings go with them. You can also delete only the audio and keep the transcript and the minutes. If you chose a folder for minutes, the files saved there stay. Delete them in Finder.",
@@ -716,7 +716,7 @@ export const en: PrivacyPolicyCopy = {
   rights: {
     heading: "Your rights, and how to exercise them",
     body: [
-      "Everything the app handles lives only on your device, except minutes that you saved in a synced folder, so you can inspect or delete it without going through us (see the section above).",
+      "The data of the app lives on your device, so you can inspect or delete it without going through us (see the section above). Data that went to another service, in the cases listed in the table of transfers, does not go away with it. Inspect and delete it at that service.",
       "For the information we do collect (emails, feedback responses and issue threads), you may request notification of purpose, access, correction, addition, deletion, suspension of use, or that we stop sharing it. Write to the address below in a way that identifies the information your request concerns. There is no fee.",
       "Note that we normally cannot identify who submitted a feedback response. Unless you can tell us what the response said, we may be unable to locate it. We normally cannot tell either whose app a statistic or failure report of the Microsoft Store is about.",
       "We do not publish a postal address, as mojiroku is run by an individual. **We will provide it without delay on request** — just ask at the contact address below.",

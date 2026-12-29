@@ -248,7 +248,7 @@ pub fn run() {
             commands::recording::get_participants,
             commands::recording::set_participants,
             commands::recording::get_tags,
-            commands::recording::set_tags,
+            commands::recording::set_tag,
             commands::recording::list_tags,
             commands::recording::get_recording_note,
             commands::recording::set_recording_note,

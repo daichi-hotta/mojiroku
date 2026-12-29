@@ -162,8 +162,8 @@ fn follow_title(folder: &Path, known: &str, stem: &str) -> String {
 /// Brings the file of a recording up to date. `known` is what the last call returned for it in this folder,
 /// `date` the day of the recording where the user is.
 ///
-/// With `new_minutes` a recording without a file gets one, and one whose file was changed by hand gets
-/// another beside it. Otherwise only a file that is still ours is updated.
+/// With `new_minutes` a recording gets a file if it has none or the user took it away, and one whose file
+/// was changed by hand gets another beside it, unless the text is the one from before. Otherwise only a file that is still ours is updated.
 pub fn save(
     folder: &Path,
     known: Option<&MinutesFile>,
@@ -173,16 +173,20 @@ pub fn save(
     new_minutes: bool,
 ) -> io::Result<Saved> {
     let sha256 = hash(content.as_bytes());
-    // Also when the user moved or deleted the file: the same text does not come back.
-    if known.is_some_and(|k| k.sha256 == sha256) {
-        return Ok(Saved::Kept);
-    }
-    if known.is_none() && !new_minutes {
+    let is_same = known.is_some_and(|k| k.sha256 == sha256);
+    if !new_minutes && (is_same || known.is_none()) {
         return Ok(Saved::Kept);
     }
     // A disk that is not connected must not look like a file that the user deleted.
     if !fs::metadata(folder)?.is_dir() {
         return Err(io::ErrorKind::NotADirectory.into());
+    }
+    if let Some(k) = known.filter(|_| is_same) {
+        match fs::symlink_metadata(folder.join(&k.name)) {
+            Ok(_) => return Ok(Saved::Kept),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
     }
     let stem = stem(title, known.and_then(|k| date_in(&k.name)).unwrap_or(date));
     let ours = match known {
@@ -312,9 +316,16 @@ mod tests {
         let mut known = None;
         put(dir.path(), &mut known, "A", "a", true);
         fs::remove_file(dir.path().join("A_2026-12-29.md")).unwrap();
-        assert!(!put(dir.path(), &mut known, "A", "a", true));
+        assert!(!put(dir.path(), &mut known, "A", "a", false));
         assert!(!put(dir.path(), &mut known, "A", "b", false));
         assert!(files(dir.path()).is_empty());
+        // Also with the text from before, when the user asks for it.
+        assert!(put(dir.path(), &mut known, "A", "a", true));
+        assert_eq!(files(dir.path()), [pair("A_2026-12-29.md", "a")]);
+        // A file with words of the user stays the only one until there is another text.
+        fs::write(dir.path().join("A_2026-12-29.md"), "a, and my words").unwrap();
+        assert!(!put(dir.path(), &mut known, "A", "a", true));
+        fs::remove_file(dir.path().join("A_2026-12-29.md")).unwrap();
         assert!(put(dir.path(), &mut known, "A", "b", true));
         assert_eq!(files(dir.path()), [pair("A_2026-12-29.md", "b")]);
     }
@@ -324,6 +335,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let gone = dir.path().join("disk");
         assert!(save(&gone, None, None, DAY, "a", true).is_err());
+        let known = MinutesFile {
+            name: "mojiroku_2026-12-29.md".into(),
+            sha256: hash(b"a"),
+        };
+        assert!(save(&gone, Some(&known), None, DAY, "a", true).is_err());
         assert!(!gone.exists());
     }
 

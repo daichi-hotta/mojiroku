@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useApp } from "@/lib/app";
 import { changedOnPage } from "@/lib/minutesFolder";
 import { translateError, useI18n } from "@/i18n";
-import { getTags, listTags, setTags } from "@/lib/tauri";
+import { getTags, listTags, setTag } from "@/lib/tauri";
 import { TagPicker } from "@/components/TagPicker";
 import { Popover } from "@/components/ui";
 import { TagIcon } from "@/components/icons";
@@ -28,11 +28,11 @@ export function TagsButton({ recordingId }: { recordingId: string }) {
 
   if (!tags) return null;
 
-  const save = async (next: string[]) => {
+  const save = async (tag: string, on: boolean) => {
     if (busy) return false;
     setBusy(true);
     try {
-      setShown(await setTags(recordingId, next));
+      setShown(await setTag(recordingId, tag, on));
       changedOnPage(recordingId);
       return true;
     } catch (e) {
@@ -67,8 +67,8 @@ export function TagsButton({ recordingId }: { recordingId: string }) {
         tags={tags}
         known={known}
         busy={busy}
-        onToggle={(tag, on) => void save(on ? [...tags, tag] : tags.filter((x) => x !== tag))}
-        onAdd={(tag) => save([...tags, tag])}
+        onToggle={(tag, on) => void save(tag, on)}
+        onAdd={(tag) => save(tag, true)}
       />
     </Popover>
   );

@@ -560,7 +560,8 @@ export const setParticipants = (recordingId: string, names: string[]) =>
 /** The tags of a recording. */
 export const getTags = (recordingId: string) => invoke<string[]>("get_tags", { recordingId });
 /** Returns the tags as saved: a tag used elsewhere takes the spelling it has there. */
-export const setTags = (recordingId: string, tags: string[]) => invoke<string[]>("set_tags", { recordingId, tags });
+/** Puts one tag on or takes it off. Returns all tags of the recording. */
+export const setTag = (recordingId: string, tag: string, on: boolean) => invoke<string[]>("set_tag", { recordingId, tag, on });
 /** Every tag in use, the most used first. */
 export const listTags = () => invoke<string[]>("list_tags");
 

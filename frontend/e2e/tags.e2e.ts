@@ -2,7 +2,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 const saves = (page: Page) =>
-  page.evaluate(() => window.__e2e!.calls.filter((c) => c.cmd === "set_tags").map((c) => (c.args as { tags: string[] }).tags));
+  page.evaluate(() => window.__e2e!.calls.filter((c) => c.cmd === "set_tag").map((c) => [(c.args as { tag: string }).tag, (c.args as { on: boolean }).on]));
 const history = async (page: Page, flags: string) => {
   await page.goto(`/?${flags}`);
   await page.getByRole("navigation").getByRole("button", { name: "History" }).click();
@@ -53,7 +53,7 @@ test("a tag in use is put on and taken off with a click", async ({ page }) => {
   await expect(main.getByRole("button", { name: "Tags: Client A", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(main.getByRole("textbox", { name: "New tag" })).toHaveCount(0);
-  expect(await saves(page)).toEqual([["Client A"], ["Client A", "#client a"]]);
+  expect(await saves(page)).toEqual([["Weekly", false], ["#client a", true]]);
 });
 
 test("a refused tag stays in the field", async ({ page }) => {
@@ -106,4 +106,28 @@ test("a recording with ten tags is named as left out", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page.getByText("Couldn't change the tags of 1 recording. First reason: ")).toBeVisible();
   await expect(main.getByText("#New one")).toHaveCount(2);
+});
+
+test("the next tag stays in the field while one is being saved", async ({ page }) => {
+  const main = await recording(page, "slowtag=1");
+  await main.getByRole("button", { name: "Add tags" }).click();
+  const field = main.getByRole("textbox", { name: "New tag" });
+  await field.fill("Client A");
+  await field.press("Enter");
+  await expect.poll(async () => (await saves(page)).length).toBe(1);
+  await field.fill("Weekly");
+  await page.evaluate(() => window.__e2e!.emit("e2e://tagged", null));
+  await expect(main.getByRole("button", { name: "Tags: Client A" })).toBeVisible();
+  await expect(field).toHaveValue("Weekly");
+});
+
+test("tagging several recordings says once that the folder is gone", async ({ page }) => {
+  const main = await history(page, "tags=1&folder=gone");
+  await main.getByRole("button", { name: "Select" }).click();
+  await main.getByRole("button", { name: "Select all" }).click();
+  await main.getByRole("button", { name: "Tags", exact: true }).click();
+  await main.getByRole("textbox", { name: "New tag" }).fill("New one");
+  await page.keyboard.press("Enter");
+  await expect(main.getByText("#New one")).toHaveCount(3);
+  await expect(page.getByText("Couldn't save the minutes to the folder")).toHaveCount(1);
 });

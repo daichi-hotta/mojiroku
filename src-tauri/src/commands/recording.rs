@@ -546,14 +546,15 @@ pub(crate) fn get_tags(
     store.tags(&recording_id).map_err(core_err)
 }
 
-/// Replaces the tags of a recording and returns them as they were saved.
+/// Puts one tag on a recording or takes it off, and returns all of them.
 #[tauri::command]
-pub(crate) fn set_tags(
+pub(crate) fn set_tag(
     store: State<'_, SqliteStore>,
     recording_id: String,
-    tags: Vec<String>,
+    tag: String,
+    on: bool,
 ) -> Result<Vec<String>, String> {
-    store.set_tags(&recording_id, &tags).map_err(core_err)
+    store.set_tag(&recording_id, &tag, on).map_err(core_err)
 }
 
 /// Every tag in use, the most used first.

@@ -23,9 +23,9 @@ already makes a Markdown file with front matter, the minutes and the transcript.
   settles only the changes that were made before its text was read.
 - **The app deletes no file and writes over none that somebody changed** (`export/minutes_file.rs`). It remembers the
   name and the SHA-256 of what it wrote (`minutes_files`, schema v19). A changed file stays, and new minutes get a file
-  with a number beside it. A file that the user deleted comes back only with new minutes. The app looks at the file
-  again right before the new one takes its place. No system offers both steps as one, so a moment remains in which a
-  change by another program can be lost.
+  with a number beside it. A file that the user deleted comes back only with new
+  minutes or when the user saves it from the history. The app looks at the file again right before the new one takes
+  its place. No system offers both steps as one, so a moment remains in which a change by another program can be lost.
 - **Each folder has its own files**, so going back to an earlier folder finds the ones from before.
 - **A file keeps the date in its name and in its front matter**, the day on which the recording began where the user
   was at the first save.

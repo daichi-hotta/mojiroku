@@ -116,6 +116,7 @@ describe("obsidianMarkdown", () => {
   it("has the tags of the user in a form that Obsidian takes", () => {
     const md = obsidianMarkdown(detail(), "ja", null, ["顧客 A", "R&D/2026", "データ"]);
     expect(md).toContain('tags: [mojiroku, meeting, "顧客-A", "R-D/2026", "データ"]');
+    expect(obsidianMarkdown(detail(), "ja", null, ["2026", "🎉", "R&D", "R-D"])).toContain('tags: [mojiroku, meeting, "_2026", "R-D"]');
   });
 
   it("defaults to Meeting for missing English titles", () => {

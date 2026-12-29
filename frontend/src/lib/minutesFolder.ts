@@ -16,12 +16,13 @@ import {
   type OwedMinutes,
 } from "@/lib/tauri";
 
-const listeners = new Set<(id: string, newMinutes: boolean) => void>();
+const listeners = new Set<(ids: string[], newMinutes: boolean) => void>();
 const folderListeners = new Set<() => void>();
 
-/** The recording may differ from its file now. `newMinutes`: the user made or corrected its minutes. */
-export function recordingChanged(id: string, newMinutes = false): void {
-  listeners.forEach((fn) => fn(id, newMinutes));
+/** A recording may differ from its file now. `newMinutes`: the user made or corrected its minutes. */
+export function recordingChanged(id: string | string[], newMinutes = false): void {
+  const ids = typeof id === "string" ? [id] : id;
+  if (ids.length > 0) listeners.forEach((fn) => fn(ids, newMinutes));
 }
 
 /** For a change from the page of a recording. It can end after the page was left, which wrote the file. */
@@ -46,7 +47,8 @@ export function minutesFolderChosen(): void {
   folderListeners.forEach((fn) => fn());
 }
 
-async function save({ recording_id: id, revision, date }: OwedMinutes, appLang: Locale): Promise<void> {
+/** Whether there were minutes to save. */
+async function save({ recording_id: id, revision, date }: OwedMinutes, appLang: Locale): Promise<boolean> {
   const { language } = await getSettings();
   // Right after the start the app may not know the chosen language yet.
   const lang = language === "ja" || language === "en" ? language : appLang;
@@ -56,36 +58,48 @@ async function save({ recording_id: id, revision, date }: OwedMinutes, appLang: 
     listSummaryTemplates().then((l) => l.custom, () => null),
     getTags(id),
   ]);
-  if (!detail || detail.summaries.length === 0) return;
+  if (!detail || detail.summaries.length === 0) return false;
   // A file keeps its day, also when the user travels.
   const day = date ?? localDay(detail.recording);
   await saveMinutesFile(id, revision, day, obsidianMarkdown(detail, lang, custom, tags, day));
+  return true;
 }
 
-/** Writes the minutes of these recordings, also those from before the folder was chosen. The errors, if any. */
-export async function saveToFolder(ids: string[], lang: Locale): Promise<unknown[]> {
+/** Writes the minutes of these recordings, also those from before the folder was chosen. */
+export async function saveToFolder(ids: string[], lang: Locale): Promise<{ saved: number; errors: unknown[] }> {
   const errors: unknown[] = [];
+  let saved = 0;
+  // All at once, so that quitting loses none. A failure shows below.
+  await Promise.allSettled(ids.map((id) => oweMinutesFile(id, true)));
   await queue(async () => {
     for (const id of ids) {
       try {
+        // Again, because a save that was waiting before this one may have written it. The answer has to be true now.
         await oweMinutesFile(id, true);
         const own = (await owedMinutesFiles()).find((o) => o.recording_id === id);
-        if (own) await save(own, lang);
+        // Nothing is owed when the folder was given up meanwhile.
+        if (!own) throw "error.minutes_folder.write";
+        if (await save(own, lang)) saved++;
       } catch (e) {
         errors.push(e);
       }
     }
   });
-  return errors;
+  return { saved, errors };
 }
 
-/** Writes the file of `id`, and then what is still owed. Fails only for `id`: the user was told of the others. */
-async function saveOwed(lang: Locale, id?: string): Promise<void> {
-  const owed = await owedMinutesFiles();
-  const own = owed.find((o) => o.recording_id === id);
-  if (own) await save(own, lang);
+/** Writes all that is owed. Fails with the first error of `ids`: the user was told of the others before. */
+async function saveOwed(lang: Locale, ids: string[] = []): Promise<void> {
+  const errors: unknown[] = [];
   // One file that cannot be written must not keep the others waiting.
-  for (const other of owed) if (other !== own) await save(other, lang).catch(() => {});
+  for (const owed of await owedMinutesFiles()) {
+    try {
+      await save(owed, lang);
+    } catch (e) {
+      if (ids.includes(owed.recording_id)) errors.push(e);
+    }
+  }
+  if (errors.length > 0) throw errors[0];
 }
 
 /** Saves one after the other, so that an older text never comes last. */
@@ -96,14 +110,14 @@ const queue = (work: () => Promise<unknown>) => (last = last.then(work).catch(()
 export function useMinutesFolder(lang: Locale, toast: AppApi["toast"]): void {
   useEffect(() => {
     const t = dicts[lang];
-    const changed = (id: string, newMinutes: boolean) => {
-      // At once: the queue may be long, and the app may quit before the turn of this recording.
-      const owed = oweMinutesFile(id, newMinutes);
+    const changed = (ids: string[], newMinutes: boolean) => {
+      // At once: the queue may be long, and the app may quit before the turn of these recordings.
+      const owed = Promise.all(ids.map((id) => oweMinutesFile(id, newMinutes)));
       owed.catch(() => {}); // said below, when its turn comes
       void queue(async () => {
         try {
           await owed;
-          await saveOwed(lang, id);
+          await saveOwed(lang, ids);
         } catch (e) {
           toast(t.integrations.folder.saveFailed(translateError(e, t)), "error");
         }
@@ -112,7 +126,7 @@ export function useMinutesFolder(lang: Locale, toast: AppApi["toast"]): void {
     const chosen = () => void queue(() => saveOwed(lang));
     listeners.add(changed);
     folderListeners.add(chosen);
-    const stop = onSummarySaved((id) => changed(id, true));
+    const stop = onSummarySaved((id) => changed([id], true));
     return () => {
       listeners.delete(changed);
       folderListeners.delete(chosen);

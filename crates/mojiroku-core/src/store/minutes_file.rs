@@ -77,12 +77,15 @@ impl SqliteStore {
     }
 
     /// Remembers that every file of the recording needs an update, whichever folder it is in, and with
-    /// `new_minutes` that the folder chosen by then has to have a file.
+    /// `new_minutes` that the folder chosen by then has to have a file. New minutes that are owed already
+    /// count as changed too: their first file may be on its way with the text from before.
     pub fn owe_minutes_file(&self, recording_id: &str, new_minutes: bool) -> Result<()> {
         self.conn().execute(
             "INSERT OR REPLACE INTO minutes_files_owed (recording_id, folder)
              SELECT recording_id, folder FROM minutes_files WHERE recording_id = ?1
-             UNION ALL SELECT id, '' FROM recordings WHERE id = ?1 AND ?2",
+             UNION ALL
+             SELECT id, '' FROM recordings WHERE id = ?1 AND (?2 OR EXISTS (
+               SELECT 1 FROM minutes_files_owed WHERE recording_id = ?1 AND folder = ''))",
             params![recording_id, new_minutes],
         )?;
         Ok(())
@@ -206,8 +209,8 @@ mod tests {
         assert_eq!(name, None);
         assert!(second > first);
         assert!(s.owes_new_minutes("r", second).unwrap());
-        // A change during the writing stays owed.
-        s.owe_minutes_file("r", true).unwrap();
+        // A change during the writing of the first file stays owed, also one without new minutes.
+        s.owe_minutes_file("r", false).unwrap();
         assert!(!s.owes_new_minutes("r", second).unwrap());
         s.minutes_file_written("r", "/new", second).unwrap();
         let (third, _) = owed("/new").remove(0);

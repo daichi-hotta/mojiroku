@@ -571,15 +571,20 @@ export function createHandlers(): Record<string, Handler> {
       const uses = (name: string) => allTags().filter((x) => x === name).length;
       return [...new Set(allTags())].sort((x, y) => uses(y) - uses(x) || x.localeCompare(y));
     },
-    // As `clean_tags` in Rust.
-    set_tags: (a) => {
-      const names = (a.tags as string[]).map((x) => x.replace(/^[\s#＃]+/, "").trim()).filter(Boolean);
-      const kept = names.filter((n, i) => names.findIndex((x) => x.toLowerCase() === n.toLowerCase()) === i);
-      if (kept.some((n) => n.length > 30)) throw "error.tag.too_long";
-      if (kept.length > 10) throw "error.tag.too_many";
-      tags.delete(String(a.recordingId));
-      tags.set(String(a.recordingId), kept.map((n) => allTags().find((x) => x.toLowerCase() === n.toLowerCase()) ?? n));
-      return tags.get(String(a.recordingId));
+    // As in Rust. `?slowtag=1` answers only at the event e2e://tagged.
+    set_tag: (a) => {
+      const id = String(a.recordingId);
+      const name = String(a.tag).replace(/^[\s#＃]+/, "").trim();
+      const isIt = (x: string) => x.toLowerCase() === name.toLowerCase();
+      const now = tags.get(id) ?? [];
+      if (!a.on) tags.set(id, now.filter((x) => !isIt(x)));
+      else if (name && !now.some(isIt)) {
+        if (name.length > 30) throw "error.tag.too_long";
+        if (now.length >= 10) throw "error.tag.too_many";
+        tags.set(id, [...now, allTags().find(isIt) ?? name]);
+      }
+      const all = tags.get(id) ?? [];
+      return urlFlag("slowtag") ? new Promise((done) => void listen("e2e://tagged", () => done(all))) : all;
     },
     // The user's own note (Issue #644). `?note=1`: rec-1 has one. `?notefails=N` refuses the first N saves, `?nonote=1`
     // the first read.
