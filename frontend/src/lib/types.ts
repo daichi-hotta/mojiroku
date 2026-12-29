@@ -225,6 +225,8 @@ export interface RecordingRow {
   speaker_count: number;
   summary_count: number;
   latest_job: { kind: string; status: string; error: string | null } | null;
+  /** Tags of the user. */
+  tags: string[];
 }
 
 /** List state gives active work precedence over failures. */

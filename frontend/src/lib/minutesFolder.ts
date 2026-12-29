@@ -7,6 +7,7 @@ import { localDay, obsidianMarkdown } from "@/lib/share";
 import {
   getRecording,
   getSettings,
+  getTags,
   listSummaryTemplates,
   oweMinutesFile,
   owedMinutesFiles,
@@ -44,13 +45,14 @@ async function save(id: string, appLang: Locale): Promise<void> {
   if (!minutes_folder) return;
   // Right after the start the app may not know the chosen language yet.
   const lang = language === "ja" || language === "en" ? language : appLang;
-  const [detail, custom] = await Promise.all([
+  const [detail, custom, tags] = await Promise.all([
     getRecording(id),
     // Only the headings need them, and the built-in ones work without.
     listSummaryTemplates().then((l) => l.custom, () => null),
+    getTags(id),
   ]);
   if (!detail || detail.summaries.length === 0) return;
-  await saveMinutesFile(id, localDay(detail.recording), obsidianMarkdown(detail, lang, custom));
+  await saveMinutesFile(id, localDay(detail.recording), obsidianMarkdown(detail, lang, custom, tags));
 }
 
 /** Writes what is still owed. The user was told of the failure then, so another one is without a word. */

@@ -23,6 +23,7 @@ import {
   recordingAudioExports,
   type AudioExportKind,
   type AudioExports,
+  getTags,
 } from "@/lib/tauri";
 import { meetingDocxBody } from "@/lib/docx";
 import { meetingHead, printMeetingPdf } from "@/lib/print";
@@ -235,6 +236,11 @@ export function SharePopover({
   };
   const doExport = (close: () => void, content: string, ext: string, filterName: string) =>
     doSave(close, () => exportTextFile(`${exportBaseName(detail)}.${ext}`, ext, filterName, content));
+  const doExportMarkdown = (close: () => void) =>
+    doSave(close, async () => {
+      const content = obsidianMarkdown(detail, lang, customTemplates, await getTags(detail.recording.id));
+      return exportTextFile(`${exportBaseName(detail)}.md`, "md", t.detail.share.fmtMarkdown, content);
+    });
   const doExportWord = (close: () => void) =>
     doSave(close, () => {
       const body = meetingDocxBody(detail, lang, customTemplates);
@@ -381,7 +387,7 @@ export function SharePopover({
                 <Row
                   label={t.detail.share.fmtMarkdown}
                   hint=".md"
-                  onClick={() => doExport(close, obsidianMarkdown(detail, lang, customTemplates), "md", t.detail.share.fmtMarkdown)}
+                  onClick={() => doExportMarkdown(close)}
                 />
                 <Row
                   label={t.detail.share.fmtText}

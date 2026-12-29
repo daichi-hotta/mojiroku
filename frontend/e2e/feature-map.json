@@ -171,6 +171,7 @@
         }
       ]
     },
+    { "id": "history-tags", "view": "history", "url": "/?tags=1", "open": [{ "click": "role=navigation >> role=button[name=\"History\"]" }] },
     { "id": "history-note", "view": "history", "url": "/?note=1", "open": [{ "click": "role=navigation >> role=button[name=\"History\"]" }] },
     {
       "id": "detail",
@@ -2789,6 +2790,22 @@
         "text=2 items"
       ]
     },
+    { "id": "history.filter-tag", "screen": "history-tags", "action": "Show only the recordings with a tag",
+      "steps": [{ "click": "main >> role=button[name=\"Weekly\"][pressed=false]" }],
+      "commands": [],
+      "expect": ["main >> role=button[name=\"Weekly product sync\"]", "main >> role=button[name=\"Weekly\"][pressed=true]"],
+      "absent": ["main >> role=button[name=\"Interview notes\"]"]
+    },
+    { "id": "detail.add-tag", "screen": "detail", "action": "Put a tag on a recording",
+      "steps": [
+        { "click": "main >> role=button[name=\"Add tags\"]" },
+        { "fill": "role=textbox[name=\"New tag\"]", "value": "Client A" },
+        { "click": "main >> role=button[name=\"Add\"s]" }
+      ],
+      "commands": ["list_tags", "set_tags"],
+      "args": { "set_tags": { "recordingId": "rec-1", "tags": ["Client A"] } },
+      "expect": ["main >> role=button[name=\"Tags: Client A\"]"]
+    },
     { "id": "history.select", "screen": "history", "action": "Choose recordings: a click on a card ticks it instead of opening it",
       "steps": [{ "click": "main >> role=button[name=\"Select\"]" }, { "click": "main >> text=Interview notes" }],
       "commands": [],
@@ -2807,6 +2824,12 @@
       "commands": ["delete_recording"],
       "args": { "delete_recording": { "id": "rec-3" } },
       "expect": ["main >> text=No recordings yet", "main >> text=0 selected"]
+    },
+    { "id": "history.tag-selected", "screen": "history", "action": "Put a tag on all chosen recordings",
+      "steps": [{ "click": "main >> role=button[name=\"Select\"]" }, { "click": "main >> role=button[name=\"Select all\"]" }, { "click": "main >> role=button[name=\"Tags\"]" }, { "fill": "role=textbox[name=\"New tag\"]", "value": "Client B" }, { "click": "main >> role=button[name=\"Add\"s]" }],
+      "commands": ["get_tags", "set_tags"],
+      "args": { "set_tags": { "recordingId": "rec-3", "tags": ["Client B"] } },
+      "expect": ["main >> role=button[name=\"Client B\"][pressed=true]", "main >> text=3 selected"]
     },
     { "id": "history.transcribe-selected", "screen": "history", "action": "Transcribe those of the chosen recordings that have no transcript",
       "steps": [{ "click": "main >> role=button[name=\"Select\"]" }, { "click": "main >> role=button[name=\"Select all\"]" }, { "click": "main >> role=button[name=\"Transcribe\"]" }],

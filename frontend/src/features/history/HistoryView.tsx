@@ -9,11 +9,13 @@ import { translateError, useI18n } from "@/i18n";
 import type { Dict } from "@/i18n/ja";
 import {
   deleteRecording,
+  getTags,
   listRecordingRows,
   audioServes,
   recordingAudioExports,
   renameRecording,
   searchRecordings,
+  setTags,
   transcribeRecording,
   useJobUpdate,
 } from "@/lib/tauri";
@@ -22,10 +24,12 @@ import type { RecordingRow, SearchHit } from "@/lib/types";
 import { canStartTranscription, formatDateWeekday, formatDurationHuman, recordingState, recordingTitle } from "@/lib/types";
 import { Button, Chip, ConfirmDialog, MoreMenu, Spinner } from "@/components/ui";
 import { EmptyState, RecordingStateBadge, SourceIcon } from "@/components/composite";
-import { CheckIcon, ClockIcon, PencilIcon, SearchIcon, TrashIcon, XIcon } from "@/components/icons";
+import { CheckIcon, ClockIcon, PencilIcon, SearchIcon, TagIcon, TrashIcon, XIcon } from "@/components/icons";
 import { SelectionBar } from "./components/SelectionBar";
 
 type Filter = "all" | "week" | "untranscribed";
+/** More than these wait behind a button. */
+const MAX_TAGS_SHOWN = 12;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 // A deletion or a start of several goes on when the history is left (#641). At its end the history that is open
@@ -77,6 +81,10 @@ export function HistoryView() {
   const { t, lang } = useI18n();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [chosenTag, setChosenTag] = useState<string | null>(null);
+  const [allTags, setAllTags] = useState(false);
+  // The tags of the chosen recordings are being changed.
+  const [tagsOpen, setTagsOpen] = useState(false);
   // Null only while loading for the first time.
   const [items, setItems] = useState<SearchHit[] | null>(null);
   // The query that `items` belongs to. The field can already hold another one.
@@ -96,6 +104,15 @@ export function HistoryView() {
   const [rowsById, setRowsById] = useState<Map<string, RecordingRow>>(new Map());
 
   const searching = query.trim().length > 0;
+  // The most used first.
+  const tags = useMemo(() => {
+    const uses = new Map<string, number>();
+    for (const row of rowsById.values()) for (const name of row.tags) uses.set(name, (uses.get(name) ?? 0) + 1);
+    return [...uses].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
+  }, [rowsById]);
+  // A tag that no recording has any more filters nothing.
+  const tag = chosenTag !== null && tags.includes(chosenTag) ? chosenTag : null;
+  const shownTags = allTags ? tags : tags.filter((name, i) => i < MAX_TAGS_SHOWN || name === tag);
 
   const load = useCallback(
     async (q: string) => {
@@ -168,6 +185,32 @@ export function HistoryView() {
     setDeleting(false);
   }, [pending, chosen, refreshRecents, toast, t]);
 
+  const chosenRows = useMemo(
+    () => [...(chosen ?? [])].flatMap((id) => rowsById.get(id) ?? []),
+    [chosen, rowsById],
+  );
+  const commonTags = tags.filter((name) => chosenRows.length > 0 && chosenRows.every((row) => row.tags.includes(name)));
+  const tagChosen = async (name: string, on: boolean): Promise<boolean> => {
+    if (atWork) return false;
+    atWork = true;
+    setBusy(true);
+    let left = 0;
+    let reason = "";
+    for (const { recording } of chosenRows) {
+      try {
+        const now = await getTags(recording.id);
+        await setTags(recording.id, on ? [...now, name] : now.filter((x) => x !== name));
+        recordingChanged(recording.id);
+      } catch (e) {
+        if (left++ === 0) reason = translateError(e, t);
+      }
+    }
+    atWork = false;
+    await reloadOpenViews();
+    if (left > 0) toast(t.tags.left(left, reason), "error");
+    return left === 0;
+  };
+
   const beginEdit = useCallback((h: SearchHit) => {
     setEditing(h.recording.id);
     setEditValue(h.recording.title ?? "");
@@ -222,7 +265,8 @@ export function HistoryView() {
 
   // Filter small result sets locally.
   const filtered = useMemo(() => {
-    const list = items ?? [];
+    const all = items ?? [];
+    const list = tag === null ? all : all.filter((h) => rowsById.get(h.recording.id)?.tags.includes(tag));
     if (filter === "all") return list;
     if (filter === "week") {
       const since = Date.now() - WEEK_MS;
@@ -232,7 +276,7 @@ export function HistoryView() {
       const row = rowsById.get(h.recording.id);
       return !!row && canStartTranscription(row);
     });
-  }, [items, filter, rowsById]);
+  }, [items, filter, rowsById, tag]);
 
   const count = filtered.length;
 
@@ -278,8 +322,8 @@ export function HistoryView() {
     });
   };
 
-  // Escape closes the question first. An input method keeps its Escape.
-  const escapeLeaves = chosen !== null && pending.length === 0 && !busy;
+  // Escape closes the question or the tags first. An input method keeps its Escape.
+  const escapeLeaves = chosen !== null && pending.length === 0 && !busy && !tagsOpen;
   useEffect(() => {
     if (!escapeLeaves) return;
     const onKey = (e: KeyboardEvent) => {
@@ -339,12 +383,32 @@ export function HistoryView() {
         )}
       </div>
 
+      {tags.length > 0 && (
+        <div role="group" aria-label={t.tags.label} className="-mt-2 mb-4 flex flex-wrap items-center gap-1.5">
+          <TagIcon size={13} className="mr-0.5 shrink-0 text-dim" />
+          {shownTags.map((name) => (
+            <Chip key={name} active={name === tag} pressed={name === tag} onClick={() => setChosenTag(name === tag ? null : name)}>
+              {name}
+            </Chip>
+          ))}
+          {shownTags.length < tags.length && (
+            <Button size="sm" variant="ghost" onClick={() => setAllTags(true)}>
+              {t.tags.more(tags.length - shownTags.length)}
+            </Button>
+          )}
+        </div>
+      )}
+
       {chosen && (
         <SelectionBar
           count={chosen.size}
           busy={busy}
           canTranscribe={startable.length > 0 && transcribing === null}
           allChosen={chosen.size === count}
+          tags={commonTags}
+          knownTags={tags}
+          onTag={tagChosen}
+          onTagsOpen={setTagsOpen}
           onSelectAll={() => setChosen(new Set(filtered.map((h) => h.recording.id)))}
           onTranscribe={() => void transcribeChosen()}
           onDelete={() => setPending(filtered.filter((h) => chosen.has(h.recording.id)))}
@@ -363,11 +427,11 @@ export function HistoryView() {
           title={
             searching
               ? t.history.empty.noMatch(query.trim())
-              : filter !== "all" && (items?.length ?? 0) > 0
+              : (filter !== "all" || tag !== null) && (items?.length ?? 0) > 0
                 ? t.history.empty.noneFiltered
                 : t.history.empty.none
           }
-          hint={searching || filter !== "all" ? undefined : t.history.empty.hint}
+          hint={searching || filter !== "all" || tag !== null ? undefined : t.history.empty.hint}
         />
       ) : (
         <div className="flex flex-col gap-2.5">
@@ -506,6 +570,13 @@ export function HistoryView() {
                     )}
                   </div>
                 </div>
+                {row && row.tags.length > 0 && !isEditing && (
+                  <div className="mt-1.5 flex flex-wrap gap-x-2 text-[12px] text-muted">
+                    {row.tags.map((name) => (
+                      <span key={name}>#{name}</span>
+                    ))}
+                  </div>
+                )}
                 {h.snippet && !isEditing && (
                   <div className="mt-2 text-[13px] leading-[1.6] text-muted">
                     {highlight(h.snippet)}

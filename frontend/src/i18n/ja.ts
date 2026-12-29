@@ -354,6 +354,15 @@ const ja = {
   },
 
 
+  tags: {
+    label: "タグ",
+    add: "タグを付ける",
+    button: (names: string) => `タグ: ${names}`,
+    new: "新しいタグ",
+    save: "追加",
+    more: (n: number) => `ほか ${n} 個`,
+    left: (n: number, reason: string) => `${n}件の録音のタグを変えられませんでした。最初の理由：${reason}`,
+  },
   participants: {
     label: "参加者",
     add: "参加者を追加",
@@ -1089,6 +1098,8 @@ const ja = {
     "error.settings.dictionary_too_long": "用語は 100 個まで、1 つ 50 文字までです",
     "error.minutes_folder.write": "フォルダが見つからないか、書き込めません",
     "error.note.too_long": "メモは 20,000 文字までです",
+    "error.tag.too_many": "タグは 1 つの録音に 10 個まで付けられます",
+    "error.tag.too_long": "タグは 30 文字までです",
     "error.participant.too_many": "参加者は 30 人まで入れられます",
     "error.participant.too_long": "名前は 1 人 50 文字までです",
     "error.participant.email": "メールアドレスではなく名前を入れてください",

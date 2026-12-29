@@ -87,9 +87,9 @@ function yamlStr(s: string): string {
 }
 
 /**
- * Obsidian Markdown with YAML front matter.
+ * Obsidian Markdown with YAML front matter. Obsidian takes only letters, numbers, `_`, `-` and `/` in a tag.
  */
-export function obsidianMarkdown(detail: RecordingDetail, lang: Lang, custom?: CustomTemplate[] | null): string {
+export function obsidianMarkdown(detail: RecordingDetail, lang: Lang, custom?: CustomTemplate[] | null, tags: string[] = []): string {
   const r = detail.recording;
   const title = r.title?.trim() || dicts[lang].output.fallbackTitle;
   const date = localDay(r);
@@ -103,7 +103,7 @@ export function obsidianMarkdown(detail: RecordingDetail, lang: Lang, custom?: C
     `duration_min: ${durMin}`,
     `source: ${r.source_type}`,
     `speakers: [${speakers.map(yamlStr).join(", ")}]`,
-    "tags: [mojiroku, meeting]",
+    `tags: [${["mojiroku", "meeting", ...tags.map((tag) => yamlStr(tag.replace(/[^\p{L}\p{M}\p{N}_/-]+/gu, "-")))].join(", ")}]`,
     "---",
     "",
   ].join("\n");

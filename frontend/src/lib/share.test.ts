@@ -110,6 +110,12 @@ describe("obsidianMarkdown", () => {
     expect(md).toContain("## Minutes");
     expect(md).toContain("## Transcript");
     expect(md).not.toContain("## 文字起こし");
+    expect(md).toContain("tags: [mojiroku, meeting]");
+  });
+
+  it("has the tags of the user in a form that Obsidian takes", () => {
+    const md = obsidianMarkdown(detail(), "ja", null, ["顧客 A", "R&D/2026", "データ"]);
+    expect(md).toContain('tags: [mojiroku, meeting, "顧客-A", "R-D/2026", "データ"]');
   });
 
   it("defaults to Meeting for missing English titles", () => {

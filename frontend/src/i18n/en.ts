@@ -360,6 +360,16 @@ const en: Dict = {
   },
 
 
+  tags: {
+    label: "Tags",
+    add: "Add tags",
+    button: (names: string) => `Tags: ${names}`,
+    new: "New tag",
+    save: "Add",
+    more: (n: number) => `${n} more`,
+    left: (n: number, reason: string) =>
+      `Couldn't change the tags of ${n} ${n === 1 ? "recording" : "recordings"}. First reason: ${reason}`,
+  },
   participants: {
     label: "Participants",
     add: "Add a participant",
@@ -1083,6 +1093,8 @@ const en: Dict = {
     "error.settings.dictionary_too_long": "Use up to 100 terms, each up to 50 characters",
     "error.minutes_folder.write": "The folder is missing or can't be written to",
     "error.note.too_long": "A note can have up to 20,000 characters",
+    "error.tag.too_many": "A recording can have up to 10 tags",
+    "error.tag.too_long": "A tag can have up to 30 characters",
     "error.participant.too_many": "Add up to 30 participants",
     "error.participant.too_long": "Use up to 50 characters for each name",
     "error.participant.email": "Enter a name, not an email address",

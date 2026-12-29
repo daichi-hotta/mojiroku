@@ -537,6 +537,31 @@ pub(crate) async fn stop_mic_recording(
     )
 }
 
+/// The tags of a recording.
+#[tauri::command]
+pub(crate) fn get_tags(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+) -> Result<Vec<String>, String> {
+    store.tags(&recording_id).map_err(core_err)
+}
+
+/// Replaces the tags of a recording and returns them as they were saved.
+#[tauri::command]
+pub(crate) fn set_tags(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+    tags: Vec<String>,
+) -> Result<Vec<String>, String> {
+    store.set_tags(&recording_id, &tags).map_err(core_err)
+}
+
+/// Every tag in use, the most used first.
+#[tauri::command]
+pub(crate) fn list_tags(store: State<'_, SqliteStore>) -> Result<Vec<String>, String> {
+    store.list_tags().map_err(core_err)
+}
+
 /// The people who took part in a recording, in their order (Issue #489).
 #[tauri::command]
 pub(crate) fn get_participants(

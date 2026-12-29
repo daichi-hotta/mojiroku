@@ -375,8 +375,18 @@ export function createHandlers(): Record<string, Handler> {
     summary_count: d.summaries.length,
     // A recording sent to transcription shows as queued, like the real job queue does.
     latest_job: queued.has(d.recording.id) ? { kind: "transcribe", status: "pending", error: null } : null,
+    tags: tags.get(d.recording.id) ?? [],
   });
   const queued = new Set<string>();
+  // `?tags=1`: two recordings share a tag, and one has another. `?tags=many`: 14 tags.
+  const tags = new Map<string, string[]>();
+  if (urlFlag("tags")) {
+    tags.set("rec-1", ["Client A", "Weekly"]);
+    tags.set("rec-2", ["Client A"]);
+    if (new URLSearchParams(location.search).get("tags") === "many")
+      tags.set("rec-3", Array.from({ length: 12 }, (_, i) => `Topic ${i + 10}`));
+  }
+  const allTags = () => [...tags.values()].flat();
   let translation: "none" | "running" | "done" | "stopped" = "none";
   // Speakers made by set_segment_new_speaker (they stand in for "no voiceprint" in the core).
   const madeHere = new Set<object>();
@@ -555,6 +565,21 @@ export function createHandlers(): Record<string, Handler> {
       if (!find(a.recordingId)) throw "error.recording.not_found";
       participants.set(String(a.recordingId), names);
       return names;
+    },
+    get_tags: (a) => tags.get(String(a.recordingId)) ?? [],
+    list_tags: () => {
+      const uses = (name: string) => allTags().filter((x) => x === name).length;
+      return [...new Set(allTags())].sort((x, y) => uses(y) - uses(x) || x.localeCompare(y));
+    },
+    // As `clean_tags` in Rust.
+    set_tags: (a) => {
+      const names = (a.tags as string[]).map((x) => x.replace(/^[\s#＃]+/, "").trim()).filter(Boolean);
+      const kept = names.filter((n, i) => names.findIndex((x) => x.toLowerCase() === n.toLowerCase()) === i);
+      if (kept.some((n) => n.length > 30)) throw "error.tag.too_long";
+      if (kept.length > 10) throw "error.tag.too_many";
+      tags.delete(String(a.recordingId));
+      tags.set(String(a.recordingId), kept.map((n) => allTags().find((x) => x.toLowerCase() === n.toLowerCase()) ?? n));
+      return tags.get(String(a.recordingId));
     },
     // The user's own note (Issue #644). `?note=1`: rec-1 has one. `?notefails=N` refuses the first N saves, `?nonote=1`
     // the first read.

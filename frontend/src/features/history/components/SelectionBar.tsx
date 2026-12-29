@@ -1,14 +1,19 @@
 // Actions for the recordings chosen in the history (#637). It stays visible while the list scrolls.
 import { useI18n } from "@/i18n";
-import { Button, Spinner } from "@/components/ui";
+import { TagPicker } from "@/components/TagPicker";
+import { Button, Popover, Spinner } from "@/components/ui";
 
 export function SelectionBar({
   count,
   busy,
   canTranscribe,
   allChosen,
+  tags,
+  knownTags,
   onSelectAll,
   onTranscribe,
+  onTag,
+  onTagsOpen,
   onDelete,
   onDone,
 }: {
@@ -18,8 +23,15 @@ export function SelectionBar({
   canTranscribe: boolean;
   /** Every recording shown is chosen, or none is shown. */
   allChosen: boolean;
+  /** Tags that every chosen recording has. */
+  tags: string[];
+  /** Every tag in use. */
+  knownTags: string[];
   onSelectAll: () => void;
   onTranscribe: () => void;
+  /** Puts a tag on all of them or takes it off. Whether it worked for each. */
+  onTag: (tag: string, on: boolean) => Promise<boolean>;
+  onTagsOpen: (open: boolean) => void;
   onDelete: () => void;
   onDone: () => void;
 }) {
@@ -39,6 +51,23 @@ export function SelectionBar({
       <Button size="sm" onClick={onTranscribe} disabled={busy || !canTranscribe}>
         {t.history.transcribeChosen}
       </Button>
+      <Popover
+        width={320}
+        onOpenChange={onTagsOpen}
+        trigger={({ open, toggle }) => (
+          <Button size="sm" onClick={toggle} aria-expanded={open} disabled={!open && (busy || count === 0)}>
+            {t.tags.label}
+          </Button>
+        )}
+      >
+        <TagPicker
+          tags={tags}
+          known={knownTags}
+          busy={busy || count === 0}
+          onToggle={(tag, on) => void onTag(tag, on)}
+          onAdd={(tag) => onTag(tag, true)}
+        />
+      </Popover>
       <Button size="sm" variant="destructive" onClick={onDelete} disabled={busy || count === 0}>
         {t.common.delete}
       </Button>
