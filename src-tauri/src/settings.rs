@@ -59,7 +59,7 @@ pub struct Settings {
     #[serde(default)]
     pub call_record_prompt: bool,
     /// The keys that start and stop a recording from any app, in the notation of
-    /// tauri-plugin-global-shortcut. Empty = none, the default. Only on macOS.
+    /// tauri-plugin-global-shortcut. Empty = none, the default.
     #[serde(default)]
     pub record_shortcut: String,
     /// Explicit local summary model (catalog file name, e.g. `Qwen3.5-9B-Q4_K_M.gguf`).

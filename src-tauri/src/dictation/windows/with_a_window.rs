@@ -123,7 +123,7 @@ fn it_follows_a_key_and_types_into_a_window() {
     wait(700);
     assert_eq!(text(field), "こんにちは。");
     let pasted = aside(|| paste_into("明日", Some(-1)));
-    assert!(!pasted.is_typed);
+    assert!(!pasted.is_typed && pasted.is_copied);
     // Now it is the clipboard of the user.
     let pasted = aside(move || paste_into("!", us));
     assert!(pasted.is_typed);

@@ -223,7 +223,7 @@ type Key = (VIRTUAL_KEY, bool, bool);
 enum Input {
     Key(Key),
     MouseButton,
-    /// The mouse moved, a button went up, or mojiroku pastes.
+    /// The mouse only moved, a button went up, or mojiroku pastes.
     Nothing,
 }
 
@@ -253,8 +253,8 @@ fn read(input: LPARAM) -> Input {
         let (is_right, went_down) = (flags & RI_KEY_E0 != 0, flags & RI_KEY_BREAK == 0);
         return Input::Key((VIRTUAL_KEY(key.VKey), is_right, went_down));
     }
-    /// The bits for "went down" of the five buttons.
-    const BUTTONS: u16 = 0x0155;
+    /// The bits for "went down" of the five buttons, and for the two wheels. Ctrl with the wheel zooms.
+    const BUTTONS: u16 = 0x0D55;
     // SAFETY: as above.
     let buttons = unsafe { raw.data.mouse.Anonymous.Anonymous.usButtonFlags };
     match raw.header.dwType == RIM_TYPEMOUSE.0 && buttons & BUTTONS != 0 {

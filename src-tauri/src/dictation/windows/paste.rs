@@ -12,6 +12,9 @@ use windows::core::{w, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
     CloseHandle, GlobalFree, ERROR_ACCESS_DENIED, HANDLE, HGLOBAL, HWND,
 };
+use windows::Win32::Graphics::Gdi::{
+    DeleteEnhMetaFile, GetEnhMetaFileBits, SetEnhMetaFileBits, HENHMETAFILE,
+};
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
@@ -60,7 +63,7 @@ const IN_CLOUD: PCWSTR = w!("CanUploadToCloudClipboard");
 
 /// Data that means something only while its app has the clipboard, or that is no plain block of memory.
 /// Put back, it would be broken, and the other forms of the same contents serve better.
-const TIED_TO_THEIR_APP: [&str; 11] = [
+const TIED_TO_THEIR_APP: [&str; 13] = [
     "DataObject",
     "Ole Private Data",
     "Object Descriptor",
@@ -71,7 +74,10 @@ const TIED_TO_THEIR_APP: [&str; 11] = [
     "Native",
     "Embed Source",
     "Embedded Object",
+    // Files that lie nowhere yet, such as an attachment of a mail.
     "FileContents",
+    "FileGroupDescriptor",
+    "FileGroupDescriptorW",
 ];
 
 /// Windows asks for no permission to type into other apps.
@@ -115,11 +121,9 @@ impl Drop for Owned {
     }
 }
 
-fn process(pid: i32) -> Option<Owned> {
+fn process(pid: i32) -> windows::core::Result<Owned> {
     // SAFETY: the caller of `OpenProcess` owns the handle.
-    unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid as u32) }
-        .ok()
-        .map(Owned)
+    unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid as u32) }.map(Owned)
 }
 
 /// Whether this app runs as administrator and mojiroku does not. Windows then drops the Ctrl+V and
@@ -127,7 +131,16 @@ fn process(pid: i32) -> Option<Owned> {
 pub(super) fn is_above_us(pid: i32) -> bool {
     // SAFETY: a constant that stands for this process.
     let us = unsafe { GetCurrentProcess() };
-    process(pid).is_some_and(|app| is_elevated(app.0) && !is_elevated(us))
+    let is_above = match process(pid) {
+        Ok(app) => is_elevated(app.0),
+        // It runs as another user, who is an administrator.
+        Err(error) => is_denied(&error),
+    };
+    is_above && !is_elevated(us)
+}
+
+fn is_denied(error: &windows::core::Error) -> bool {
+    error.code() == ERROR_ACCESS_DENIED.to_hresult()
 }
 
 fn is_elevated(process: HANDLE) -> bool {
@@ -135,7 +148,7 @@ fn is_elevated(process: HANDLE) -> bool {
     // SAFETY: `process` is a valid handle, and the token is ours if there is no error.
     if let Err(error) = unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) } {
         // The token of an administrator is closed to us.
-        return error.code() == ERROR_ACCESS_DENIED.to_hresult();
+        return is_denied(&error);
     }
     let token = Owned(token);
     let mut elevation = TOKEN_ELEVATION::default();
@@ -155,7 +168,7 @@ fn is_elevated(process: HANDLE) -> bool {
 
 /// The name of an app as the user knows it.
 pub(super) fn app_name(pid: i32) -> Option<String> {
-    let app = process(pid)?;
+    let app = process(pid).ok()?;
     let mut path = [0_u16; 1024];
     let mut length = path.len() as u32;
     // SAFETY: `path` has the room that `length` names.
@@ -198,8 +211,9 @@ static CLEANUP: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
 /// What became of a text.
 pub(super) struct Pasted {
-    /// Otherwise it is on the clipboard.
     pub is_typed: bool,
+    /// Whether it is on the clipboard instead. Another program may keep the clipboard to itself.
+    pub is_copied: bool,
     /// Whether the user was in a password field at that moment. Also `true` if nobody knows, because
     /// the app in front does not answer.
     pub in_password_field: bool,
@@ -223,10 +237,8 @@ pub(super) fn paste_into(text: &str, target: Option<i32>) -> Pasted {
         .flatten();
     // Reading a large clipboard is long enough to get into another app.
     let is_typed = old.is_some() && is_there() && press_control_v();
-    if !is_typed {
-        // Offer the text as an ordinary copy.
-        write_text(text);
-    }
+    // Offer the text as an ordinary copy.
+    let is_copied = !is_typed && write_text(text);
     // Only now: the wait for the last clipboard is long enough to get into another field, and the answer
     // may take a moment.
     let in_password_field = is_password_field();
@@ -238,6 +250,7 @@ pub(super) fn paste_into(text: &str, target: Option<i32>) -> Pasted {
     }
     Pasted {
         is_typed,
+        is_copied,
         in_password_field,
     }
 }
@@ -314,7 +327,14 @@ impl Clipboard {
         // SAFETY: the clipboard is open and keeps the memory. `can_be_copied` leaves out what is no block
         // of memory, and Windows says how long a block is.
         unsafe {
-            let memory = HGLOBAL(GetClipboardData(format).ok()?.0);
+            let data = GetClipboardData(format).ok()?;
+            if format == DRAWING {
+                let drawing = HENHMETAFILE(data.0);
+                let mut bytes = vec![0; GetEnhMetaFileBits(drawing, None) as usize];
+                let length = GetEnhMetaFileBits(drawing, Some(&mut bytes)) as usize;
+                return (length > 0).then_some(bytes);
+            }
+            let memory = HGLOBAL(data.0);
             let start = GlobalLock(memory).cast::<u8>();
             if start.is_null() {
                 return None;
@@ -335,8 +355,22 @@ impl Clipboard {
     }
 }
 
+/// The one kind of drawing that can be turned into bytes and back.
+const DRAWING: u32 = CF_ENHMETAFILE.0 as u32;
+
 /// Adds a form to the open clipboard.
 fn add(format: u32, bytes: &[u8]) -> bool {
+    if format == DRAWING {
+        // SAFETY: the clipboard owns the drawing once it has taken it.
+        return unsafe {
+            let drawing = SetEnhMetaFileBits(bytes);
+            let is_taken = SetClipboardData(format, Some(HANDLE(drawing.0))).is_ok();
+            is_taken || {
+                let _ = DeleteEnhMetaFile(Some(drawing));
+                false
+            }
+        };
+    }
     // SAFETY: the memory has room for the bytes. The clipboard owns it once it has taken it.
     unsafe {
         let Ok(memory) = GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1)) else {
@@ -356,8 +390,8 @@ fn add(format: u32, bytes: &[u8]) -> bool {
 }
 
 fn can_be_copied(format: u32) -> bool {
-    // These hold a drawing object. Windows makes a bitmap again from its other form.
-    let drawings = [CF_BITMAP, CF_METAFILEPICT, CF_PALETTE, CF_ENHMETAFILE];
+    // These hold a drawing object. Windows makes them again from their other forms.
+    let drawings = [CF_BITMAP, CF_METAFILEPICT, CF_PALETTE];
     // What an app draws itself, and what only it understands.
     let private = u32::from(CF_OWNERDISPLAY.0)..=0x8E;
     let private_too = 0x200..=0x3FF;
@@ -412,10 +446,9 @@ fn exchange_for_text(text: &str) -> Option<(Vec<Form>, u32)> {
 }
 
 /// The text as if the user had copied it, but only on this PC.
-pub(super) fn write_text(text: &str) {
-    if let Some(clipboard) = Clipboard::open() {
-        clipboard.write(&[plain_text(text), (format(IN_CLOUD), NO.to_vec())]);
-    }
+pub(super) fn write_text(text: &str) -> bool {
+    let forms = [plain_text(text), (format(IN_CLOUD), NO.to_vec())];
+    Clipboard::open().is_some_and(|clipboard| clipboard.write(&forms))
 }
 
 fn put_back(old: Vec<Form>, change: u32) {

@@ -123,6 +123,9 @@ enum Problem {
     /// Windows keeps the text away from an app that runs as administrator.
     #[cfg(windows)]
     Administrator,
+    /// Another program kept the clipboard to itself.
+    #[cfg(windows)]
+    NotEvenCopied,
 }
 
 impl Problem {
@@ -191,6 +194,14 @@ impl Problem {
             #[cfg(windows)]
             (Self::Administrator, Lang::En) => {
                 "Windows allows no typing into an app that runs as administrator, so the text was copied to the clipboard."
+            }
+            #[cfg(windows)]
+            (Self::NotEvenCopied, Lang::Ja) => {
+                "ほかのアプリがクリップボードを使っているため、文章を入力もコピーもできませんでした。"
+            }
+            #[cfg(windows)]
+            (Self::NotEvenCopied, Lang::En) => {
+                "Another app was using the clipboard, so the text could be neither typed nor copied."
             }
         }
     }
@@ -653,6 +664,8 @@ fn dictate(
     has_password |= keeps_history && is_password_field();
     let Pasted {
         is_typed,
+        #[cfg(windows)]
+        is_copied,
         in_password_field,
     } = paste::paste(app, text.clone(), target);
     // The text went where the user is now, which may be a password too. And they may have turned the
@@ -673,7 +686,15 @@ fn dictate(
         while away::is_locked() {
             std::thread::sleep(LOOK_AT_LOCK);
         }
+        #[cfg(windows)]
+        if !is_copied {
+            return Err(Problem::NotEvenCopied);
+        }
         return Err(Problem::Locked);
+    }
+    #[cfg(windows)]
+    if !is_copied {
+        return Err(Problem::NotEvenCopied);
     }
     #[cfg(windows)]
     if target.is_some_and(paste::is_above_us) {

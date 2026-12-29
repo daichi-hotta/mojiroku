@@ -22,6 +22,8 @@ export function KeyRecorder({ alone: allowedAlone, onKeys, onCancel }: {
       e.preventDefault();
       e.stopPropagation();
       if (e.code === "Escape") return onCancel();
+      // Windows repeats a held key.
+      if (e.repeat) return;
       const keys = pressedKeys(e);
       alone = !keys && !alone && allowedAlone?.includes(e.code) ? e.code : null;
       if (keys) onKeys(keys);

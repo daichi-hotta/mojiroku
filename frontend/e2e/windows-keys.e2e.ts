@@ -32,7 +32,10 @@ test("one key alone can be pressed to choose it", async ({ page }) => {
   const list = page.getByRole("combobox", { name: "Keys to press" });
   await list.selectOption("other");
   await expect(page.getByText(/a combination such as Ctrl\+Alt\+K/)).toBeVisible();
-  await page.keyboard.press("AltRight");
+  // Held for a while, so that it repeats.
+  await page.keyboard.down("AltRight");
+  await page.keyboard.down("AltRight");
+  await page.keyboard.up("AltRight");
   await expect(list).toHaveValue("AltRight");
 });
 

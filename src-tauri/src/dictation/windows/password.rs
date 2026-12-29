@@ -9,7 +9,7 @@ use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
 };
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation8, IUIAutomation, IUIAutomation2, UIA_E_TIMEOUT,
+    CUIAutomation8, IUIAutomation, IUIAutomation2, UIA_E_ELEMENTNOTAVAILABLE,
 };
 
 /// How long the app in front has for its answer.
@@ -69,15 +69,21 @@ unsafe fn automation() -> windows::core::Result<IUIAutomation> {
 }
 
 fn is_in_password_field(automation: &IUIAutomation) -> bool {
-    // SAFETY: a valid object of this thread.
-    let answer = unsafe {
-        automation
-            .GetFocusedElement()
-            .and_then(|field| field.CurrentIsPassword())
+    let ask = || {
+        // SAFETY: a valid object of this thread.
+        let field = match unsafe { automation.GetFocusedElement() } {
+            // Nothing has the keyboard.
+            Err(error) if error.code().is_ok() => return Ok(false),
+            field => field?,
+        };
+        // SAFETY: as above.
+        unsafe { field.CurrentIsPassword() }.map(|is_password| is_password.as_bool())
     };
-    match answer {
-        Ok(is_password) => is_password.as_bool(),
-        // The others mean that nothing has the keyboard.
-        Err(error) => error.code().0 as u32 == UIA_E_TIMEOUT,
-    }
+    // An app may draw its field anew between the two questions. After any other error nobody knows.
+    ask()
+        .or_else(|error| match error.code().0 as u32 {
+            UIA_E_ELEMENTNOTAVAILABLE => ask(),
+            _ => Err(error),
+        })
+        .unwrap_or(true)
 }

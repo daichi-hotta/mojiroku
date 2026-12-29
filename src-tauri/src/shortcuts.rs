@@ -115,14 +115,17 @@ pub(crate) fn key_combination(shortcut: &str) -> Option<Shortcut> {
         .to_string()
         .strip_prefix('F')
         .is_some_and(|number| number.parse::<u8>().is_ok());
-    let free = function_key
-        || match cfg!(windows) {
-            true => keys.mods.iter().count() > 1,
-            false => {
-                keys.mods.intersects(Modifiers::CONTROL | Modifiers::ALT)
-                    || keys.mods.contains(Modifiers::SUPER | Modifiers::SHIFT)
-            }
-        };
+    let free = match cfg!(windows) {
+        true => match keys.mods.iter().count() {
+            0 => function_key,
+            others => others > 1,
+        },
+        false => {
+            function_key
+                || keys.mods.intersects(Modifiers::CONTROL | Modifiers::ALT)
+                || keys.mods.contains(Modifiers::SUPER | Modifiers::SHIFT)
+        }
+    };
     free.then_some(keys)
 }
 
@@ -175,7 +178,7 @@ mod tests {
         for keys in ["", "KeyD", "Shift+KeyD", "Super+KeyV", "MetaLeft"] {
             assert!(key_combination(keys).is_none(), "{keys}");
         }
-        for keys in ["Control+KeyC", "Alt+Space"] {
+        for keys in ["Control+KeyC", "Alt+Space", "Alt+F4"] {
             assert_eq!(key_combination(keys).is_none(), cfg!(windows), "{keys}");
         }
     }

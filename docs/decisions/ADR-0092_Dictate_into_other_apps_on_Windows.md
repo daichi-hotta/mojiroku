@@ -42,6 +42,8 @@ permissions are written for macOS.
 
 ## Consequences
 
+- Files that lie nowhere yet, such as a copied attachment of a mail, are gone from the clipboard after a
+  dictation. Their app hands them over only while it has the clipboard.
 - An app that shows its password fields to nobody is not recognized. This holds for screen readers as well.
 - A terminal in which Ctrl+V does not paste gets no text. The history has it.
 - `windows/with_a_window.rs` tries keys, clipboard, password field and display with a real window, on the
