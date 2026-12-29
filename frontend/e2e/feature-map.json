@@ -6120,6 +6120,38 @@
       "args": {"set_settings": {"settings": {"call_record_prompt": true, "auto_minutes": false}}}
     },
     {
+      "id": "settings.record-keys",
+      "screen": "settings",
+      "action": "Choose keys that start and stop a recording from any app",
+      "steps": [{"select": "role=combobox[name=\"Keys to start and stop a recording\"]", "value": "Control+Alt+KeyR"}],
+      "commands": ["set_settings"],
+      "args": {"set_settings": {"settings": {"record_shortcut": "Control+Alt+KeyR"}}}
+    },
+    {
+      "id": "settings.record-own-keys",
+      "screen": "settings",
+      "action": "Press any combination of keys to start and stop a recording with it",
+      "steps": [
+        {"select": "role=combobox[name=\"Keys to start and stop a recording\"]", "value": "other"},
+        {"press": "Control+Alt+KeyK"}
+      ],
+      "commands": ["set_settings"],
+      "args": {"set_settings": {"settings": {"record_shortcut": "Control+Alt+KeyK"}}},
+      "expect": ["css=select:has(option[value='Control+Alt+KeyK']:checked)"],
+      "absent": ["text=/Press the keys you want/"]
+    },
+    {
+      "id": "settings.record-keys-refused",
+      "screen": "settings",
+      "action": "See the old choice again after keys that type a letter were refused",
+      "steps": [
+        {"select": "role=combobox[name=\"Keys to start and stop a recording\"]", "value": "other"},
+        {"press": "Shift+KeyD"}
+      ],
+      "commands": ["set_settings"],
+      "expect": ["text=/Choose a combination with/", "css=select:has(option[value='']:checked)"]
+    },
+    {
       "id": "detail.ask-question",
       "screen": "detail",
       "action": "Ask a question about a recording and see the answer with the lines behind it",

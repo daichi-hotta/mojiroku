@@ -1,7 +1,11 @@
 // Shared Studio UI primitives.
 import {
   Fragment,
+  createContext,
+  useContext,
   useEffect,
+  useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ButtonHTMLAttributes,
@@ -321,6 +325,43 @@ export function SectionLabel({ children }: { children: ReactNode }) {
   );
 }
 
+/** The id that a dialog takes its name from. */
+const TitleId = createContext<string | undefined>(undefined);
+export const DialogTitle = ({ children }: { children: ReactNode }) => (
+  <h3 id={useContext(TitleId)} className="text-[15px] font-bold text-ink">{children}</h3>
+);
+
+/** The open dialogs, the one in front last. Only that one can be reached. */
+const openDialogs: HTMLElement[] = [];
+function leaveOnlyTheFront() {
+  const app = document.getElementById("mj-app");
+  const front = openDialogs[openDialogs.length - 1];
+  for (const part of [app, ...openDialogs]) if (part) part.inert = front !== undefined && part !== front;
+}
+
+/** Keeps the keyboard in the dialog while it is open, and puts it back where it was. */
+function useDialogFocus(open: boolean) {
+  const dialog = useRef<HTMLDivElement>(null);
+  const before = useRef<Element | null>(null);
+  // Read here, because a field of the dialog may take the focus before the effect runs.
+  if (!open) before.current = null;
+  else before.current ??= document.activeElement;
+  useLayoutEffect(() => {
+    const here = dialog.current;
+    if (!open || !here) return;
+    const opener = before.current;
+    openDialogs.push(here);
+    leaveOnlyTheFront();
+    if (!here.contains(document.activeElement)) here.focus();
+    return () => {
+      openDialogs.splice(openDialogs.indexOf(here), 1);
+      leaveOnlyTheFront();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, [open]);
+  return dialog;
+}
+
 // Centered modal with blurred backdrop
 export function Modal({
   open,
@@ -339,6 +380,8 @@ export function Modal({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
+  const dialog = useDialogFocus(open);
+  const titleId = useId();
 
   if (!open) return null;
   return createPortal(
@@ -347,13 +390,16 @@ export function Modal({
       onClick={onClose}
     >
       <div
+        ref={dialog}
         role="dialog"
         aria-modal="true"
-        className="animate-mjfade w-full rounded-win border border-border-3 bg-surface shadow-modal"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="outline-none animate-mjfade w-full rounded-win border border-border-3 bg-surface shadow-modal"
         style={{ maxWidth: width }}
         onClick={(e) => e.stopPropagation()}
       >
-        {children}
+        <TitleId.Provider value={titleId}>{children}</TitleId.Provider>
       </div>
     </div>,
     document.body,
@@ -370,7 +416,7 @@ export function ModalHeader({
   const { t } = useI18n();
   return (
     <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
-      <h3 className="text-[15px] font-bold text-ink">{title}</h3>
+      <DialogTitle>{title}</DialogTitle>
       <IconButton label={t.common.close} onClick={onClose}>
         <XIcon size={16} />
       </IconButton>
@@ -408,7 +454,7 @@ export function ConfirmDialog({
   return (
     <Modal open={open} onClose={busy ? () => {} : onCancel} width={400}>
       <div className="px-5 py-5">
-        <h3 className="text-[15px] font-bold text-ink">{title}</h3>
+        <DialogTitle>{title}</DialogTitle>
         {body && <p className="mt-2 text-[13px] leading-relaxed text-muted">{body}</p>}
         <div className="mt-5 flex justify-end gap-2">
           <Button variant="secondary" size="sm" onClick={onCancel} disabled={busy}>
@@ -450,18 +496,23 @@ export function Drawer({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
+  const dialog = useDialogFocus(open);
+  const titleId = useId();
 
   if (!open) return null;
   return createPortal(
     <div className="fixed inset-0 z-50 flex justify-end bg-scrim" onClick={onClose}>
       <div
+        ref={dialog}
         role="dialog"
         aria-modal="true"
-        className="animate-mjdrawer flex h-full flex-col border-l border-border-3 bg-surface shadow-modal"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="outline-none animate-mjdrawer flex h-full flex-col border-l border-border-3 bg-surface shadow-modal"
         style={{ width }}
         onClick={(e) => e.stopPropagation()}
       >
-        {children}
+        <TitleId.Provider value={titleId}>{children}</TitleId.Provider>
       </div>
     </div>,
     document.body,

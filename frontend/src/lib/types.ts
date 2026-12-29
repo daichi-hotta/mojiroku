@@ -287,6 +287,8 @@ export interface Settings {
   /** Meeting notifications are opt-in. */
   auto_record_prompt: boolean;
   call_record_prompt: boolean;
+  /** The keys that start and stop a recording from any app, such as "Control+Alt+KeyR". Empty: none. */
+  record_shortcut: string;
   /**
    * Explicit local summary model (catalog file name). "" = automatic, chosen from the
    * Mac's memory and the models already on disk (ADR-0030). Distinct from the BYOK `model`.

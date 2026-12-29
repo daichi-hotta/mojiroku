@@ -630,6 +630,15 @@ export const useMeetingStarting = (handler: (m: StartingMeeting) => void) =>
 /** A click on the entry of the menu bar icon that starts (true) or stops a recording (#630). */
 export const useTrayRecord = (handler: (start: boolean) => void) => useTauriEvent<boolean>("tray://record", handler);
 
+/** Tells Rust that a screen waits for keys to choose, or does so no longer. */
+export const askForKeys = (ask: boolean) => invoke<void>("ask_for_keys", { ask });
+
+/** Meanwhile, pressed keys that already have a purpose come this way, because the web view never sees them. */
+export const useRegisteredKeys = (handler: (keys: string) => void) => useTauriEvent<string>("shortcuts://pressed", handler);
+
+/** Whether macOS gives the app the saved keys that start and stop a recording. */
+export const recordShortcutWorks = () => invoke<boolean>("record_shortcut_works");
+
 /** What that entry offers now. */
 export const setTrayRecording = (recording: boolean, enabled: boolean) =>
   invoke<void>("set_tray_recording", { recording, enabled });

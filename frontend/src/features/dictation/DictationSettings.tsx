@@ -1,10 +1,11 @@
 // The settings of dictation into other apps (ADR-0065) and of its history (ADR-0072).
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { translateError, useI18n } from "@/i18n";
 import type { Dict } from "@/i18n/ja";
 import { requestDictationAccess } from "@/lib/tauri";
 import { Button } from "@/components/ui";
-import { HELD_ALONE, keysLabel, pressedKeys } from "@/features/settings/dictationKeys";
+import { KeyRecorder } from "@/features/settings/components/KeyRecorder";
+import { HELD_ALONE, keysLabel } from "@/features/settings/dictationKeys";
 import { SelectRow, SettingsCard, ToggleRow } from "@/features/settings/SettingsView";
 import type { DictationState } from "./useDictation";
 
@@ -18,37 +19,6 @@ const Note = ({ children, action }: { children: ReactNode; action?: ReactNode })
     {action}
   </div>
 );
-
-/** Takes the next keys that are pressed. */
-function KeyRecorder({ onKeys, onCancel }: { onKeys: (keys: string) => void; onCancel: () => void }) {
-  const { t } = useI18n();
-  useEffect(() => {
-    let alone: string | null = null;
-    const down = (e: KeyboardEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.code === "Escape") return onCancel();
-      const keys = pressedKeys(e);
-      alone = !keys && !alone && HELD_ALONE.includes(e.code) ? e.code : null;
-      if (keys) onKeys(keys);
-    };
-    const up = (e: KeyboardEvent) => {
-      if (e.code === alone) onKeys(e.code);
-    };
-    window.addEventListener("keydown", down, true);
-    window.addEventListener("keyup", up, true);
-    return () => {
-      window.removeEventListener("keydown", down, true);
-      window.removeEventListener("keyup", up, true);
-    };
-  }, [onKeys, onCancel]);
-  return (
-    <div role="status" className="flex items-center gap-3 border-t border-line px-4 py-3">
-      <p className="min-w-0 flex-1 text-[12px] text-body">{t.settings.dictation.pressKeys}</p>
-      <Button size="sm" onClick={onCancel}>{t.common.cancel}</Button>
-    </div>
-  );
-}
 
 /** The names of the keys that can be held, with the user's own ones if they are none of ours. */
 export function keyOptions(shortcut: string, td: Dict["settings"]["dictation"]) {
@@ -108,7 +78,7 @@ export function DictationSettings({
             options={options}
           />
         )}
-        {choosesKeys && recordsKeys && <KeyRecorder onKeys={chooseKeys} onCancel={stopRecording} />}
+        {choosesKeys && recordsKeys && <KeyRecorder alone={HELD_ALONE} onKeys={chooseKeys} onCancel={stopRecording} />}
         {enabled && (
           <ToggleRow
             title={td.sounds}

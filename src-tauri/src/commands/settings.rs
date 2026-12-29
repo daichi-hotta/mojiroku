@@ -20,15 +20,27 @@ pub(crate) fn set_settings(
     settings.dictionary = settings::clean_dictionary(&settings.dictionary)?;
     let old = load_settings(&app);
     if let Ok(old) = &old {
-        crate::dictation::change_shortcut(&app, old, &settings)?;
+        #[cfg(target_os = "macos")]
+        crate::shortcuts::change(&app, old, &settings)?;
+        if let Err(e) = crate::dictation::change_shortcut(&app, old, &settings) {
+            put_keys_back(&app, &settings, old);
+            return Err(e);
+        }
     }
     let before = old
         .as_ref()
         .map(|s| s.effective_transcribe_language().to_owned());
     let old_language = old.as_ref().map(|s| s.effective_language().to_owned());
-    let data_dir = resolve_app_data_dir(&app)?;
-    std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
-    settings::save(&data_dir, &settings)?;
+    let saved = resolve_app_data_dir(&app).and_then(|data_dir| {
+        std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+        settings::save(&data_dir, &settings)
+    });
+    if let Err(e) = saved {
+        if let Ok(old) = &old {
+            put_keys_back(&app, &settings, old);
+        }
+        return Err(e);
+    }
     let language = settings.effective_language();
     if old_language.as_deref() != Ok(language) {
         crate::tray::set_language(&app, mojiroku_core::lang::Lang::from_code(language));
@@ -40,6 +52,32 @@ pub(crate) fn set_settings(
     }
     crate::first_use::look_again(&app); // for a model that was chosen now
     Ok(())
+}
+
+/// After a refusal or a failed save, the keys are again those that the file still names.
+fn put_keys_back(app: &AppHandle, refused: &settings::Settings, saved: &settings::Settings) {
+    #[cfg(target_os = "macos")]
+    let _ = crate::shortcuts::change(app, refused, saved);
+    let _ = crate::dictation::change_shortcut(app, refused, saved);
+}
+
+/// The settings screen waits for keys to choose, or does so no longer.
+#[tauri::command]
+pub(crate) fn ask_for_keys(ask: bool) {
+    #[cfg(target_os = "macos")]
+    crate::shortcuts::ask_for_keys(ask);
+    #[cfg(not(target_os = "macos"))]
+    let _ = ask;
+}
+
+/// Whether the keys that start and stop a recording work, which is also so when none are chosen.
+#[tauri::command]
+pub(crate) fn record_shortcut_works(app: AppHandle) -> Result<bool, String> {
+    let settings = load_settings(&app)?;
+    #[cfg(target_os = "macos")]
+    return Ok(crate::shortcuts::works(&settings));
+    #[cfg(not(target_os = "macos"))]
+    Ok(settings.record_shortcut.is_empty())
 }
 
 /// Allow only known credential slots from the webview.

@@ -791,6 +791,12 @@ const en: Dict = {
         title: "Also ask about meetings outside the calendar",
         desc: "Asks whether to record when the Zoom or Teams app starts to use the microphone. It does not notice meetings in a browser. Needs macOS 14.2 or later.",
       },
+      recordKeys: {
+        title: "Keys to start and stop a recording",
+        desc: "They work in any app: press them to start recording a meeting, and again to stop and save it.",
+        none: "None",
+        refused: "These keys could not be used, so they start no recording. Choose others.",
+      },
       silentEvents: {
         title: "Events without a prompt",
         askAgain: "Ask again",
