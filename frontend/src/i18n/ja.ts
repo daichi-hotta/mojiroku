@@ -114,6 +114,8 @@ const ja = {
       week: "今週",
       untranscribed: "未文字起こし",
     },
+    month: "月で絞り込む",
+    allMonths: "すべての月",
     clearPerson: (name: string) => `${name} さんの録音だけを表示中。クリックすると解除します`,
     count: (n: number) => `${n}件`,
     countMatch: (n: number) => `${n}件 一致`,
@@ -496,6 +498,7 @@ const ja = {
       action_items: "やること",
     } as Record<string, string>,
     regenerate: "再生成",
+    speakingShare: "話した時間の割合",
     // Live captions saved with meetings (#154).
     liveTranscript: {
       unfinished: "停止時に未確定",

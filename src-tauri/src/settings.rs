@@ -310,8 +310,8 @@ pub fn lock() -> MutexGuard<'static, ()> {
     CHANGING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Write settings.json atomically through a temporary file. A file that cannot be read stays beside it as
-/// `settings.damaged.json`, because it can still hold the terms of the user.
+/// Write settings.json atomically through a temporary file. A file that cannot be read stays beside it under a name
+/// of its own, first `settings.damaged.json`, because it can still hold the terms of the user.
 pub fn save(data_dir: &Path, settings: &Settings) -> Result<(), String> {
     let path = data_dir.join(FILE);
     let failed = |e: std::io::Error| format!("error.settings.save_failed: {e}");
@@ -319,7 +319,14 @@ pub fn save(data_dir: &Path, settings: &Settings) -> Result<(), String> {
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, &json).map_err(failed)?;
     if read(data_dir).is_err() {
-        std::fs::rename(&path, path.with_extension("damaged.json")).map_err(failed)?;
+        // An earlier one stays: the app saves its defaults over a damaged file by itself at the next start.
+        let mut kept = path.with_extension("damaged.json");
+        let mut number = 2;
+        while kept.exists() {
+            kept = path.with_extension(format!("damaged-{number}.json"));
+            number += 1;
+        }
+        std::fs::rename(&path, kept).map_err(failed)?;
     }
     std::fs::rename(&tmp, &path).map_err(failed)
 }
@@ -496,6 +503,12 @@ mod tests {
         let kept = std::fs::read_to_string(dir.join("settings.damaged.json")).unwrap();
         assert_eq!(kept, "{");
         assert!(load_readable(&dir).is_ok());
+        // One that is damaged later does not take its place.
+        std::fs::write(dir.join(FILE), "[").unwrap();
+        save(&dir, &Settings::default()).unwrap();
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+        assert_eq!(read("settings.damaged.json"), "{");
+        assert_eq!(read("settings.damaged-2.json"), "[");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

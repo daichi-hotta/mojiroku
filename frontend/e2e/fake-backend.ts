@@ -52,6 +52,7 @@ const MINUTES: Summary = {
   action_items: [{ text: "Run the release checklist", assignee: "Sam", due: "2026-12-11" }],
 };
 
+// `?months=1`: the three recordings are from three months and two years.
 function seed() {
   const recordings: RecordingDetail[] = [
     {
@@ -79,7 +80,7 @@ function seed() {
       active_job: null,
     },
     {
-      recording: recording("rec-2", "Interview notes", "mic", 1 * DAY, 12),
+      recording: recording("rec-2", "Interview notes", "mic", (urlFlag("months") ? 60 : 1) * DAY, 12),
       transcript: {
         language: "en",
         segments: [{ idx: 0, start_ms: 0, end_ms: 5000, text: "Thanks for joining today.", speaker_id: null }],
@@ -92,7 +93,7 @@ function seed() {
       // ?draft: a meeting whose final transcript is missing (its live captions are shown instead);
       // with &mic a recording of only the microphone (#473).
       // ?lecture: a meeting recorded without the microphone (#349).
-      recording: recording("rec-3", "Lecture audio", urlFlag("draft") ? (urlFlag("mic") ? "mic" : "live") : urlFlag("lecture") ? "system" : "file", 3 * DAY, 48),
+      recording: recording("rec-3", "Lecture audio", urlFlag("draft") ? (urlFlag("mic") ? "mic" : "live") : urlFlag("lecture") ? "system" : "file", (urlFlag("months") ? 400 : 3) * DAY, 48),
       transcript: { language: null, segments: [] },
       summaries: [],
       speakers: [],
@@ -253,11 +254,11 @@ const CALENDAR: CalendarEvent[] = [
 /** A query flag of the page (false outside a browser, such as in unit tests). */
 /**
  * 20 seconds of 8 kHz 8-bit mono silence as a data URL (no file on disk in the browser E2E), long
- * enough to play the minutes from their 00:14 topic.
+ * enough to play the minutes from their 00:14 topic. `?audio=long`: two minutes, for the remembered place.
  */
 function silentWav(): string {
   const rate = 8000;
-  const n = rate * 20;
+  const n = rate * (new URLSearchParams(location.search).get("audio") === "long" ? 120 : 20);
   const bytes = new Uint8Array(44 + n);
   const view = new DataView(bytes.buffer);
   const text = (at: number, v: string) => [...v].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
@@ -333,7 +334,7 @@ function dictations(): Dictation[] {
 }
 
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, owedFiles: new Map<string, number>(urlFlag("owed") ? [["rec-1", 1]] : []), fileChanges: 1, fileSaves: 0, noteReads: 0, noteSaves: 0, recordKeysTaken: urlFlag("recordkeystaken"), stopAgain: () => {}, stopBackup: () => {} };
+  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, settingsUnread: urlFlag("termsunread"), owedFiles: new Map<string, number>(urlFlag("owed") ? [["rec-1", 1]] : []), fileChanges: 1, fileSaves: 0, noteReads: 0, noteSaves: 0, recordKeysTaken: urlFlag("recordkeystaken"), stopAgain: () => {}, stopBackup: () => {} };
   const participants = new Map<string, string[]>();
   const notes = new Map<string, string>(urlFlag("note") ? [["rec-1", "Ask for the price again\nhttps://example.com"]] : []);
   let joined = false;
@@ -1097,10 +1098,12 @@ export function createHandlers(): Record<string, Handler> {
       if (urlFlag("nosettings")) throw "error.settings.read_failed: fake";
       return { ...db.settings };
     },
-    // `?termsunread=1`: the file is damaged since the start. Reading it gives the defaults, as in Rust.
-    change_terms: (a) => {
-      if (urlFlag("termsunread")) {
+    // `?termsunread=1`: the file is damaged since the start. Reading it gives the defaults, as in Rust, and saving
+    // another setting replaces it. `termsunread=slow`: the answer takes a moment.
+    change_terms: async (a) => {
+      if (db.settingsUnread) {
         db.settings.dictionary = [];
+        if (new URLSearchParams(location.search).get("termsunread") === "slow") await new Promise((r) => setTimeout(r, 400));
         throw "error.settings.read_failed: fake";
       }
       const [before, after] = [a.before as string[], a.after as string[]];
@@ -1127,6 +1130,7 @@ export function createHandlers(): Record<string, Handler> {
       if (nosave === "1" || (nosave === "once" && db.saves++ === 0)) throw "fake: no space left";
       if (new URLSearchParams(location.search).get("recordkeystaken") === "once") db.recordKeysTaken = false;
       const before = db.settings.transcribe_language;
+      db.settingsUnread = false;
       db.settings = { ...(a.settings as Settings), minutes_folder: db.settings.minutes_folder, dictionary: db.settings.dictionary };
       // As in Rust, only a changed transcription language saved during a meeting also changes the
       // meeting (ADR-0061); saving another setting keeps the language the switch chose (#357).

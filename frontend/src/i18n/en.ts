@@ -119,6 +119,8 @@ const en: Dict = {
       week: "This week",
       untranscribed: "Not transcribed",
     },
+    month: "Filter by month",
+    allMonths: "All months",
     clearPerson: (name: string) => `Showing only recordings with ${name}. Click to show all`,
     count: (n: number) => (n === 1 ? "1 item" : `${n} items`),
     countMatch: (n: number) => (n === 1 ? "1 match" : `${n} matches`),
@@ -506,6 +508,7 @@ const en: Dict = {
       action_items: "To-dos",
     },
     regenerate: "Regenerate",
+    speakingShare: "Share of the speaking time",
     // The live transcript saved with a meeting (#154, ADR-0048).
     liveTranscript: {
       unfinished: "Unfinished at Stop",
