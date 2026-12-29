@@ -106,7 +106,7 @@ export const ja: PrivacyPolicyCopy = {
       "mojiroku が扱うデータと、端末の外へ送信される場面をすべて明記しています。録音・文字起こし・要約は、初期設定ではお使いの Mac 内にのみ保存されます。",
   },
   title: "プライバシーポリシー",
-  updated: "最終更新：2026年12月28日",
+  updated: "最終更新：2026年12月29日",
   lead: [
     "mojiroku は、録音・文字起こし・要約をすべて Mac 内で完結させるデスクトップアプリです。個人が開発・運営しています（以下「当方」）。",
     "そもそもサーバー側で受け取る仕組みを設けていないため、会議の音声や文字起こし、要約がアプリから当方へ自動で送信されることはありません。",
@@ -128,12 +128,13 @@ export const ja: PrivacyPolicyCopy = {
   stored: {
     heading: "端末に保存されるもの",
     body: [
-      `録音した音声、文字起こし、翻訳、要約、議事録、話者、アクションアイテム、処理ジョブは、\`${APP_DIR}\` 内の SQLite データベースと音声ファイルとして保存されます。文字起こしや要約に使う AI モデルも同じ場所に配置されます。`,
+      `録音した音声、文字起こし、翻訳、要約、議事録、録音に書いたメモ、参加者の名前、話者、アクションアイテム、処理ジョブは、\`${APP_DIR}\` 内の SQLite データベースと音声ファイルとして保存されます。文字起こしや要約に使う AI モデルも同じ場所に配置されます。`,
       `バージョン 0.13.0 までの保存先は \`${OLD_APP_DIR}\` です。新しいバージョンを初めて起動すると中身が新しい保存先へ移行され、元の場所には新しい場所へのリンクだけが残ります。移行できなかった場合は、元の場所をそのまま使い続けます。`,
     ],
     bullets: [
       "API キーと連携トークンは、設定ファイルではなく macOS のキーチェーンに保管します。",
       "保存先はすべてお使いの Mac 内に限られ、運営者から参照することはできません。",
+      "録音に書いたメモは、アプリの画面での表示と履歴の検索にだけ使います。要約や質問への回答を作る AI、MCP で接続した AI アプリ、書き出しには渡しません。",
       "音声入力（他アプリへ音声で入力する機能）では、入力した文章・日時・入力先アプリ名・音声を履歴として Mac 内にのみ保存します。音声は3日経過すると自動削除されます（その時点でアプリが起動していない場合は、次回起動時に削除されます）。文章は手動で削除するまで残ります。履歴の保存は音声入力の設定からオフにでき、パスワード入力中であると macOS から通知されている間は保存しません。",
       "音声入力で文章を挿入する際、macOS のクリップボードを使用します。",
       "アプリ側でのバックアップやクラウド同期は行いません（Time Machine や iCloud の対象になるかどうかは macOS の設定に従います）。",
@@ -262,7 +263,7 @@ export const ja: PrivacyPolicyCopy = {
     body: [
       "mojiroku が Google に求める権限は `calendar.events.readonly`（予定の閲覧）のみです。予定の作成・変更・削除はできません。",
       "参照するのは、直近の予定のタイトル・開始と終了の時刻・種類（通常の予定、不在、集中時間など）・場所・説明・ビデオ会議のリンク・繰り返し予定かどうか、および主催者と、予定に招待された人（以下「招待者」）の情報（名前、メールアドレス、自分以外の参加者がいるか、辞退しているか）です。",
-      "これらの情報は、次の6つの用途に使います。",
+      "これらの情報は、次の7つの用途に使います。",
       {
         numbered: true,
         items: [
@@ -272,6 +273,7 @@ export const ja: PrivacyPolicyCopy = {
           "招待者の名前を録音の「参加者」候補として表示すること",
           "候補から選ばれた名前を、文字起こしで正確に表記すること",
           "その名前を話者名や議事録・要約、録音への質問の回答に使うこと",
+          "その名前で、アプリの履歴から録音を探せるようにすること",
         ],
       },
       "なお、場所・説明・リンクと、招待者の情報のうち名前以外のものは、「その予定が会議かどうか」「オンラインか対面か」の判定と、参加者候補の絞り込みにのみ使います。会議ではない予定で通知を出すことはありません。",
@@ -337,7 +339,7 @@ export const ja: PrivacyPolicyCopy = {
       "アプリが扱うデータはすべて端末内にあるため、削除も手元で完結します。ただしアプリ本体を消すだけでは残るデータがあるため、以下の手順で削除してください。",
     ],
     bullets: [
-      "**個別の録音・議事録**：アプリの履歴から削除できます。音声ファイル・文字起こし・要約・話者・声の特徴量がまとめて消えます。",
+      "**個別の録音・議事録**：アプリの履歴から削除できます。音声ファイル・文字起こし・要約・メモ・話者・声の特徴量がまとめて消えます。文字起こしや議事録を残して、音声だけを削除することもできます。",
       "**音声入力の履歴**：アプリの音声入力ページから、1件ずつ、または一括で削除できます。文章と音声が同時に消えます。",
       "**連携トークンと API キー**：アプリの「連携を解除」や設定画面から削除できます。なお、これは端末に保存されたトークンを削除するのみで、Slack・Notion・Google 側の認可自体は取り消されません。各サービスの設定画面から別途取り消してください。",
       `**すべてのデータを消す場合**：①アプリ内で各連携を解除し API キーを削除 → ②アプリ本体を削除 → ③ \`${APP_DIR}\` と \`${OLD_APP_DIR}\` のうち存在するものを削除（\`com.daichihotta.mojiroku.unused\` で始まるフォルダがあれば、あわせて削除）の順に進めてください。②と③だけではキーチェーンの項目が残ります。アプリから削除できない場合は、macOS の「キーチェーンアクセス」で \`com.daichihotta.mojiroku\` と \`com.daichi0812.mojiroku\` を検索し、見つかった項目を削除してください。`,
@@ -438,7 +440,7 @@ export const en: PrivacyPolicyCopy = {
       "Everything mojiroku stores, and every case where data leaves your Mac. Recordings, transcripts and summaries stay on your device by default.",
   },
   title: "Privacy Policy",
-  updated: "Last updated: 28 December 2026",
+  updated: "Last updated: 29 December 2026",
   lead: [
     "mojiroku is a desktop app that records, transcribes and summarises meetings entirely on your Mac. It is developed and operated by one individual (\"we\" below).",
     "**The app never automatically sends your meeting audio, transcripts or summaries to us.** We built no mechanism to receive them.",
@@ -460,12 +462,13 @@ export const en: PrivacyPolicyCopy = {
   stored: {
     heading: "What is stored on your device",
     body: [
-      `Recorded audio, transcripts, translations, summaries, minutes, speakers, action items and processing jobs are stored as a SQLite database and audio files under \`${APP_DIR}\`. The AI models used for transcription and summarisation are kept in the same place.`,
+      `Recorded audio, transcripts, translations, summaries, minutes, your notes, the names of participants, speakers, action items and processing jobs are stored as a SQLite database and audio files under \`${APP_DIR}\`. The AI models used for transcription and summarisation are kept in the same place.`,
       `Up to version 0.13.0 that place is \`${OLD_APP_DIR}\`. The first start of a newer version moves everything to the new place and leaves only a link to it at the old one. If the move fails, the app goes on using the old place.`,
       "API keys and integration tokens are stored in the macOS Keychain rather than in a settings file.",
     ],
     bullets: [
       "All of it stays on your Mac; we cannot access any of it.",
+      "The notes you write for a recording are used only to show them in the app and to search the history. They are not given to the AI that makes summaries and answers, to AI apps connected through MCP, or to exports.",
       "Dictation (typing into other apps by voice) keeps a history on your Mac only: the text, the date and time, the name of the app it went into, and the audio. The audio is deleted after 3 days, or the next time mojiroku starts if it was not running then. The text stays until you delete it. You can turn the history off in the dictation settings. Nothing is saved while macOS reports that a password is being typed.",
       "Dictation uses the macOS clipboard to put the text into the other app.",
       "We perform no backup and no cloud sync (whether Time Machine or iCloud picks these files up depends on your own macOS settings).",
@@ -594,7 +597,7 @@ export const en: PrivacyPolicyCopy = {
     body: [
       "mojiroku requests a single Google permission: `calendar.events.readonly` (view events). It cannot create, modify or delete anything.",
       "For your upcoming events it uses the title, the start and end time, the type (a normal event, or for example out of office or focus time), the location, the description, the video call link, whether the event repeats, and information about the organiser and the people invited (their names and email addresses, whether anyone other than you takes part, and who declined).",
-      "There are six uses:",
+      "There are seven uses:",
       {
         numbered: true,
         items: [
@@ -604,6 +607,7 @@ export const en: PrivacyPolicyCopy = {
           "Suggesting the names of the people invited as participants of the recording",
           "Spelling the names you choose right in the transcript",
           "Using those names for the speakers, in minutes and summaries, and in answers to questions about a recording",
+          "Finding a recording by those names in the history of the app",
         ],
       },
       "The location, the description, the link and everything about the invited people other than their names are used only to tell whether an event is a meeting, whether it is online or in person, and whom to suggest. Events that are not meetings show no notification.",
@@ -670,7 +674,7 @@ export const en: PrivacyPolicyCopy = {
       "Everything the app handles lives on your device, so deletion happens entirely in your hands. **Removing the app alone leaves some things behind**, so work through these in order.",
     ],
     bullets: [
-      "**Individual recordings and minutes** can be deleted from the app's history. The audio, transcript, summary, speakers and voice embeddings go with them.",
+      "**Individual recordings and minutes** can be deleted from the app's history. The audio, transcript, summary, notes, speakers and voice embeddings go with them. You can also delete only the audio and keep the transcript and the minutes.",
       "**The dictation history** can be deleted on the Dictation page of the app, one entry at a time or all at once. The text and the audio go together.",
       "**Integration tokens and API keys** can be removed with Disconnect, or from Settings. This only deletes the tokens held on your device. It does **not** revoke the authorisation on Slack, Notion or Google. Revoke those from each service's own settings.",
       `**To remove everything**: (1) disconnect each integration and delete your API keys in the app, (2) delete the app, (3) delete \`${APP_DIR}\` and \`${OLD_APP_DIR}\`, whichever of them exist, and any folder there whose name starts with \`com.daichihotta.mojiroku.unused\`. Steps 2 and 3 alone leave Keychain entries behind. If the app cannot delete an entry, search for \`com.daichihotta.mojiroku\` and \`com.daichi0812.mojiroku\` in Keychain Access on your Mac and delete what you find.`,
