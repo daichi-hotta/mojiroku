@@ -88,6 +88,7 @@ import {
   XIcon,
 } from "@/components/icons";
 import { onRestored } from "@/features/backup/backupWork";
+import { SpeakingShare } from "./SpeakingShare";
 import { PassageBar } from "./PassageBar";
 import { isRemoving, onPassageSettled, passageBetween, sameLines, watchRemoving, withoutPassage } from "./passage";
 import { DeleteAudioDialog, type AudioToDelete } from "@/features/audioStorage/DeleteAudioDialog";
@@ -2036,6 +2037,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
                 language={detail.transcript.language}
                 segments={detail.transcript.segments}
               />
+              {!cut && <SpeakingShare segments={detail.transcript.segments} speakers={detail.speakers} />}
               <TranscriptList
                 segments={detail.transcript.segments}
                 sides={isMeetingSource(rec.source_type)}

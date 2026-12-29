@@ -4588,6 +4588,11 @@
         "role=button[name=/^Playback speed 1\\.25×/]"
       ]
     },
+    { "id": "detail.speaking-share", "screen": "detail", "action": "See how much each person spoke",
+      "steps": [{ "click": "main >> role=button[name=\"Transcript\"s]" }],
+      "commands": [],
+      "expect": ["role=region[name=\"Share of the speaking time\"] >> text=60%", "role=region[name=\"Share of the speaking time\"] >> text=40%"]
+    },
     { "id": "detail.player-place", "screen": "detail-audio-long", "action": "Come back to a recording and play on where it stopped",
       "steps": [
         { "click": "role=button[name=\"Forward 15 seconds\"]" },

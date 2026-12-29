@@ -508,6 +508,7 @@ const en: Dict = {
       action_items: "To-dos",
     },
     regenerate: "Regenerate",
+    speakingShare: "Share of the speaking time",
     // The live transcript saved with a meeting (#154, ADR-0048).
     liveTranscript: {
       unfinished: "Unfinished at Stop",

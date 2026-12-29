@@ -498,6 +498,7 @@ const ja = {
       action_items: "やること",
     } as Record<string, string>,
     regenerate: "再生成",
+    speakingShare: "話した時間の割合",
     // Live captions saved with meetings (#154).
     liveTranscript: {
       unfinished: "停止時に未確定",
