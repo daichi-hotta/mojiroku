@@ -17,6 +17,7 @@ describe("replaceEdits (#621)", () => {
     expect(linesWith(lines("One", "two", "none"), " ONE ")).toEqual([0, 2]);
     expect(replaced("BETA, beta, Beta", "beta", "Gamma")).toBe("Gamma, Gamma, Gamma");
     expect(replaceEdits(lines("beta", "Beta"), "beta", "Beta")).toEqual([{ idx: 0, before: "beta", after: "Beta" }]);
+    expect(replaced("github, Github, GitHub", "GitHub", "GitHub")).toBe("GitHub, GitHub, GitHub");
     // "İ" is longer in lower case.
     expect(replaced("İİ Beta!", "beta", "Gamma")).toBe("İİ Gamma!");
   });
@@ -30,7 +31,7 @@ describe("replaceEdits (#621)", () => {
   });
 
   it("changes nothing without a match or a new text", () => {
-    for (const [words, to] of [["x", "y"], [" ", "y"], ["Beta", "  "], ["beta ", "beta"]])
+    for (const [words, to] of [["x", "y"], [" ", "y"], ["Beta", "  "], ["beta ", "Beta"]])
       expect(replaceEdits(lines("Beta"), words, to)).toEqual([]);
   });
 });

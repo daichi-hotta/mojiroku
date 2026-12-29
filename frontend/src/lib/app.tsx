@@ -37,6 +37,8 @@ export type ToastKind = "info" | "success" | "error";
 export interface ToastAction {
   label: string;
   onClick: () => void;
+  /** Stays until it is used or closed, for an action that has to wait for other work. */
+  keep?: boolean;
 }
 
 /**

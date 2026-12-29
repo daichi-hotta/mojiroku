@@ -217,7 +217,7 @@ function App() {
     const id = ++toastSeq.current;
     setToasts((t) => [...t, { id, message, kind, action }]);
     // Actions and errors need more time.
-    window.setTimeout(() => dropToast(id), action || kind === "error" ? 6000 : 2200);
+    if (!action?.keep) window.setTimeout(() => dropToast(id), action || kind === "error" ? 6000 : 2200);
   }, [dropToast]);
   // Read sidebar titles synchronously for completion toasts.
   const recentsRef = useRef<RecordingRow[]>([]);
@@ -593,6 +593,15 @@ function App() {
                 className="pointer-events-auto ml-2 rounded-md border border-green/40 px-2 py-0.5 text-[12px] text-green-light transition-colors hover:bg-green/10"
               >
                 {t.action.label}
+              </button>
+            )}
+            {t.action?.keep && (
+              <button
+                onClick={() => dropToast(t.id)}
+                aria-label={dicts[lang].common.close}
+                className="pointer-events-auto rounded-md p-1 text-dim transition-colors hover:text-ink"
+              >
+                <XIcon size={13} />
               </button>
             )}
           </div>

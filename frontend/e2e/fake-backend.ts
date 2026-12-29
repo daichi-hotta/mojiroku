@@ -598,8 +598,19 @@ export function createHandlers(): Record<string, Handler> {
       const said = db.recordings.filter((d) => d.transcript.segments.some((s) => s.text.toLowerCase().includes(q)));
       // A hit in the title only has the title as its snippet.
       const titled = db.recordings.filter((d) => !said.includes(d) && d.recording.title?.toLowerCase().includes(q));
+      // Like the core (Issue #619): then those with the name of a speaker or a participant, not a label.
+      const others = db.recordings.filter((d) => !said.includes(d) && !titled.includes(d));
+      const named = others.flatMap((d) => {
+        const all = [...d.speakers.map((s) => s.display_name ?? ""), ...(participants.get(d.recording.id) ?? [])];
+        const names = all.filter((n, i) => n !== "" && all.findIndex((x) => x.toLowerCase() === n.toLowerCase()) === i);
+        if (!names.some((n) => n.toLowerCase().includes(q))) return [];
+        const text = names.join(" · ");
+        const at = text.toLowerCase().indexOf(q);
+        const end = at + q.length;
+        return [{ recording: d.recording, snippet: `${text.slice(0, at)}[${text.slice(at, end)}]${text.slice(end)}` }];
+      });
       // Like the core (Issue #608): recordings found only by a summary come last, with the word marked.
-      const read = db.recordings.filter((d) => !said.includes(d) && !titled.includes(d)).flatMap((d) => {
+      const read = others.filter((d) => !named.some((h) => h.recording === d.recording)).flatMap((d) => {
         const text = d.summaries.map((s) => s.content.replace(/\s+/g, " ")).find((c) => c.toLowerCase().includes(q));
         if (text === undefined) return [];
         const at = text.toLowerCase().indexOf(q);
@@ -609,6 +620,7 @@ export function createHandlers(): Record<string, Handler> {
       return [
         ...said.map((d) => ({ recording: d.recording, snippet: d.transcript.segments[0]?.text ?? "" })),
         ...titled.map((d) => ({ recording: d.recording, snippet: d.recording.title ?? "" })),
+        ...named,
         ...read,
       ];
     },
@@ -644,7 +656,7 @@ export function createHandlers(): Record<string, Handler> {
     // Nothing in the transcript fits the decision of week 1.
     source_line: (a) =>
       a.item === "Run the release checklist" ? 1 : /^(Decision of|Follow up on) week (?!1\b)/.test(String(a.item)) ? 30 : null,
-    // `?unreadjoin=1`: the recording cannot be read any more once two speakers were joined.
+    // `?unreadjoin=1`: the recording cannot be read any more once two speakers were joined or lines replaced.
     get_recording: (a) => {
       if (joined && urlFlag("unreadjoin")) throw "error.db: disk I/O error";
       const d = find(a.id);
@@ -812,6 +824,7 @@ export function createHandlers(): Record<string, Handler> {
       const texts = new Map(changes.map(({ seg, text }) => [seg, text]));
       if (d) d.transcript = { ...d.transcript, segments: d.transcript.segments.map((x) => ({ ...x, text: texts.get(x) ?? x.text })) };
       if (d && changes.length > 0) d.summaries = d.summaries.map((x) => ({ ...x, stale: true }));
+      joined = true;
       return changes.length;
     },
     // Like the core (Issue #336): refused when the to-do at that position has another text.

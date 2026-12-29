@@ -21,13 +21,14 @@ export const linesWith = (segments: Segment[], words: string): number[] =>
 export function replaceEdits(segments: Segment[], words: string, replacement: string) {
   const found = pattern(words);
   const to = replacement.trim();
-  if (!found || !to || to === words.trim()) return [];
+  if (!found || !to) return [];
   return segments
     .map(({ idx, text }) => ({ idx, before: text, after: text.replace(found, () => to) }))
     .filter((e) => e.after !== e.before);
 }
 
-const listeners = new Set<(recordingId: string) => void>();
+type Listener = (recordingId: string, edits: ReturnType<typeof replaceEdits>) => void;
+const listeners = new Set<Listener>();
 /** Called when lines were replaced. An Undo can come after its recording was left and opened again. */
-export const onLinesReplaced = (fn: (recordingId: string) => void) => (listeners.add(fn), () => void listeners.delete(fn));
-export const linesReplaced = (recordingId: string) => listeners.forEach((fn) => fn(recordingId));
+export const onLinesReplaced = (fn: Listener) => (listeners.add(fn), () => void listeners.delete(fn));
+export const linesReplaced: Listener = (recordingId, edits) => listeners.forEach((fn) => fn(recordingId, edits));

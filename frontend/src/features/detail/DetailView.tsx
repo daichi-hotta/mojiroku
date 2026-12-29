@@ -69,7 +69,7 @@ import {
   Toggle,
   type MoreMenuItem,
 } from "@/components/ui";
-import { EmptyState, SpeechBubble, TranscriptList } from "@/components/composite";
+import { editorKey, EmptyState, SpeechBubble, TranscriptList } from "@/components/composite";
 import {
   AlertIcon,
   ArrowUpRightIcon,
@@ -175,31 +175,40 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
   // Open search with Cmd+F. Enter and Shift+Enter move between hits (#111).
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [matchPos, setMatchPos] = useState(0);
+  // The line the search last went to, or null before that. A correction can take it out of the matches.
+  const [shownMatch, setShownMatch] = useState<number | null>(null);
+  // Counts the moves, so that each one scrolls, also to the line that is current already.
+  const [moves, setMoves] = useState(0);
   // The new text for what the search marks, or null while that row is closed (#621).
   const [replacement, setReplacement] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const matches = searchOpen && detail ? linesWith(detail.transcript.segments, query) : [];
-  const currentMatchIdx = matches.length ? matches[Math.min(matchPos, matches.length - 1)] : null;
+  // The match after a corrected line takes its place.
+  const matchPos = Math.max(0, matches.findIndex((idx) => idx >= (shownMatch ?? 0)));
+  const currentMatchIdx = matches[matchPos] ?? null;
   const moveMatch = (step: number) => {
     if (!matches.length) return;
     setFollowing(false);
-    setMatchPos((p) => (Math.min(p, matches.length - 1) + step + matches.length) % matches.length);
+    // The first move after a correction goes to the match that took the place, not past it.
+    const by = step > 0 && currentMatchIdx !== shownMatch ? 0 : step;
+    setShownMatch(matches[(matchPos + by + matches.length) % matches.length]);
+    setMoves((n) => n + 1);
   };
   const closeSearch = () => {
     setSearchOpen(false);
     setQuery("");
-    setMatchPos(0);
+    setShownMatch(null);
     setReplacement(null);
   };
   useEffect(() => {
     if (currentMatchIdx == null) return;
+    setShownMatch(currentMatchIdx);
     scrollRef.current
       ?.querySelector<HTMLElement>(`[data-seg-idx="${currentMatchIdx}"]`)
       ?.scrollIntoView({ block: "center", behavior: "smooth" });
     // Only the search moves the transcript, not a line that starts or stops to match when it is corrected.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchOpen, query, matchPos, loading]);
+  }, [searchOpen, query, moves, loading]);
   const seekToSegment = useCallback((seg: Segment) => {
     setFollowing(true);
     playerRef.current?.seek(seg.start_ms, true);
@@ -1064,8 +1073,32 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
     setRenames((n) => n + 1);
   };
 
-  // Replaced lines (#621) are read again in the same way.
-  useEffect(() => onLinesReplaced((changed) => changed === id && setRenames((n) => n + 1)), [id]);
+  // The screen shows replaced lines (#621) in the same way, also in a line that is open and not typed in.
+  useEffect(
+    () =>
+      onLinesReplaced((changed, edits) => {
+        if (changed !== id) return;
+        const texts = new Map(edits.map((e) => [e.idx, normalizeSegmentText(e.after)]));
+        setDetail((prev) =>
+          prev && prev.recording.id === id
+            ? {
+                ...prev,
+                transcript: {
+                  ...prev.transcript,
+                  segments: prev.transcript.segments.map((x) => ({ ...x, text: texts.get(x.idx) ?? x.text })),
+                },
+                summaries: prev.summaries.map((x) => ({ ...x, stale: true })),
+              }
+            : prev,
+        );
+        setLineEdit((cur) => {
+          const edit = edits.find((e) => e.idx === cur?.idx);
+          return cur && edit && normalizeSegmentText(edit.before) === cur.draft ? { ...cur, draft: normalizeSegmentText(edit.after) } : cur;
+        });
+        setRenames((n) => n + 1);
+      }),
+    [id],
+  );
 
   // Confirm deletion, return to history and refresh recents.
   const onDelete = async () => {
@@ -1713,13 +1746,14 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
                     value={query}
                     onChange={(e) => {
                       setQuery(e.target.value);
-                      setMatchPos(0);
+                      setShownMatch(null);
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") {
+                      const key = editorKey({ key: e.key, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode });
+                      if (key === "save") {
                         e.preventDefault();
                         moveMatch(e.shiftKey ? -1 : 1);
-                      } else if (e.key === "Escape") {
+                      } else if (key === "cancel") {
                         e.preventDefault();
                         closeSearch();
                       }
@@ -1729,7 +1763,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
                     className="min-w-0 flex-1 bg-transparent text-[13px] text-ink placeholder:text-dim"
                   />
                   <span className="shrink-0 font-mono text-[11px] text-muted tnum" aria-live="polite">
-                    {query.trim() ? t.detail.find.count(matches.length ? Math.min(matchPos, matches.length - 1) + 1 : 0, matches.length) : ""}
+                    {query.trim() ? t.detail.find.count(matches.length ? matchPos + 1 : 0, matches.length) : ""}
                   </span>
                   <button
                     onClick={() => moveMatch(-1)}

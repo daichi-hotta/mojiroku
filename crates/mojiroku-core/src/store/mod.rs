@@ -2669,14 +2669,14 @@ mod tests {
     // Read-only access for MCP
 
     /// Return a temporary database path after clearing old database and WAL side files.
-    fn tmp_db_path(name: &str) -> std::path::PathBuf {
+    pub(super) fn tmp_db_path(name: &str) -> std::path::PathBuf {
         let p = std::env::temp_dir().join(format!("mojiroku_ro_test_{name}.db"));
         for suf in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{suf}", p.display()));
         }
         p
     }
-    fn cleanup_db(p: &std::path::Path) {
+    pub(super) fn cleanup_db(p: &std::path::Path) {
         for suf in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{suf}", p.display()));
         }
