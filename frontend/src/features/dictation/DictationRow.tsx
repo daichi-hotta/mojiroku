@@ -4,13 +4,13 @@ import { translateError, useI18n } from "@/i18n";
 import { useApp } from "@/lib/app";
 import { cx } from "@/lib/cx";
 import { copyText } from "@/lib/share";
-import { cancelDictationAgain, correctDictation, getSettings, setSettings, transcribeDictationAgain } from "@/lib/tauri";
-import { effectiveTranscribeLanguage, formatClock, type Dictation } from "@/lib/types";
+import { cancelDictationAgain, correctDictation, getSettings, transcribeDictationAgain } from "@/lib/tauri";
+import { formatClock, type Dictation } from "@/lib/types";
 import { editorKey, markMatches } from "@/components/composite";
-import { CopyIcon, PauseIcon, PencilIcon, PlusIcon, RefreshIcon, SpeakerIcon, TrashIcon, XIcon } from "@/components/icons";
+import { CopyIcon, PauseIcon, PencilIcon, RefreshIcon, SpeakerIcon, TrashIcon } from "@/components/icons";
 import { Button, IconButton, MoreMenu, Spinner } from "@/components/ui";
-import { termsMayBeCut } from "@/features/settings/components/Terms";
 import { markNewWords, newTerms } from "./dictations";
+import { TermOffer } from "./TermOffer";
 
 const ACTION = "h-7 w-7 text-dim";
 
@@ -63,23 +63,6 @@ export function DictationRow({
     // Without the settings there is only no offer.
     const known = await getSettings().then((s) => s.dictionary, () => null);
     setTerms(known ? newTerms(text, next, known) : []);
-  };
-
-  const addTerm = async (term: string) => {
-    if (saving) return;
-    setSaving(true);
-    try {
-      const settings = await getSettings();
-      const dictionary = [...new Set([...settings.dictionary, term])];
-      if (dictionary.length > settings.dictionary.length) await setSettings({ ...settings, dictionary });
-      setTerms((now) => now.filter((other) => other !== term));
-      if (termsMayBeCut(dictionary, effectiveTranscribeLanguage(settings))) toast(td.termAddedLong(term));
-      else toast(td.termAdded(term), "success");
-    } catch (e) {
-      toast(translateError(e, t), "error");
-    } finally {
-      setSaving(false);
-    }
   };
 
   /** Whether the entry has this text now. */
@@ -187,26 +170,12 @@ export function DictationRow({
           </Button>
         )}
         {terms.length > 0 && draft === null && (
-          <div role="group" aria-label={td.termsHint} className="mt-2">
-            <div className="flex items-center gap-1 text-[12px] text-muted">
-              {td.termsHint}
-              <IconButton label={t.common.close} className={ACTION} onClick={() => setTerms([])}><XIcon size={14} /></IconButton>
-            </div>
-            <div className="mt-1 flex flex-wrap gap-2">
-              {terms.map((term) => (
-                <Button
-                  key={term}
-                  size="sm"
-                  icon={<PlusIcon size={14} />}
-                  disabled={saving}
-                  aria-label={td.addTerm(term)}
-                  onClick={() => void addTerm(term)}
-                >
-                  {term}
-                </Button>
-              ))}
-            </div>
-          </div>
+          <TermOffer
+            className="mt-2"
+            terms={terms}
+            onAdded={(term) => setTerms((now) => now.filter((other) => other !== term))}
+            onClose={() => setTerms([])}
+          />
         )}
         {again === "running" && (
           <div className="mt-3 flex items-center gap-2 text-[12px] text-muted">

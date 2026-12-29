@@ -3443,6 +3443,20 @@
       "expect": ["text=Transcript restored", "main >> li p:has-text(\"QA can run the checklist on Thursday.\")"],
       "absent": ["main >> li:has-text(\"$&\")"]
     },
+    { "id": "detail.replace-term", "screen": "detail", "action": "Add a word that Replace all brought in to the terms, under the search",
+      "steps": [{ "click": "main >> role=button[name=\"Transcript\"s]" }, { "click": "main >> role=button[name=\"Find in transcript\"]" }, { "fill": "role=textbox[name=\"Find in transcript\"]", "value": "checklist" }, { "click": "main >> role=button[name=\"Replace\"s]" }, { "fill": "role=textbox[name=\"Replace with\"]", "value": "Tauri" }, { "click": "main >> role=button[name=\"Replace all\"]" }, { "click": "role=button[name=\"Add \\\"Tauri\\\" to the terms\"]" }],
+      "commands": ["update_segment_texts", "set_settings"],
+      "args": { "set_settings": { "settings": { "dictionary": ["Mojiroku", "Tauri"] } } },
+      "expect": ["text=\"Tauri\" is a term now"],
+      "absent": ["role=group[name=\"Add it to the terms, and it is misheard less often\"]"]
+    },
+    { "id": "detail.edit-line-term", "screen": "detail", "action": "Add a corrected name to the terms, under its line",
+      "steps": [{ "click": "main >> role=button[name=\"Transcript\"s]" }, { "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Edit this line\"]" }, { "fill": "main >> role=textbox[name=\"Edit this line\"]", "value": "QA can run the Tauri on Thursday.", "press": "Enter" }, { "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Add \\\"Tauri\\\" to the terms\"]" }],
+      "commands": ["update_segment_text", "set_settings"],
+      "args": { "set_settings": { "settings": { "dictionary": ["Mojiroku", "Tauri"] } } },
+      "expect": ["text=\"Tauri\" is a term now"],
+      "absent": ["role=group[name=\"Add it to the terms, and it is misheard less often\"]"]
+    },
     { "id": "detail.replace-refused", "screen": "detail-changed-line", "action": "When a line was changed meanwhile, nothing is replaced and both fields keep their text",
       "steps": [{ "click": "main >> role=button[name=\"Transcript\"s]" }, { "click": "main >> role=button[name=\"Find in transcript\"]" }, { "fill": "role=textbox[name=\"Find in transcript\"]", "value": "THE" }, { "click": "main >> role=button[name=\"Replace\"s]" }, { "fill": "role=textbox[name=\"Replace with\"]", "value": "$& a." }, { "click": "main >> role=button[name=\"Replace all\"]" }],
       "commands": ["update_segment_texts"],

@@ -28,6 +28,7 @@ import {
   seriesDigest,
   setActionItemDone,
   transcribeRecording,
+  transcriptionModelInfo,
   useJobUpdate,
   setSegmentSpeaker,
   setSegmentNewSpeaker,
@@ -82,6 +83,8 @@ import {
   SparklesIcon,
   XIcon,
 } from "@/components/icons";
+import { newTerms } from "@/features/dictation/dictations";
+import { TermOffer } from "@/features/dictation/TermOffer";
 import { ReplaceRow } from "./ReplaceRow";
 import { SpeakerChips } from "./SpeakerChips";
 import { ParticipantsButton } from "./ParticipantsButton";
@@ -181,6 +184,30 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
   const [moves, setMoves] = useState(0);
   // The new text for what the search marks, or null while that row is closed (#621).
   const [replacement, setReplacement] = useState<string | null>(null);
+  // New words of the last correction, under its line or, after "Replace all", under the search (#625).
+  const [offer, setOffer] = useState<{ at: number | "search"; terms: string[] } | null>(null);
+  // Counts the corrections, so that settings read late offer nothing for an earlier one.
+  const offerRun = useRef(0);
+  const closeOffer = useCallback(() => {
+    offerRun.current++;
+    setOffer(null);
+  }, []);
+  const offerTerms = useCallback(
+    async (at: number | "search", before: string, after: string) => {
+      closeOffer();
+      const run = offerRun.current;
+      try {
+        const [settings, models] = await Promise.all([getSettings(), transcriptionModelInfo()]);
+        // Cohere takes no terms (ADR-0066).
+        const model = models.choices.find((m) => m.file === settings.transcription_model.trim());
+        if (run !== offerRun.current || model?.engine === "cohere") return;
+        setOffer({ at, terms: newTerms(before, after, settings.dictionary) });
+      } catch {
+        // Without the settings there is only no offer.
+      }
+    },
+    [closeOffer],
+  );
   const searchInputRef = useRef<HTMLInputElement>(null);
   const matches = searchOpen && detail ? linesWith(detail.transcript.segments, query) : [];
   // The match after a corrected line takes its place.
@@ -199,6 +226,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
     setQuery("");
     setShownMatch(null);
     setReplacement(null);
+    closeOffer();
   };
   useEffect(() => {
     if (currentMatchIdx == null) return;
@@ -530,6 +558,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
     // Clear stale segment selections after refetch.
     setFixingSeg(null);
     setLineEdit(null);
+    closeOffer();
     getRecording(id)
       .then((d) => {
         if (d) {
@@ -545,7 +574,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
     recordingAudioSrc(id)
       .then(setAudioSrc)
       .catch(() => {});
-  }, [id]);
+  }, [id, closeOffer]);
 
   // Reconcile jobs missed between fetching details and subscribing.
   const reconcileActiveJob = useCallback(
@@ -915,6 +944,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
       // Identical edits leave summaries fresh.
       if (!changed) return;
       const saved = normalizeSegmentText(text);
+      void offerTerms(seg.idx, seg.text, saved);
       // Recheck the recording ID after awaiting.
       setDetail((prev) =>
         prev && prev.recording.id === id
@@ -929,7 +959,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
           : prev,
       );
     },
-    [id, t, toast],
+    [id, t, toast, offerTerms],
   );
 
   // An Undo from an earlier toast or a new speaker name can replace the saved minutes while they are open.
@@ -1078,6 +1108,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
     () =>
       onLinesReplaced((changed, edits) => {
         if (changed !== id) return;
+        closeOffer();
         const texts = new Map(edits.map((e) => [e.idx, normalizeSegmentText(e.after)]));
         setDetail((prev) =>
           prev && prev.recording.id === id
@@ -1097,7 +1128,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
         });
         setRenames((n) => n + 1);
       }),
-    [id],
+    [id, closeOffer],
   );
 
   // Confirm deletion, return to history and refresh recents.
@@ -1223,6 +1254,15 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
     .filter(Boolean)
     .join(" · ");
   const page = t.detail.page;
+  const termOffer = (className: string) =>
+    offer?.terms.length ? (
+      <TermOffer
+        className={className}
+        terms={offer.terms}
+        onAdded={(term) => setOffer((cur) => cur && { ...cur, terms: cur.terms.filter((other) => other !== term) })}
+        onClose={closeOffer}
+      />
+    ) : null;
   // Short status for queued, downloading or generating.
   const genLabel = (doing: string) => {
     const tm = t.detail.templateModal;
@@ -1805,9 +1845,11 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
                       value={replacement}
                       locked={processing || starting || generating ? t.detail.needsJobDone : editLock}
                       onChange={setReplacement}
+                      onReplaced={(before, after) => void offerTerms("search", before, after)}
                       onClose={closeSearch}
                     />
                   )}
+                  {offer?.at === "search" && termOffer("w-full border-t border-line pt-1.5")}
                 </div>
               )}
               <TranscriptTranslationBar
@@ -1841,6 +1883,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
                       }
                     : undefined
                 }
+                below={offer && offer.at !== "search" ? { idx: offer.at, content: termOffer("mt-2") } : undefined}
               />
             </>
           ) : draftRows ? (
