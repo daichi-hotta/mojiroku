@@ -42,6 +42,8 @@ describe("meetingDocxBody (#635)", () => {
   it("goes on with a numbered list after bullets, text or a deeper list", () => {
     const numbers = (md: string) => outline(body(md)).flatMap((l) => /^ListParagraph: (.*)/.exec(l)?.[1] ?? []);
     expect(numbers("1. a\n   - b\n2. c\n\n文\n\n3. d\n   - e\n1. f")).toEqual(["0/2 a", "1/1 b", "0/2 c", "0/2 d", "1/1 e", "0/3 f"]);
+    // Numbers that Word would count in another way are text.
+    expect(numbers("1. a\n2. b\n\n文\n\n5. c\n6. d\n\n文\n\n7. e")).toEqual(["0/2 a", "0/2 b", "5. c", "6. d", "7. e"]);
     expect(numbers("1. a\n  - b\n    1. c\n    2. d\n2. e\n  1. f")).toEqual(["0/2 a", "1/1 b", "2/3 c", "2/3 d", "0/2 e", "1/2 f"]);
   });
 
@@ -55,7 +57,7 @@ describe("meetingDocxBody (#635)", () => {
 
   it("formats a line, keeps its breaks, and leaves out what XML does not allow", () => {
     const xml = body("x **b***i*`c`[l](https://example.com)\ny", "a & <b>\u0001\uD800\uFFFF 😀");
-    expect(xml).toContain(text("x ") + text("b", "<w:b/>") + text("i", "<w:i/>") + text("c") + text("l"));
+    expect(xml).toContain(text("x ") + text("b", "<w:b/>") + text("i", "<w:i/>") + text("c") + text("l (https://example.com)"));
     expect(xml).toContain('<w:br/><w:t xml:space="preserve">y</w:t>');
     expect(xml).toContain(text("a &amp; &lt;b&gt; 😀"));
   });

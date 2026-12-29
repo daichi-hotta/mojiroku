@@ -1,6 +1,6 @@
 // The body of a Word file. `crates/mojiroku-core/src/export/docx.rs` has the styles and numbering.
 import { dicts } from "@/i18n";
-import { INLINE, parseMarkdown } from "./markdown";
+import { INLINE, numberItems, parseMarkdown } from "./markdown";
 import { esc, meetingHead, stripRedundantTitle } from "./print";
 import { templateLabel } from "./templates";
 import { speakerName, type CustomTemplate, type Lang, type RecordingDetail } from "./types";
@@ -20,7 +20,7 @@ function inline(text: string, format = ""): string {
   const runs = text.split(INLINE).map((part, i) => {
     if (i % 2 === 0) return part && run(part, format);
     if (/^(\*\*|__)/.test(part)) return run(part.slice(2, -2), BOLD);
-    if (part.startsWith("[")) return run(part.slice(1, part.indexOf("](")), format);
+    if (part.startsWith("[")) return run(part.slice(1).replace("](", " ("), format);
     return run(part.slice(1, -1), part.startsWith("*") ? `${format}<w:i/>` : format);
   });
   return runs.join("");
@@ -48,25 +48,30 @@ function table(rows: string[][]): string {
 export function meetingDocxBody(detail: RecordingDetail, lang: Lang, custom?: CustomTemplate[] | null): string {
   // Number 1 is the bullets. Every numbered list takes the next one, so it starts at 1.
   let lastNumber = 1;
-  // `open` has the number of the last list at each depth. Bullets or text between two items end the
-  // block, but not the list: a block that does not start at 1 goes on with it.
-  const markdown = (md: string, open: number[] = []) =>
+  // `open` has the last list at each depth, and its next item. Bullets or text between two items end the
+  // block, but not the list: a block that starts with the next item goes on with it.
+  const markdown = (md: string, open: { id: number; next: number }[] = []) =>
     parseMarkdown(md).flatMap((b) => {
       if (b.kind === "rule") return [];
       if (b.kind === "table") return table(b.rows);
       if (b.kind === "para") return para(inline(b.text));
       if (b.kind === "heading") return para(inline(b.text), b.level <= 2 ? "Heading2" : "Heading3");
-      let number = 1;
-      return b.items.map(({ depth, text, checked }, i) => {
+      const first = open[b.items[0].depth];
+      const goesOn = b.start > 1 && first?.next === b.start;
+      // A list of Word starts at 1. One with another number, after a deletion by hand, has its numbers as text.
+      // Its id is 0.
+      let id = !b.ordered ? 1 : goesOn ? first.id : b.start === 1 ? ++lastNumber : 0;
+      return numberItems(b.items, b.start).map(({ it: { depth, text, checked }, n }, i) => {
         if (b.ordered) {
           open.length = Math.min(open.length, depth + 1);
-          number = i ? (open[depth] ?? number) : (b.start > 1 && open[depth]) || ++lastNumber;
-          open[depth] = number;
+          if (i) id = open[depth]?.id ?? id;
+          open[depth] = { id, next: n + 1 };
         }
-        const list = `<w:numPr><w:ilvl w:val="${depth}"/><w:numId w:val="${number}"/></w:numPr>`;
-        if (checked === null) return para(inline(text), "ListParagraph", list);
+        const mark = checked === null ? !id && `${n}. ` : checked ? "☑ " : "☐ ";
+        const list = `<w:numPr><w:ilvl w:val="${depth}"/><w:numId w:val="${id}"/></w:numPr>`;
+        if (!mark) return para(inline(text), "ListParagraph", list);
         const indent = `<w:ind w:left="${420 * (depth + 1)}" w:hanging="420"/>`;
-        return para(run(checked ? "☑ " : "☐ ") + inline(text), "ListParagraph", indent);
+        return para(run(mark) + inline(text), "ListParagraph", indent);
       });
     });
 

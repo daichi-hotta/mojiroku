@@ -146,12 +146,12 @@ export function renderInline(text: string): ReactNode[] {
   return out;
 }
 
-/** Track ordered list numbering at each nesting depth. */
-export function numberItems(items: ListItem[]): { it: ListItem; n: number }[] {
+/** Track ordered list numbering at each nesting depth. The first item has the number `start`. */
+export function numberItems(items: ListItem[], start = 1): { it: ListItem; n: number }[] {
   const counters: number[] = [];
-  return items.map((it) => {
+  return items.map((it, i) => {
     counters.length = it.depth + 1;
-    counters[it.depth] = (counters[it.depth] ?? 0) + 1;
+    counters[it.depth] = i ? (counters[it.depth] ?? 0) + 1 : start;
     return { it, n: counters[it.depth] };
   });
 }
@@ -219,7 +219,7 @@ export function Markdown({ text, className, continued }: { text: string; classNa
             const Tag = b.ordered ? "ol" : "ul";
             return (
               <Tag key={i} className="flex flex-col gap-1">
-                {numberItems(b.items).map(({ it, n }, j) => (
+                {numberItems(b.items, b.start).map(({ it, n }, j) => (
                   <li
                     key={j}
                     className="flex gap-2"
