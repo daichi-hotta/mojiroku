@@ -2912,6 +2912,12 @@
         "export_text_file"
       ]
     },
+    { "id": "detail.export-word", "screen": "detail", "action": "Export a Word file",
+      "steps": [{ "click": "role=button[name=\"Share\"]" }, { "click": "role=button[name=\"Export to a file\"]" }, { "click": "role=menu >> role=button[name=/^Word/]" }],
+      "commands": ["export_docx"],
+      "args": { "export_docx": { "lang": "en" } },
+      "expect": ["text=Exported"]
+    },
     {
       "id": "detail.export-audio",
       "screen": "detail",

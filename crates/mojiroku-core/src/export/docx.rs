@@ -1,5 +1,6 @@
 //! Pack a Word file (.docx): a ZIP file with a few fixed XML parts around the given body.
 
+use std::collections::BTreeSet;
 use std::io::{Seek, Write};
 
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
@@ -26,6 +27,9 @@ pub fn write_docx(
     if document_body.contains("</w:body") || document_body.contains("<w:sectPr") {
         return Err(CoreError::Io("docx: the text would leave the body".into()));
     }
+    if !document_body.chars().all(allowed_in_xml) {
+        return Err(CoreError::Io("docx: a character XML does not allow".into()));
+    }
     let document = format!(
         r#"{XML}<w:document {W} xmlns:r="{REL}"><w:body>{document_body}{SECTION}</w:body></w:document>"#
     );
@@ -36,7 +40,7 @@ pub fn write_docx(
         ("word/document.xml", document),
         ("word/_rels/document.xml.rels", document_rels()),
         ("word/styles.xml", styles(lang)),
-        ("word/numbering.xml", numbering()),
+        ("word/numbering.xml", numbering(document_body)),
     ];
     let io = |e: &dyn std::fmt::Display| CoreError::Io(format!("docx: {e}"));
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
@@ -56,11 +60,15 @@ fn language_tag(lang: Lang) -> &'static str {
     }
 }
 
-/// Escape text for XML and leave out the control characters that XML 1.0 does not allow.
+/// Whether XML 1.0 allows the character. A `char` is never a surrogate.
+fn allowed_in_xml(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\r') || (c >= ' ' && !matches!(c, '\u{FFFE}' | '\u{FFFF}'))
+}
+
+/// Escape text for XML and leave out the characters that XML 1.0 does not allow.
 fn escape(text: &str) -> String {
     text.chars()
-        .filter(|c| !c.is_control() || matches!(c, '\t' | '\n' | '\r'))
-        .filter(|c| !matches!(c, '\u{FFFE}' | '\u{FFFF}'))
+        .filter(|&c| allowed_in_xml(c))
         .collect::<String>()
         .replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -122,8 +130,9 @@ fn styles(lang: Lang) -> String {
     )
 }
 
-/// Number 1 is the bullets and number 2 the numbers, each with four levels.
-fn numbering() -> String {
+/// Number 1 is the bullets. Every number from 2 on that the body uses is a numbered list of its
+/// own that starts at 1. Both kinds have four levels.
+fn numbering(document_body: &str) -> String {
     let mut xml = format!("{XML}<w:numbering {W}>");
     for (id, format) in [(1, "bullet"), (2, "decimal")] {
         xml += &format!(
@@ -141,7 +150,24 @@ fn numbering() -> String {
         }
         xml += "</w:abstractNum>";
     }
-    xml + r#"<w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="2"/></w:num></w:numbering>"#
+    xml += r#"<w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num>"#;
+    let restart = ["0", "1", "2", "3"]
+        .map(|level| {
+            format!(
+                r#"<w:lvlOverride w:ilvl="{level}"><w:startOverride w:val="1"/></w:lvlOverride>"#
+            )
+        })
+        .concat();
+    let used: BTreeSet<u32> = document_body
+        .split(r#"<w:numId w:val=""#)
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next()?.parse().ok())
+        .filter(|&id| id >= 2)
+        .collect();
+    for id in used {
+        xml += &format!(r#"<w:num w:numId="{id}"><w:abstractNumId w:val="2"/>{restart}</w:num>"#);
+    }
+    xml + "</w:numbering>"
 }
 
 #[cfg(test)]
@@ -207,8 +233,24 @@ mod tests {
     }
 
     #[test]
-    fn refuses_a_body_that_leaves_its_place() {
-        for body in ["<w:p/></w:body >", "<w:sectPr/>"] {
+    fn starts_every_numbered_list_at_one() {
+        let body = [1, 2, 3, 3].map(|id| format!(r#"<w:numId w:val="{id}"/>"#));
+        let mut out = Cursor::new(Vec::new());
+        write_docx(&body.concat(), "t", Lang::Ja, &mut out).unwrap();
+        let mut file = zip::ZipArchive::new(out).unwrap();
+        let numbering = part(&mut file, "word/numbering.xml");
+        assert_eq!(numbering.matches("<w:num ").count(), 3);
+        for id in [2, 3] {
+            let start = format!(r#"<w:num w:numId="{id}"><w:abstractNumId w:val="2"/>"#);
+            let (_, list) = numbering.split_once(&start).unwrap();
+            let list = list.split("</w:num>").next().unwrap();
+            assert_eq!(list.matches(r#"<w:startOverride w:val="1"/>"#).count(), 4);
+        }
+    }
+
+    #[test]
+    fn refuses_a_body_that_word_could_not_read() {
+        for body in ["<w:p/></w:body >", "<w:sectPr/>", "\u{1}", "\u{FFFF}"] {
             let mut out = Cursor::new(Vec::new());
             assert!(write_docx(body, "t", Lang::Ja, &mut out).is_err());
             assert!(out.get_ref().is_empty());

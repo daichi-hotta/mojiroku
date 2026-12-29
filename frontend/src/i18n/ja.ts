@@ -543,6 +543,7 @@ const ja = {
       secDocument: "文書",
       fmtMarkdown: "Markdown",
       fmtText: "テキスト",
+      fmtWord: "Word",
       fmtSrt: "字幕",
       fmtPdf: "PDF（印刷）",
       pdfHint: "印刷画面で「PDF として保存」",
