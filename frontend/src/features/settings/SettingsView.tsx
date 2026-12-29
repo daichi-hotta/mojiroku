@@ -25,6 +25,7 @@ import { deleteStoredModel, formatModelBytes, groupModelRows, listStoredModels, 
 import { Button, ConfirmDialog, Popover, StatusBadge, Toggle } from "@/components/ui";
 import { ChevronDownIcon } from "@/components/icons";
 import { AudioStorage } from "@/features/audioStorage/AudioStorage";
+import { BackupRow } from "@/features/backup/BackupRow";
 import { IntegrationsSection } from "@/features/integrations/IntegrationsView";
 import { RecordKeys } from "./components/RecordKeys";
 import { SavedEvents } from "./components/SavedEvents";
@@ -538,6 +539,7 @@ function ModelStorage({ downloads, visible }: { downloads: Record<string, ModelD
   const { t } = useI18n();
   const [models, setModels] = useState<StoredModel[] | null>(null);
   const [confirm, setConfirm] = useState<ModelRow | null>(null);
+  // Reads the space of the audio again after recordings came back.
   const [busy, setBusy] = useState(false);
   // Refresh after downloads finish.
   const doneKey = Object.values(downloads)
@@ -634,6 +636,7 @@ function ModelStorage({ downloads, visible }: { downloads: Record<string, ModelD
           )}
         </div>
         <AudioStorage visible={visible} />
+        <BackupRow />
       </div>
       <ConfirmDialog
         open={confirm !== null}

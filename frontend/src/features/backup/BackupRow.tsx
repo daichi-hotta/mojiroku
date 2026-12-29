@@ -1,0 +1,138 @@
+// Makes a backup and brings recordings back from one, in the storage group of Settings (ADR-0094).
+import { useState } from "react";
+import { Button, ConfirmDialog, Popover, Spinner, Toggle } from "@/components/ui";
+import { translateError, useI18n } from "@/i18n";
+import { useApp } from "@/lib/app";
+import { formatModelBytes } from "@/lib/modelStorage";
+import { closeBackup, listRecordingAudio, makeBackup, openBackup, restoreBackup, stopBackup } from "@/lib/tauri";
+import { recordingsRestored, runBackupWork, setFoundBackup, useBackupWork, useFoundBackup } from "./backupWork";
+
+export function BackupRow() {
+  const { t } = useI18n();
+  const { toast, refreshRecents } = useApp();
+  const copy = t.backup;
+  const work = useBackupWork();
+  const [withAudio, setWithAudio] = useState(true);
+  // Null: not known.
+  const [audioBytes, setAudioBytes] = useState<number | null>(null);
+  const missing = useFoundBackup();
+
+  const failed = (e: unknown) => {
+    const isStop = String(e).startsWith("error.job.canceled");
+    toast(isStop ? copy.stopped : translateError(e, t), isStop ? "info" : "error");
+  };
+  const make = () =>
+    runBackupWork("make", async () => {
+      try {
+        const name = await makeBackup(withAudio);
+        if (name !== null) toast(copy.made(name), "success");
+      } catch (e) {
+        failed(e);
+      }
+    });
+  const choose = () =>
+    runBackupWork("open", async () => {
+      try {
+        const found = await openBackup();
+        if (found?.recordings === 0) toast(copy.nothingMissing, "info");
+        else setFoundBackup(found);
+      } catch (e) {
+        failed(e);
+      }
+    });
+  const restore = () => {
+    setFoundBackup(null);
+    void runBackupWork("restore", async () => {
+      try {
+        toast(copy.restored(await restoreBackup()), "success");
+        refreshRecents();
+        recordingsRestored();
+      } catch (e) {
+        failed(e);
+      }
+    });
+  };
+
+  const percent = work && work.total > 0 ? Math.floor((work.done / work.total) * 100) : null;
+  return (
+    <>
+      <div className="flex items-center gap-4 border-t border-line px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <div className="text-[13px] font-semibold text-ink">{copy.title}</div>
+          <div className="mt-px text-[12px] text-muted">{copy.desc}</div>
+        </div>
+        {work ? (
+          <div className="flex shrink-0 items-center gap-2 text-[12px] text-sub tnum">
+            <Spinner size={13} />
+            {percent === null ? copy.preparing : copy.copying(percent)}
+            {work.kind !== "open" && (
+              <Button size="sm" variant="secondary" onClick={() => void stopBackup()}>
+                {copy.stop}
+              </Button>
+            )}
+          </div>
+        ) : (
+          <div className="flex shrink-0 items-center gap-2">
+            <Button size="sm" variant="secondary" onClick={() => void choose()}>
+              {copy.restore}
+            </Button>
+            <Popover
+              width={320}
+              trigger={({ open, toggle }) => (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  aria-expanded={open}
+                  aria-haspopup="dialog"
+                  onClick={() => {
+                    if (!open)
+                      listRecordingAudio().then(
+                        (all) => setAudioBytes(all.reduce((sum, { bytes }) => sum + bytes, 0)),
+                        () => setAudioBytes(null),
+                      );
+                    toggle();
+                  }}
+                >
+                  {copy.make}
+                </Button>
+              )}
+            >
+              {(close) => (
+                <div role="group" aria-label={copy.make} className="p-2">
+                  <div className="flex items-center justify-between gap-3 text-[13px] text-ink">
+                    {copy.withAudio(audioBytes === null ? null : formatModelBytes(audioBytes))}
+                    <Toggle checked={withAudio} onChange={setWithAudio} label={copy.withAudio(null)} />
+                  </div>
+                  <p className="mt-2 text-[12px] leading-relaxed text-muted">{copy.note}</p>
+                  <div className="mt-3 flex justify-end">
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        close();
+                        void make();
+                      }}
+                    >
+                      {copy.choosePlace}
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </Popover>
+          </div>
+        )}
+      </div>
+      <ConfirmDialog
+        open={missing !== null}
+        title={copy.confirmTitle(missing?.recordings ?? 0)}
+        body={copy.confirmBody(missing?.recordings ?? 0, missing?.withoutAudio ?? 0)}
+        confirmLabel={copy.confirm}
+        tone="primary"
+        onConfirm={restore}
+        onCancel={() => {
+          setFoundBackup(null);
+          void closeBackup();
+        }}
+      />
+    </>
+  );
+}

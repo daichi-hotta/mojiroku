@@ -86,13 +86,15 @@ function yamlStr(s: string): string {
   return `"${s.replace(/["\\]/g, "\\$&").replace(/[\r\n]+/g, " ")}"`;
 }
 
-/** Obsidian takes only letters, numbers, `_`, `-` and `/` in a tag, and no tag that is only a number. */
+/** The tags of the front matter, each once: capitals make no other tag. Obsidian takes only letters, numbers, `_`, `-` and `/` in a tag, and no tag that is only a number. */
 function obsidianTags(tags: string[]): string[] {
   const names = tags
     .filter((tag) => /[\p{L}\p{N}]/u.test(tag))
     .map((tag) => tag.replace(/[^\p{L}\p{M}\p{N}_/-]+/gu, "-"))
     .map((tag) => (/^\p{N}+$/u.test(tag) ? `_${tag}` : tag));
-  return [...new Set(names)];
+  const all = new Map(["mojiroku", "meeting"].map((tag) => [tag, tag]));
+  for (const name of names) if (!all.has(name.toLowerCase())) all.set(name.toLowerCase(), yamlStr(name));
+  return [...all.values()];
 }
 
 /** Obsidian Markdown with YAML front matter. */
@@ -109,7 +111,7 @@ export function obsidianMarkdown(detail: RecordingDetail, lang: Lang, custom?: C
     `duration_min: ${durMin}`,
     `source: ${r.source_type}`,
     `speakers: [${speakers.map(yamlStr).join(", ")}]`,
-    `tags: [${["mojiroku", "meeting", ...obsidianTags(tags).map(yamlStr)].join(", ")}]`,
+    `tags: [${obsidianTags(tags).join(", ")}]`,
     "---",
     "",
   ].join("\n");

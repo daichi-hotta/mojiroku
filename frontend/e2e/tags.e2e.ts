@@ -26,6 +26,12 @@ test("a tag filters together with the other filters and the search", async ({ pa
   await main.getByRole("button", { name: "All", exact: true }).click();
   await main.getByRole("textbox").fill("Interview");
   await expect(cards).toHaveCount(1);
+  // The words are in a recording that the filter hides.
+  await main.getByRole("button", { name: "Weekly", exact: true }).click();
+  await expect(main.getByText("No recordings match this filter")).toBeVisible();
+  await main.getByRole("textbox").fill("zzz");
+  await expect(main.getByText("No results for “zzz”")).toBeVisible();
+  await tag.click();
   await main.getByRole("button", { name: "Clear search" }).click();
   await tag.click();
   await expect(cards).toHaveCount(3);
@@ -81,8 +87,8 @@ test("a tag goes on all chosen recordings and comes off all of them", async ({ p
   await main.getByRole("button", { name: "Select all" }).click();
   await main.getByRole("button", { name: "Tags", exact: true }).click();
   const chip = main.getByRole("group", { name: "Tags" }).last().getByRole("button", { name: "Client A", exact: true });
-  // Two of the three have it: not on yet, and the click gives it to the third.
-  await expect(chip).toHaveAttribute("aria-pressed", "false");
+  // Two of the three have it: the click gives it to the third.
+  await expect(chip).toHaveAttribute("aria-pressed", "mixed");
   await chip.click();
   await expect(chip).toHaveAttribute("aria-pressed", "true");
   await expect(main.getByText("#Client A")).toHaveCount(3);
@@ -95,6 +101,17 @@ test("a tag goes on all chosen recordings and comes off all of them", async ({ p
   await expect(main.getByText("3 selected")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(main.getByRole("button", { name: "Select" })).toBeVisible();
+});
+
+test("a tag that only some of the chosen recordings have comes off without going on the others", async ({ page }) => {
+  const main = await history(page, "tags=1");
+  await main.getByRole("button", { name: "Select" }).click();
+  await main.getByRole("button", { name: "Select all" }).click();
+  await main.getByRole("button", { name: "Tags", exact: true }).click();
+  await main.getByRole("button", { name: "Take off Client A" }).click();
+  await expect(main.getByText("#Client A")).toHaveCount(0);
+  await expect(main.getByText("#Weekly")).toHaveCount(1);
+  expect((await saves(page)).every(([name, on]) => name === "Client A" && on === false)).toBe(true);
 });
 
 test("a recording with ten tags is named as left out", async ({ page }) => {
@@ -147,15 +164,21 @@ test("the tag of the filter can be replaced by another one", async ({ page }) =>
   const chip = main.getByRole("group", { name: "Tags" }).last().getByRole("button", { name: "Client A", exact: true });
   await chip.click();
   await expect(chip).toHaveAttribute("aria-pressed", "false");
-  // It stays chosen and in sight until the tags are closed.
+  // It stays chosen and in sight until the choosing ends.
   await expect(main.getByText("1 selected")).toBeVisible();
   await expect(cards).toHaveCount(2);
   await main.getByRole("textbox", { name: "New tag" }).fill("Client B");
   await page.keyboard.press("Enter");
   await expect(main.getByText("#Client B")).toHaveCount(1);
-  await page.keyboard.press("Escape");
+  // The press closes the tags, and the click still arrives.
+  await main.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(main.getByRole("textbox", { name: "New tag" })).toHaveCount(0);
+  const question = page.getByRole("dialog");
+  await expect(question).toBeVisible();
+  await question.getByRole("button", { name: "Keep" }).click();
+  await expect(main.getByText("1 selected")).toBeVisible();
+  await main.getByRole("button", { name: "Done" }).click();
   await expect(cards).toHaveCount(1);
-  await expect(main.getByText("0 selected")).toBeVisible();
 });
 
 test("a filter whose tag is gone does not come back by itself", async ({ page }) => {

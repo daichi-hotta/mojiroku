@@ -109,7 +109,7 @@ const ja = {
     local: { title: "パソコンの中に保存", items: ["録音", "文字起こし", "議事録"] },
     remote: {
       title: "自分で操作・設定したときだけ外部へ",
-      items: ["Notion・Slack に送る", "ChatGPT・Claude で開く", "自分の API キーで議事録を作る", "同期しているフォルダに議事録を保存する"],
+      items: ["Notion・Slack に送る", "ChatGPT・Claude で開く", "自分の API キーで議事録を作る", "同期しているフォルダに議事録やバックアップを保存する"],
     },
   },
 

@@ -4,6 +4,7 @@
 
 pub mod ask;
 pub mod audio_storage;
+pub mod backup;
 pub mod export;
 pub mod history;
 pub mod jobs;
@@ -303,7 +304,7 @@ pub(crate) fn core_err(e: mojiroku_core::CoreError) -> String {
     use mojiroku_core::CoreError;
     match e {
         CoreError::Cancelled => crate::jobs::JOB_CANCELED.to_string(),
-        CoreError::Model(m) | CoreError::Calendar(m) | CoreError::Db(m)
+        CoreError::Model(m) | CoreError::Calendar(m) | CoreError::Db(m) | CoreError::Io(m)
             if m.starts_with("error.") =>
         {
             m
@@ -919,8 +920,10 @@ mod tests {
         let plain = mojiroku_core::CoreError::Model("notion json: bad".into());
         assert_eq!(core_err(plain), "model error: notion json: bad");
 
-        let io = mojiroku_core::CoreError::Io("error.model.download: fake".into());
-        assert_eq!(core_err(io), "io error: error.model.download: fake");
+        let io = mojiroku_core::CoreError::Io("error.backup.write: disk full".into());
+        assert_eq!(core_err(io), "error.backup.write: disk full");
+        let audio = mojiroku_core::CoreError::Audio("error.model.download: fake".into());
+        assert_eq!(core_err(audio), "audio error: error.model.download: fake");
 
         // Include Db errors for speaker corrections (Issue #19).
         let db = mojiroku_core::CoreError::Db("error.segment.not_found".into());

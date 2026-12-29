@@ -10,6 +10,7 @@ export function SelectionBar({
   canSave,
   allChosen,
   tags,
+  partlyTags,
   knownTags,
   onSelectAll,
   onTranscribe,
@@ -29,6 +30,8 @@ export function SelectionBar({
   allChosen: boolean;
   /** Tags that every chosen recording has. */
   tags: string[];
+  /** Tags that only some of them have. */
+  partlyTags: string[];
   /** Every tag in use. */
   knownTags: string[];
   onSelectAll: () => void;
@@ -67,6 +70,7 @@ export function SelectionBar({
       >
         <TagPicker
           tags={tags}
+          partly={partlyTags}
           known={knownTags}
           busy={busy || count === 0}
           onToggle={(tag, on) => void onTag(tag, on)}

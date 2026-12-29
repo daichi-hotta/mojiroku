@@ -326,7 +326,7 @@ function dictations(): Dictation[] {
 }
 
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, owedFiles: new Map<string, number>(urlFlag("owed") ? [["rec-1", 1]] : []), fileChanges: 1, fileSaves: 0, noteReads: 0, noteSaves: 0, recordKeysTaken: urlFlag("recordkeystaken"), stopAgain: () => {} };
+  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, owedFiles: new Map<string, number>(urlFlag("owed") ? [["rec-1", 1]] : []), fileChanges: 1, fileSaves: 0, noteReads: 0, noteSaves: 0, recordKeysTaken: urlFlag("recordkeystaken"), stopAgain: () => {}, stopBackup: () => {} };
   const participants = new Map<string, string[]>();
   const notes = new Map<string, string>(urlFlag("note") ? [["rec-1", "Ask for the price again\nhttps://example.com"]] : []);
   let joined = false;
@@ -1165,6 +1165,41 @@ export function createHandlers(): Record<string, Handler> {
     // Export and integrations
     export_text_file: () => true,
     export_docx: () => true,
+    // `?backup=N`: the chosen backup has N recordings that are not here, `?silent=N` of them without audio. `?backup=no`:
+    // it is another folder. `?slowopen=1` reads the backup until the test emits e2e://backup-read.
+    // `?slowbackup=1` copies until the test emits e2e://backup-copied or the user stops it.
+    make_backup: async () => {
+      if (urlFlag("nofolder")) return null;
+      if (urlFlag("slowbackup")) {
+        void emit("backup://progress", { stage: "backup", done: 25, total: 100 });
+        await new Promise<void>((done, stop) => {
+          void listen("e2e://backup-copied", () => done());
+          db.stopBackup = () => stop("error.job.canceled");
+        });
+      }
+      return "mojiroku 2026-12-30";
+    },
+    open_backup: async () => {
+      const backup = new URLSearchParams(location.search).get("backup") ?? "0";
+      if (backup === "no") throw "error.backup.unreadable";
+      if (urlFlag("slowopen")) await new Promise<void>((done) => void listen("e2e://backup-read", () => done()));
+      const withoutAudio = Number(new URLSearchParams(location.search).get("silent") ?? 0);
+      return urlFlag("nofolder") ? null : { recordings: Number(backup), withoutAudio };
+    },
+    // `?slowbackup=1` as above.
+    restore_backup: async () => {
+      if (urlFlag("slowbackup")) await new Promise<void>((done) => void listen("e2e://backup-copied", () => done()));
+      const n = Number(new URLSearchParams(location.search).get("backup"));
+      for (let i = 1; i <= n; i++) {
+        const back = structuredClone(find("rec-2")!);
+        back.recording = { ...back.recording, id: `rec-back-${i}`, title: `Brought back ${i}` };
+        db.recordings.push(back);
+        audioBytes.set(back.recording.id, 100_000_000);
+      }
+      return n;
+    },
+    close_backup: () => null,
+    stop_backup: () => (db.stopBackup(), true),
     // `?nofolder=1`: the user cancels the dialog.
     choose_minutes_folder: () => {
       if (urlFlag("nofolder")) return null;
@@ -1178,7 +1213,7 @@ export function createHandlers(): Record<string, Handler> {
     // `?owed=1`: the minutes of the weekly sync did not get into the folder before. An update is owed as if every
     // recording had a file.
     owe_minutes_file: (a) => {
-      if (db.settings.minutes_folder) db.owedFiles.set(String(a.recordingId), ++db.fileChanges);
+      if (db.settings.minutes_folder && find(a.recordingId)) db.owedFiles.set(String(a.recordingId), ++db.fileChanges);
       return null;
     },
     // `?owed=old`: its file is there, from a day in another time zone.
@@ -1188,8 +1223,17 @@ export function createHandlers(): Record<string, Handler> {
         revision,
         date: new URLSearchParams(location.search).get("owed") === "old" ? "2026-01-02" : null,
       })),
-    // `?between=N`: a job changes the recording during the first N saves.
+    // `?between=N`: a job changes the recording during the first N saves. `?meanwhile=deleted` or `=nofolder`: while
+    // the first file is written, rec-2 is deleted or the folder given up.
     save_minutes_file: (a) => {
+      const meanwhile = new URLSearchParams(location.search).get("meanwhile");
+      if (meanwhile === "deleted") {
+        db.recordings = db.recordings.filter((d) => d.recording.id !== "rec-2");
+        db.owedFiles.delete("rec-2");
+      } else if (meanwhile === "nofolder" && db.fileSaves > 0) {
+        db.settings.minutes_folder = "";
+        db.owedFiles.clear();
+      }
       if (db.settings.minutes_folder === "/Users/me/Notes" && new URLSearchParams(location.search).get("folder") === "gone") throw "error.minutes_folder.write: fake";
       if ((db.owedFiles.get(String(a.recordingId)) ?? 0) <= Number(a.revision)) db.owedFiles.delete(String(a.recordingId));
       return !!db.settings.minutes_folder && db.fileSaves++ >= Number(new URLSearchParams(location.search).get("between") ?? 0);

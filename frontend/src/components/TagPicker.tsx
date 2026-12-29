@@ -1,12 +1,14 @@
 // Tags to click on and a field for a new one, inside a popover.
 import { useRef, useState } from "react";
 import { useI18n } from "@/i18n";
+import { XIcon } from "@/components/icons";
 import { Button, Chip } from "@/components/ui";
 
 const key = (tag: string) => tag.normalize("NFKC").toLowerCase();
 
 export function TagPicker({
   tags,
+  partly = [],
   known,
   busy,
   onToggle,
@@ -14,6 +16,8 @@ export function TagPicker({
 }: {
   /** Those that are on. */
   tags: string[];
+  /** Those that only some of several recordings have. They can be put on the others or taken off. */
+  partly?: string[];
   /** Every tag in use. */
   known: string[];
   busy: boolean;
@@ -30,7 +34,8 @@ export function TagPicker({
     input.current?.focus();
   };
   // Those that are on first, also when they are new.
-  const all = [...tags, ...known.filter((k) => !tags.some((tag) => key(tag) === key(k)))];
+  const first = [...tags, ...partly];
+  const all = [...first, ...known.filter((k) => !first.some((tag) => key(tag) === key(k)))];
   return (
     <div role="group" aria-label={t.tags.label} className="p-1">
       <div className="pb-2 text-[12px] font-semibold text-ink">{t.tags.label}</div>
@@ -38,10 +43,23 @@ export function TagPicker({
         <div className="mb-2.5 flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
           {all.map((tag) => {
             const on = tags.includes(tag);
+            const some = partly.includes(tag);
             return (
-              <Chip key={tag} active={on} pressed={on} onClick={() => !busy && onToggle(tag, !on)}>
-                {tag}
-              </Chip>
+              <span key={tag} className="inline-flex items-center">
+                <Chip active={on} pressed={some ? "mixed" : on} onClick={() => !busy && onToggle(tag, !on)} className={some ? "border-dashed" : undefined}>
+                  {tag}
+                </Chip>
+                {some && (
+                  <button
+                    aria-label={t.tags.takeOff(tag)}
+                    title={t.tags.takeOff(tag)}
+                    onClick={() => !busy && onToggle(tag, false)}
+                    className="ml-0.5 rounded-full p-1.5 text-sub hover:bg-hover hover:text-body"
+                  >
+                    <XIcon size={12} />
+                  </button>
+                )}
+              </span>
             );
           })}
         </div>

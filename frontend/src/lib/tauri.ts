@@ -661,6 +661,22 @@ export const askForKeys = (ask: boolean) => invoke<void>("ask_for_keys", { ask }
 /** Meanwhile, pressed keys that already have a purpose come this way, because the web view never sees them. */
 export const useRegisteredKeys = (handler: (keys: string) => void) => useTauriEvent<string>("shortcuts://pressed", handler);
 
+/** Asks for a place and makes a backup there. The name of its folder, or null when the user cancelled. */
+export const makeBackup = (audio: boolean) => invoke<string | null>("make_backup", { audio });
+export interface MissingRecordings {
+  recordings: number;
+  /** Those of them whose audio is not in the backup. */
+  withoutAudio: number;
+}
+/** Asks for a backup. Which recordings of it are not here, or null when the user cancelled. */
+export const openBackup = () => invoke<MissingRecordings | null>("open_backup");
+/** Brings the recordings back that `openBackup` found. */
+export const restoreBackup = () => invoke<number>("restore_backup");
+export const closeBackup = () => invoke<void>("close_backup");
+export const stopBackup = () => invoke<boolean>("stop_backup");
+export const onBackupProgress = (handler: (p: Progress) => void) =>
+  listen<Progress>("backup://progress", (e) => handler(e.payload));
+
 /** Asks for the folder that keeps the minutes. Null when the user cancelled. */
 export const chooseMinutesFolder = () => invoke<string | null>("choose_minutes_folder");
 export const forgetMinutesFolder = () => invoke<void>("forget_minutes_folder");

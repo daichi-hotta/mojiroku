@@ -158,9 +158,10 @@ const en: Dict = {
       (left > 0 ? ` ${left} left out.` : "") +
       (reason && ` First reason: ${reason}`),
     saveChosen: "Save to folder",
-    savedChosen: (n: number, left: number) =>
-      `The minutes of ${n === 1 ? "1 recording are" : `${n} recordings are`} in the folder.` +
-      (left > 0 ? ` ${left} without minutes left out.` : ""),
+    savedChosen: (n: number, left: number, gone: number) =>
+      (n > 0 ? `The minutes of ${n === 1 ? "1 recording are" : `${n} recordings are`} in the folder.` : "No minutes were saved.") +
+      (left > 0 ? ` ${left} without minutes left out.` : "") +
+      (gone > 0 ? ` ${gone} already deleted.` : ""),
     saveLeft: (n: number, reason: string) =>
       `The minutes of ${n === 1 ? "1 recording" : `${n} recordings`} could not be saved. First reason: ${reason}`,
   },
@@ -373,6 +374,7 @@ const en: Dict = {
     new: "New tag",
     save: "Add",
     more: (n: number) => `${n} more`,
+    takeOff: (name: string) => `Take off ${name}`,
     left: (n: number, reason: string) =>
       `Couldn't change the tags of ${n} ${n === 1 ? "recording" : "recordings"}. First reason: ${reason}`,
   },
@@ -641,6 +643,28 @@ const en: Dict = {
     deleted: (size: string) => `Deleted the audio (${size})`,
   },
 
+  backup: {
+    title: "Backup",
+    desc: "Copies recordings, transcripts, minutes and notes to a folder. The dictation history and the settings are not included.",
+    make: "Back up",
+    restore: "Restore",
+    withAudio: (size: string | null) => (size === null ? "Include the audio" : `Include the audio (${size})`),
+    note: "The voice profiles that tell speakers apart are included too. Anyone who can open the folder can read the backup. If a service such as iCloud Drive syncs the folder, it gets a copy too.",
+    choosePlace: "Choose a place",
+    preparing: "Preparing…",
+    copying: (percent: number) => `Copying ${percent}%`,
+    stop: "Stop",
+    stopped: "Stopped. Nothing was copied.",
+    made: (name: string) => `The backup is in the folder "${name}".`,
+    nothingMissing: "Everything in this backup is already here.",
+    confirmTitle: (n: number) => (n === 1 ? "Restore 1 recording?" : `Restore ${n} recordings?`),
+    confirmBody: (n: number, withoutAudio: number) =>
+      "They are in the backup but not in the app. The recordings in the app stay as they are." +
+      (withoutAudio === 0 ? "" : withoutAudio === n ? " This backup has no audio for them." : ` ${withoutAudio} of them have no audio in the backup.`),
+    confirm: "Restore",
+    restored: (n: number) => (n === 1 ? "Restored 1 recording." : `Restored ${n} recordings.`),
+  },
+
   integrations: {
     disconnectFailed: (e: string) => `Failed to disconnect: ${e}`,
     calendarGroup: "Calendar",
@@ -815,7 +839,7 @@ const en: Dict = {
       sendAi: "Open in ChatGPT or Claude",
       sendByok: "Make minutes with your own API key",
       sendMcp: "An AI app you connected, such as Claude, reads your meetings",
-      sendFolder: "The folder for minutes is one that iCloud Drive or a similar service syncs",
+      sendFolder: "The folder for minutes or for a backup is one that iCloud Drive or a similar service syncs",
     },
     general: {
       languageGroup: "Language",
@@ -1098,7 +1122,13 @@ const en: Dict = {
     "error.dictation.gone": "This text is no longer in the history",
     "error.dictation.audio_gone": "The audio is no longer there. It is deleted after 3 days",
     "error.settings.dictionary_too_long": "Use up to 100 terms, each up to 50 characters",
+    "error.minutes_folder.none": "No folder is chosen for the minutes",
     "error.minutes_folder.write": "The folder is missing or can't be written to",
+    "error.backup.write": "The copy could not be written. Check that the disk is connected and has enough space",
+    "error.backup.read": "The files could not be read",
+    "error.backup.unreadable": "This is no backup. Choose the folder that mojiroku made, such as \"mojiroku 2026-12-30\"",
+    "error.backup.newer": "This backup is from a newer version. Update mojiroku first",
+    "error.backup.busy": "Another backup is running",
     "error.note.too_long": "A note can have up to 20,000 characters",
     "error.tag.too_many": "A recording can have up to 10 tags",
     "error.tag.too_long": "A tag can have up to 30 characters",

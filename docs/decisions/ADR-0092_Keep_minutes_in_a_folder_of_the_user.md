@@ -13,9 +13,15 @@ already makes a Markdown file with front matter, the minutes and the transcript.
 
 - **The user chooses one folder in Settings, and none is chosen by default.** Only the folder dialog of the system
   sets it. `set_settings` keeps the stored value, so the web view can never name a path, as with exports.
-- **New or corrected minutes write the file.** Leaving the page of a recording, a finished job and a new title bring a
-  file up to date that is already there (`frontend/src/lib/minutesFolder.ts`). They never make one, so old recordings do
-  not fill the folder. The user can choose recordings in the history and save their minutes too. Quitting does not leave the page, so the next start looks at the recording that was open.
+- **New or corrected minutes write the file.** Leaving the page of a recording, a finished job, a new title and tags
+  changed in the history bring a file up to date that is already there (`frontend/src/lib/minutesFolder.ts`). So does a
+  change that was made on the page but saved only after it was left. None of them makes a file, so old recordings do not
+  fill the folder. The user can choose recordings in the history and save their minutes too. Quitting does not leave the
+  page, so the next start looks at the recording that was open.
+- **The tags of the user are in the front matter, and in no other export** (`recording_tags`, schema v20).
+  Obsidian sorts notes by them, which is what the folder is for, and the exported Markdown is the same text. AI services
+  and MCP clients do not get them: a tag can name a client or a person, and neither minutes nor answers need it. A tag
+  is written in the form that Obsidian takes, so a space becomes a hyphen.
 - **What has to be written is owed from the moment of the change** (`minutes_files_owed`, schema v20) until it is
   written, so quitting or a disk that is not connected loses nothing. The next start, the next save that works and the
   choice of another folder write it. New minutes go into the folder chosen by then, and giving up the folder drops

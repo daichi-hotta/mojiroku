@@ -155,8 +155,10 @@ const ja = {
       (left > 0 ? `${left}件は除きました。` : "") +
       (reason && `最初の理由：${reason}`),
     saveChosen: "フォルダに保存",
-    savedChosen: (n: number, left: number) =>
-      `${n}件の議事録をフォルダに保存しました。` + (left > 0 ? `議事録のない${left}件は除きました。` : ""),
+    savedChosen: (n: number, left: number, gone: number) =>
+      (n > 0 ? `${n}件の議事録をフォルダに保存しました。` : "保存した議事録はありません。") +
+      (left > 0 ? `議事録のない${left}件は除きました。` : "") +
+      (gone > 0 ? `${gone}件は、すでに削除されていました。` : ""),
     saveLeft: (n: number, reason: string) => `${n}件の議事録を保存できませんでした。最初の理由：${reason}`,
   },
 
@@ -365,6 +367,7 @@ const ja = {
     new: "新しいタグ",
     save: "追加",
     more: (n: number) => `ほか ${n} 個`,
+    takeOff: (name: string) => `「${name}」を外す`,
     left: (n: number, reason: string) => `${n}件の録音のタグを変えられませんでした。最初の理由：${reason}`,
   },
   participants: {
@@ -638,6 +641,29 @@ const ja = {
     deleted: (size: string) => `音声を削除しました（${size}）`,
   },
 
+  // Copies of the history in a folder of the user (ADR-0094).
+  backup: {
+    title: "バックアップ",
+    desc: "録音、文字起こし、議事録、メモをフォルダにコピーします。音声入力の履歴と設定は含みません。",
+    make: "バックアップを作る",
+    restore: "録音を戻す",
+    withAudio: (size: string | null) => (size === null ? "音声も含める" : `音声も含める（${size}）`),
+    note: "話者を見分けるための声の特徴も含みます。フォルダを開ける人は、中身を読めます。iCloud Drive などで同期しているフォルダを選ぶと、そのサービスにもコピーが送られます。",
+    choosePlace: "保存先を選ぶ",
+    preparing: "準備しています…",
+    copying: (percent: number) => `コピー中 ${percent}%`,
+    stop: "中止",
+    stopped: "中止しました。コピーは残っていません。",
+    made: (name: string) => `バックアップをフォルダ「${name}」に作りました。`,
+    nothingMissing: "このバックアップの録音は、すべてアプリにあります。",
+    confirmTitle: (n: number) => `${n}件の録音を戻しますか？`,
+    confirmBody: (n: number, withoutAudio: number) =>
+      "バックアップにあって、アプリにない録音です。いまアプリにある録音は変わりません。" +
+      (withoutAudio === 0 ? "" : withoutAudio === n ? "このバックアップには、音声がありません。" : `このうち${withoutAudio}件は、バックアップに音声がありません。`),
+    confirm: "戻す",
+    restored: (n: number) => `${n}件の録音を戻しました。`,
+  },
+
   integrations: {
     disconnectFailed: (e: string) => `解除に失敗: ${e}`,
     calendarGroup: "カレンダー",
@@ -812,7 +838,7 @@ const ja = {
       sendAi: "ChatGPT・Claude で開く",
       sendByok: "自分の API キーで議事録を作る",
       sendMcp: "接続した Claude などの AI アプリが会議を読む",
-      sendFolder: "議事録の保存先に、iCloud Drive などで同期しているフォルダを選んでいる",
+      sendFolder: "議事録やバックアップの保存先に、iCloud Drive などで同期しているフォルダを選んでいる",
     },
     general: {
       languageGroup: "言語",
@@ -1101,7 +1127,13 @@ const ja = {
     "error.dictation.gone": "この文章は、すでに履歴から消えています",
     "error.dictation.audio_gone": "音声は3日で消えるため、もう残っていません",
     "error.settings.dictionary_too_long": "用語は 100 個まで、1 つ 50 文字までです",
+    "error.minutes_folder.none": "保存先のフォルダが選ばれていません",
     "error.minutes_folder.write": "フォルダが見つからないか、書き込めません",
+    "error.backup.write": "コピーを書き込めませんでした。ディスクの接続と空き容量を確認してください",
+    "error.backup.read": "ファイルを読み取れませんでした",
+    "error.backup.unreadable": "バックアップではありません。「mojiroku 2026-12-30」のような、mojiroku が作ったフォルダを選んでください",
+    "error.backup.newer": "新しいバージョンのバックアップです。先に mojiroku を更新してください",
+    "error.backup.busy": "ほかのバックアップを処理しています",
     "error.note.too_long": "メモは 20,000 文字までです",
     "error.tag.too_many": "タグは 1 つの録音に 10 個まで付けられます",
     "error.tag.too_long": "タグは 30 文字までです",

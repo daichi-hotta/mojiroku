@@ -183,6 +183,20 @@ test("a job during the save costs another try, and only real files are counted",
   }
 });
 
+test("a recording deleted during the save is no error of the folder", async ({ page }) => {
+  const main = await choose(page, "folder=1&minutes=2&meanwhile=deleted");
+  await main.getByRole("button", { name: "Select all" }).click();
+  await main.getByRole("button", { name: "Save to folder" }).click();
+  await expect(page.getByText("The minutes of 1 recording are in the folder. 1 without minutes left out. 1 already deleted.")).toBeVisible();
+});
+
+test("a folder given up during the save is named as the reason", async ({ page }) => {
+  const main = await choose(page, "folder=1&minutes=2&meanwhile=nofolder");
+  await main.getByRole("button", { name: "Select all" }).click();
+  await main.getByRole("button", { name: "Save to folder" }).click();
+  await expect(page.getByText("First reason: No folder is chosen for the minutes")).toBeVisible();
+});
+
 test("without a folder the history offers no saving", async ({ page }) => {
   const main = await choose(page, "");
   await main.getByRole("button", { name: "Select all" }).click();
