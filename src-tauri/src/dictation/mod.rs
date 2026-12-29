@@ -169,6 +169,13 @@ impl Problem {
             (Self::Transcription, Lang::En) => "The transcription failed.",
             (Self::NothingHeard, Lang::Ja) => "声を聞き取れませんでした。",
             (Self::NothingHeard, Lang::En) => "No speech was heard.",
+            // Windows can also refuse the paste, or another app keeps the clipboard for too long.
+            (Self::Copied, Lang::Ja) if cfg!(windows) => {
+                "アプリが切り替わったか、入力できない状態だったため、文章をクリップボードにコピーしました。"
+            }
+            (Self::Copied, Lang::En) if cfg!(windows) => {
+                "The app in front changed or took no text, so the text was copied to the clipboard."
+            }
             (Self::Copied, Lang::Ja) => {
                 "アプリが切り替わったため、文章をクリップボードにコピーしました。"
             }
@@ -331,8 +338,7 @@ pub(crate) fn change_shortcut(
 }
 
 fn registered(settings: &Settings) -> bool {
-    // Nobody can take a single key away.
-    HeldKey::parse(&settings.dictation_shortcut).is_some()
+    HeldKey::parse(&settings.dictation_shortcut).is_some_and(|_| held_key::can_be_followed())
         || key_combination(&settings.dictation_shortcut)
             .is_some_and(|keys| shortcuts::has(Purpose::Dictation, keys))
 }

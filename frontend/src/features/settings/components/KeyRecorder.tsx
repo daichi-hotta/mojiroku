@@ -22,8 +22,8 @@ export function KeyRecorder({ alone: allowedAlone, onKeys, onCancel }: {
       e.preventDefault();
       e.stopPropagation();
       if (e.code === "Escape") return onCancel();
-      // Windows repeats a held key.
-      if (e.repeat) return;
+      // Windows repeats a held key. Rust presses a key without a name along with the right Alt key.
+      if (e.repeat || !e.code || e.code === "Unidentified") return;
       const keys = pressedKeys(e);
       alone = !keys && !alone && allowedAlone?.includes(e.code) ? e.code : null;
       if (keys) onKeys(keys);

@@ -4,7 +4,7 @@
 //! never which one it was.
 
 use std::mem::size_of;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -138,6 +138,8 @@ type Changed = Arc<dyn Fn(Change, Instant) + Send + Sync>;
 static WATCHED: Mutex<Option<(HeldKey, Changed)>> = Mutex::new(None);
 /// The thread that follows it, once there is one. It stays until the app ends.
 static THREAD: AtomicU32 = AtomicU32::new(0);
+/// Windows gave us no window or no input, so the key does nothing.
+static FAILED: AtomicBool = AtomicBool::new(false);
 /// Tells the thread to look at `WATCHED` again.
 const LOOK_AGAIN: u32 = WM_APP;
 
@@ -176,11 +178,17 @@ pub(super) fn follow_in_all_apps(
             }
         });
         // Until it can be told of a change.
-        if let Ok(id) = is_ready.recv() {
-            THREAD.store(id, Ordering::SeqCst);
+        match is_ready.recv() {
+            Ok(id) => THREAD.store(id, Ordering::SeqCst),
+            Err(_) => FAILED.store(true, Ordering::SeqCst),
         }
     }
     look_again();
+}
+
+/// Whether the key can work. The settings screen says if not.
+pub(super) fn can_be_followed() -> bool {
+    !FAILED.load(Ordering::SeqCst)
 }
 
 pub(super) fn stop_watching(_app: &AppHandle) {
@@ -297,8 +305,13 @@ fn follow_keyboard(ready: &mpsc::Sender<u32>) -> windows::core::Result<()> {
             LOOK_AGAIN => {
                 state = State::Up;
                 let _ = listen_to(MOUSE, None);
-                if let Err(error) = listen_to(KEYBOARD, watched().map(|_| window)) {
+                let is_watched = watched().is_some();
+                let listens = listen_to(KEYBOARD, is_watched.then_some(window));
+                if let Err(error) = &listens {
                     eprintln!("dictation key: {error}");
+                }
+                if is_watched {
+                    FAILED.store(listens.is_err(), Ordering::SeqCst);
                 }
             }
             WM_INPUT => match (watched(), read(message.lParam)) {

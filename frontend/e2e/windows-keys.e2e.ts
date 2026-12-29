@@ -39,6 +39,23 @@ test("one key alone can be pressed to choose it", async ({ page }) => {
   await expect(list).toHaveValue("AltRight");
 });
 
+test("the right Alt key can be chosen again, and a key of the app in front cannot", async ({ page }) => {
+  await open(page, "Dictation", "&dictation=1&allowed=1");
+  await page.getByRole("main").getByRole("button", { name: "Settings" }).click();
+  const list = page.getByRole("combobox", { name: "Keys to press" });
+  await list.selectOption("other");
+  await page.keyboard.down("AltRight");
+  // Rust presses a key without a name, so that Alt opens no menu.
+  await page.evaluate(() => window.dispatchEvent(new KeyboardEvent("keydown", { code: "", altKey: true })));
+  await page.keyboard.up("AltRight");
+  await expect(list).toHaveValue("AltRight");
+
+  await list.selectOption("other");
+  await page.keyboard.press("Control+KeyC");
+  await expect(page.getByText(/Choose a combination with/)).toBeVisible();
+  await expect(list).toHaveValue("AltRight");
+});
+
 test("a missing permission for the microphone names the settings of Windows", async ({ page }) => {
   await open(page, "Dictation", "&dictation=1&allowed=1&nomic=1");
   await expect(page.getByText(/settings of Windows, under Privacy & security > Microphone/)).toBeVisible();

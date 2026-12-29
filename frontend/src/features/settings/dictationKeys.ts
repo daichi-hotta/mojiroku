@@ -13,10 +13,24 @@ export const HELD_ALONE = isWindows ? ["ControlRight", "AltRight"] : ["MetaRight
 
 const isModifier = (code: string) => /^(Control|Alt|Shift|Meta)(Left|Right)$/.test(code) || code === "Fn" || code === "CapsLock";
 
+/** The names of the keys that lie elsewhere on some keyboards, by the number that Windows gives them. */
+const MOVED: Record<number, string> = {
+  186: "Semicolon", 187: "Equal", 188: "Comma", 189: "Minus", 190: "Period", 191: "Slash", 192: "Backquote",
+  219: "BracketLeft", 220: "Backslash", 221: "BracketRight", 222: "Quote",
+};
+
+/** Rust registers this number on Windows, and not the place of the key, which `code` names. On a French
+ * keyboard the key A lies where `code` says KeyQ. */
+function nameOnWindows({ code, keyCode }: KeyboardEvent): string {
+  if (keyCode >= 65 && keyCode <= 90) return `Key${String.fromCharCode(keyCode)}`;
+  return MOVED[keyCode] ?? code;
+}
+
 /** What the user holds together, or null while only modifiers are down. */
-export function pressedKeys(e: KeyboardEvent): string | null {
+export function pressedKeys(e: KeyboardEvent, windows = isWindows): string | null {
   if (!e.code || isModifier(e.code)) return null;
-  return [...MODIFIERS.filter((m) => m.held(e)).map((m) => m.name), e.code].join("+");
+  const key = windows ? nameOnWindows(e) : e.code;
+  return [...MODIFIERS.filter((m) => m.held(e)).map((m) => m.name), key].join("+");
 }
 
 /** "Control+Shift+KeyD" as macOS writes it: ⌃⇧ D. On Windows: Ctrl+Shift+D. */

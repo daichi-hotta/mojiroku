@@ -271,6 +271,14 @@ function silentWav(): string {
 const urlFlag = (name: string) =>
   typeof location !== "undefined" && new URLSearchParams(location.search).has(name);
 
+/** As `shortcuts::key_combination` in Rust: keys that type a letter or belong to other apps. */
+function refusesKeys(keys: string): boolean {
+  const others = keys.split("+").length - 1;
+  if (!urlFlag("windows")) return /^(Shift\+|Super\+)?(Key|Digit|Arrow)/.test(keys);
+  if (keys === "" || /^(Control|Alt)Right$/.test(keys)) return false;
+  return others === 0 ? !/^F\d+$/.test(keys) : others < 2;
+}
+
 /** As `clean_participants` in Rust (Issue #489), one name after the other. */
 function cleanParticipants(names: string[]): string[] {
   const cleaned = new Map<string, string>();
@@ -1017,11 +1025,10 @@ export function createHandlers(): Record<string, Handler> {
       // Stands in for keys that macOS does not give to the app.
       const { dictation_enabled: dictates, dictation_shortcut: keys } = a.settings as Settings;
       if (dictates && keys === "Control+Shift+Space" && urlFlag("keystaken")) throw "error.dictation.shortcut";
-      // As in Rust (dictation::key_combination): keys that type a letter or belong to other apps.
-      if (dictates && /^(Shift\+|Super\+)?(Key|Digit|Arrow)/.test(keys)) throw "error.dictation.keys";
+      if (dictates && refusesKeys(keys)) throw "error.dictation.keys";
       const records = (a.settings as Settings).record_shortcut;
       if (records !== db.settings.record_shortcut) {
-        if (/^(Shift\+|Super\+)?(Key|Digit|Arrow)/.test(records)) throw "error.dictation.keys";
+        if (refusesKeys(records)) throw "error.dictation.keys";
         if (records && dictates && records === keys) throw "error.dictation.shortcut";
       }
       // `nosave=1`: the disk is full. `nosave=once`: there is space again after the first try.

@@ -318,7 +318,10 @@ impl Clipboard {
                 return forms;
             }
             if can_be_copied(format) {
-                forms.extend(self.bytes(format).map(|bytes| (format, bytes)));
+                // The marks of a password count by being there, with or without data.
+                let bytes = self.bytes(format);
+                let bytes = bytes.or_else(|| is_mark(format).then(Vec::new));
+                forms.extend(bytes.map(|bytes| (format, bytes)));
             }
         }
     }
@@ -465,13 +468,14 @@ fn put_back(old: Vec<Form>, change: u32) {
     }
 }
 
+fn is_mark(kind: u32) -> bool {
+    kind == format(NOT_FOR_MONITORS) || kind == format(NOT_FOR_VIEWERS)
+}
+
 fn is_secret(forms: &[Form]) -> bool {
-    let (monitors, viewers) = (format(NOT_FOR_MONITORS), format(NOT_FOR_VIEWERS));
     let history = format(IN_HISTORY);
     forms.iter().any(|(format, bytes)| {
-        *format == monitors
-            || *format == viewers
-            || *format == history && bytes.iter().all(|&byte| byte == 0)
+        is_mark(*format) || *format == history && bytes.iter().all(|&byte| byte == 0)
     })
 }
 

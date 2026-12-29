@@ -151,6 +151,11 @@ pub(super) fn watch(
     });
 }
 
+/// Nobody can take a single key away.
+pub(super) fn can_be_followed() -> bool {
+    true
+}
+
 pub(super) fn stop_watching(app: &AppHandle) {
     NEWEST.fetch_add(1, Ordering::SeqCst);
     let _ = app.run_on_main_thread(remove_monitors);

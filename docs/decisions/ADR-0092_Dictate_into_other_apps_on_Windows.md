@@ -20,8 +20,8 @@ permissions are written for macOS.
   and nothing is typed. The mouse is followed only while the key is down.
 - **The text goes in through the clipboard and Ctrl+V**, and the clipboard gets its contents back. The text is
   marked so that the clipboard history (Win+V), the cloud clipboard and clipboard managers leave it out.
-- **An app that runs as administrator gets nothing typed**, because Windows forbids it to a normal app. The
-  text stays on the clipboard and the display says so.
+- **An app that runs as administrator gets nothing typed**, because Windows forbids it to a normal app. If it
+  is in front when the text is ready, the text stays on the clipboard and the display says so.
 - **Password fields are recognized through UI Automation**, which screen readers use. The question runs
   on its own thread with a limit of 0.4 seconds. Without an answer the text is typed but not kept.
 - **The display is a window of our own** that takes neither clicks nor the keyboard, drawn in memory
@@ -45,6 +45,10 @@ permissions are written for macOS.
 - Files that lie nowhere yet, such as a copied attachment of a mail, are gone from the clipboard after a
   dictation. Their app hands them over only while it has the clipboard.
 - An app that shows its password fields to nobody is not recognized. This holds for screen readers as well.
+- While an app that runs as administrator is in front, Windows most likely hides the keyboard from us, so a
+  single key does nothing there, without a message. A combination works and leads to the message.
+- Ctrl+Alt is AltGr. On a keyboard where AltGr types a letter with a key, choosing Ctrl+Alt with that key takes
+  the letter away in all apps. The settings do not check this. Japanese and US keyboards have no such letters.
 - A terminal in which Ctrl+V does not paste gets no text. The history has it.
 - `windows/with_a_window.rs` tries keys, clipboard, password field and display with a real window, on the
   Windows machine of the CI. On a PC it takes the keyboard and the clipboard for a few seconds.
