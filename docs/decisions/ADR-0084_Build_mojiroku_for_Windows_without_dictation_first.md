@@ -1,7 +1,7 @@
 # ADR-0084: Build mojiroku for Windows, without dictation at first
 
 - Date: 2026-12-27
-- Status: Accepted. Tried on one PC (NVIDIA RTX 2060). Amended by ADR-0092, which adds dictation.
+- Status: Accepted. Tried on one PC (NVIDIA RTX 2060). Amended by ADR-0093, which adds dictation.
 - Related: [#194](https://github.com/daichi-hotta/mojiroku/issues/194), [ADR-0017](ADR-0017_会議モードのシステム音声キャプチャ.md)
 
 ## Context

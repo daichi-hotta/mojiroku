@@ -1,4 +1,4 @@
-# ADR-0092: Dictate into other apps on Windows
+# ADR-0093: Dictate into other apps on Windows
 
 - Date: 2026-12-30
 - Status: Accepted. Tried with test programs only, not yet by hand on a PC.

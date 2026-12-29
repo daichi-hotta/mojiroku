@@ -5,7 +5,7 @@
 //! password. Neither is logged. No language model reads the text: Whisper
 //! writes the punctuation, and `tidy_text` takes out fillers and settled corrections.
 //!
-//! What asks the system has a second version in `windows/` (ADR-0092).
+//! What asks the system has a second version in `windows/` (ADR-0093).
 
 #[cfg_attr(windows, path = "windows/away.rs")]
 mod away;

@@ -1,4 +1,4 @@
-//! Put text at the cursor of the app in front: clipboard, Ctrl+V, clipboard back (ADR-0065, ADR-0092).
+//! Put text at the cursor of the app in front: clipboard, Ctrl+V, clipboard back (ADR-0065, ADR-0093).
 //! Windows asks for no permission, but it lets no app type into one that runs as administrator.
 
 use std::mem::size_of;

@@ -108,7 +108,7 @@ pub(crate) fn replace(
 /// Keys to hold together. Not those that type a letter, or that belong to the app in front: ⌘V alone
 /// would start the next dictation with every paste. On Windows Ctrl or Alt with one key belong to the
 /// app, so they need another one. Ctrl+Alt is AltGr there, which types a letter with some keys of some
-/// keyboards (ADR-0092).
+/// keyboards (ADR-0093).
 pub(crate) fn key_combination(shortcut: &str) -> Option<Shortcut> {
     let keys: Shortcut = shortcut.parse().ok()?;
     let function_key = keys
