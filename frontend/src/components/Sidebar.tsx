@@ -1,6 +1,7 @@
 // Sidebar with navigation, recents, feedback and updates. Collapses from 236 to 64 px (#115). The
 // active meeting link is the only way back.
 import { useState } from "react";
+import { RecordingDot } from "./composite";
 import { useApp, type ViewKind } from "@/lib/app";
 import { getSidebarCollapsed, setSidebarCollapsed } from "@/lib/prefs";
 import { useI18n } from "@/i18n";
@@ -115,9 +116,10 @@ export function Sidebar({
           <RecordingNavItem
             collapsed={collapsed}
             icon={meeting.micOnly ? <MicIcon size={17} /> : <VideoIcon size={17} />}
-            label={meeting.micOnly ? t.sidebar.micRecording : t.sidebar.meetingRecording}
+            label={meeting.paused ? t.recording.paused : meeting.micOnly ? t.sidebar.micRecording : t.sidebar.meetingRecording}
             startedAt={meeting.startedAt}
             stoppedAt={meeting.stoppedAt ?? null}
+            paused={!!meeting.paused}
             active={active === "meeting" || active === "recording"}
             onClick={() => navigate({ view: meeting.micOnly ? "recording" : "meeting" })}
           />
@@ -225,6 +227,7 @@ function RecordingNavItem({
   label,
   startedAt,
   stoppedAt = null,
+  paused,
   active,
   onClick,
 }: {
@@ -233,6 +236,7 @@ function RecordingNavItem({
   label: string;
   startedAt: number | null;
   stoppedAt?: number | null;
+  paused: boolean;
   active: boolean;
   onClick: () => void;
 }) {
@@ -253,16 +257,13 @@ function RecordingNavItem({
       {collapsed ? (
         <>
           <span className="font-mono text-[11px] leading-none text-muted tnum">{elapsed}</span>
-          <span className="absolute right-1 top-1 h-1.5 w-1.5 animate-mjpulse rounded-full bg-live" />
+          <span className={cx("absolute right-1 top-1 h-1.5 w-1.5 rounded-full", paused ? "bg-amber" : "animate-mjpulse bg-live")} />
         </>
       ) : (
         <>
           <span className="flex-1 text-left">{label}</span>
           <span className="font-mono text-[12px] text-muted tnum">{elapsed}</span>
-          <span
-            className="h-2 w-2 animate-mjpulse rounded-full bg-live ring-[3px] ring-live/20"
-            title={t.sidebar.recordingDot}
-          />
+          <RecordingDot paused={paused} title={paused ? undefined : t.sidebar.recordingDot} />
         </>
       )}
     </button>

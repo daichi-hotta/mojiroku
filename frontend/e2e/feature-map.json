@@ -1243,6 +1243,12 @@
       "steps": [{"emit": "tray://record", "payload": true}, {"called": "start_meeting_recording"}, {"settle": true}, {"emit": "tray://record", "payload": false}],
       "commands": ["stop_meeting_recording"]
     },
+    { "id": "tray.pause", "screen": "home", "action": "Pause the running recording from the menu bar icon",
+      "steps": [{"emit": "tray://record", "payload": true}, {"called": "start_meeting_recording"}, {"settle": true}, {"emit": "tray://pause", "payload": true}],
+      "commands": ["pause_recording"],
+      "args": { "pause_recording": { "paused": true } },
+      "expect": ["main >> role=button[name=\"Resume\"]"]
+    },
     {
       "id": "prompt.in-person",
       "screen": "meeting-prompt-in-person",
@@ -2022,6 +2028,33 @@
       ],
       "commands": ["stop_meeting_recording"],
       "args": { "stop_meeting_recording": { "note": "Ask for the price again" } }
+    },
+    {
+      "id": "meeting.pause",
+      "screen": "meeting",
+      "action": "Pause a meeting",
+      "steps": [{ "click": "main >> role=button[name=\"Pause\"]" }],
+      "commands": ["pause_recording"],
+      "args": { "pause_recording": { "paused": true } },
+      "expect": ["main >> role=status >> text=Paused.", "role=navigation >> text=Paused"]
+    },
+    {
+      "id": "meeting.resume",
+      "screen": "meeting",
+      "action": "Go on with a paused meeting",
+      "steps": [{ "click": "main >> role=button[name=\"Pause\"]" }, { "click": "main >> role=button[name=\"Resume\"]" }],
+      "commands": ["pause_recording"],
+      "args": { "pause_recording": { "paused": false } },
+      "expect": ["main >> role=button[name=\"Pause\"]"]
+    },
+    {
+      "id": "recording.pause",
+      "screen": "recording",
+      "action": "Pause a microphone recording",
+      "steps": [{ "click": "main >> role=button[name=\"Pause\"]" }],
+      "commands": ["pause_recording"],
+      "args": { "pause_recording": { "paused": true } },
+      "expect": ["main >> role=status >> text=Paused."]
     },
     {
       "id": "meeting.participants-suggestion",

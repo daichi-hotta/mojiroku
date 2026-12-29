@@ -52,6 +52,8 @@ hound = "3.5.1"
 # to relaunch. See docs/operations/release-and-update.md.
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+# Free space of the disk with the recordings.
+fs4 = "0.13"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Delete Keychain items without reading them first. keyring uses the same versions.

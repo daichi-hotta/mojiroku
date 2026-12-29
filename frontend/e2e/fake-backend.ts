@@ -492,6 +492,7 @@ export function createHandlers(): Record<string, Handler> {
       return { ...newJob("rec-new"), ...saveNoteOnStop(a.note) };
     },
     // A meeting without the microphone (#349) has no mic level, as in Rust.
+    pause_recording: () => null,
     recording_levels: () => ({ mic: db.withoutMic ? null : 0.2, system: null, system_lost: false }),
     // `?denied=1` in the page URL simulates a Mac without the screen and system audio permission.
     // The test grants it later by emitting `e2e://grant`.

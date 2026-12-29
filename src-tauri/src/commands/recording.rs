@@ -158,7 +158,11 @@ fn export_sources(rec_dir: &Path, id: &str, kind: &str) -> Result<Vec<PathBuf>, 
     let mic = track(rec_dir, id, Track::Mic);
     let system = track(rec_dir, id, Track::System);
     Ok(match kind {
-        "mixed" => mic.into_iter().chain(system).collect(),
+        // One track alone is no mix.
+        "mixed" => match (mic, system) {
+            (Some(mic), Some(system)) => vec![mic, system],
+            _ => vec![],
+        },
         "mic" => mic.into_iter().collect(),
         "system" => system.into_iter().collect(),
         _ => single_audio_file(rec_dir, id)?.into_iter().collect(),
@@ -330,6 +334,65 @@ pub(crate) fn recording_levels(
         system: system_audio::live_handle(&sys).map(|(pcm, _)| pcm.take_peak()),
         system_lost: system_audio::output_lost(&sys),
     }
+}
+
+/// Remind of a pause this often. A forgotten one loses the rest of a meeting.
+const PAUSE_REMINDER: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// Leave out the sound of the running recording, or take it in again (ADR-0091).
+#[tauri::command]
+pub(crate) fn pause_recording(
+    app: AppHandle,
+    mic: State<'_, mic::MicState>,
+    sys: State<'_, system_audio::SystemAudioState>,
+    paused: bool,
+) -> Result<(), String> {
+    let tracks: Vec<_> = mic::live_handle(&mic)
+        .map(|(pcm, _, _)| pcm)
+        .into_iter()
+        .chain(system_audio::live_handle(&sys).map(|(pcm, _)| pcm))
+        .collect();
+    let Some(first) = tracks.first().cloned() else {
+        return Err("error.meeting.not_running".into());
+    };
+    let was_paused = first.is_paused();
+    for pcm in &tracks {
+        pcm.set_paused(paused);
+    }
+    if paused && !was_paused {
+        let pause = first.pause_number();
+        // Only while the recording goes on. After Stop nobody else holds its sound.
+        let pcm = std::sync::Arc::downgrade(&first);
+        drop((first, tracks));
+        tauri::async_runtime::spawn(async move {
+            loop {
+                tokio::time::sleep(PAUSE_REMINDER).await;
+                match pcm.upgrade() {
+                    Some(pcm) if pcm.is_paused() && pcm.pause_number() == pause => remind(&app),
+                    _ => return,
+                }
+            }
+        });
+    }
+    Ok(())
+}
+
+fn remind(app: &AppHandle) {
+    use tauri_plugin_notification::NotificationExt;
+    let language = load_settings(app).unwrap_or_default();
+    let (title, body) = if language.effective_language() == "en" {
+        (
+            "The recording is still paused",
+            "Nothing is being recorded. Resume it in mojiroku.",
+        )
+    } else {
+        (
+            "録音は一時停止したままです",
+            "いまの音は録音されていません。mojiroku で再開できます。",
+        )
+    };
+    // Shown only with permission.
+    let _ = app.notification().builder().title(title).body(body).show();
 }
 
 /// Stop mic capture and rename the finalized WAV.
@@ -796,6 +859,7 @@ mod tests {
         // Only one track kept: there is nothing to mix.
         touch("s-system.wav");
         assert_eq!(kinds("s"), ["system"]);
+        assert!(export_sources(&dir, "s", "mixed").unwrap().is_empty());
         // One track is smaller already, the other not yet.
         touch("f.wav");
         touch("f-mic.flac");

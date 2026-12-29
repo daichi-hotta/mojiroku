@@ -26,8 +26,10 @@ import {
   stopMicRecording,
   useJobUpdate,
   useCallOver,
+  pauseRecording,
   setTrayRecording,
   useMeetingStarting,
+  useTrayPause,
   useTrayRecord,
   useMeetingLiveSnapshot,
   type LiveSnapshot,
@@ -431,7 +433,8 @@ function App() {
           // Its page can have saved a newer text in the meantime, or do it later.
           if (noteIsSaved(res.recording_id)) return;
           const shown = (remove: () => void) => {
-            if (!noteIsSaved(res.recording_id)) whenSaved(res.recording_id, remove);
+            if (noteIsSaved(res.recording_id)) remove();
+            else whenSaved(res.recording_id, remove);
           };
           const action = copy(() => readNote(res.recording_id), shown);
           shown(toast(`${t.note.notSaved}: ${translateError(e, t)}`, "error", action));
@@ -470,8 +473,9 @@ function App() {
   useEffect(() => {
     const idle = meeting.status === "idle";
     // Without the menu bar icon there is nothing to tell.
-    setTrayRecording(!idle, idle ? !meetingStarting : meeting.status === "capturing").catch(() => {});
-  }, [meeting.status, meetingStarting]);
+    const enabled = idle ? !meetingStarting : meeting.status === "capturing";
+    setTrayRecording(!idle, !!meeting.paused, enabled).catch(() => {});
+  }, [meeting.status, meeting.paused, meetingStarting]);
 
   const setMeetingRecordOnly = useCallback((recordOnly: boolean) => {
     if (meetingRef.current.status !== "capturing") return;
@@ -490,6 +494,21 @@ function App() {
     meetingRef.current = { ...meetingRef.current, note };
     setMeeting(meetingRef.current);
   }, []);
+
+  const pauseMeeting = useCallback(async (paused: boolean) => {
+    if (meetingRef.current.status !== "capturing") return;
+    try {
+      await pauseRecording(paused);
+    } catch (e) {
+      toast(translateError(e, t), "error");
+      return;
+    }
+    // Stop can have been pressed in the meantime.
+    if (meetingRef.current.status !== "capturing") return;
+    meetingRef.current = { ...meetingRef.current, paused };
+    setMeeting(meetingRef.current);
+  }, [toast, t]);
+  useTrayPause((paused) => void pauseMeeting(paused));
 
   useEffect(() => {
     if (!resumeTranslation || meeting.status !== "capturing") return;
@@ -601,7 +620,7 @@ function App() {
   return (
     <I18nCtx.Provider value={{ lang, t: dicts[lang], setLang }}>
     <AppCtx.Provider
-      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, startMic, silencedCount, withoutMic, setWithoutMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, setMeetingParticipants, setMeetingNote, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
+      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, startMic, silencedCount, withoutMic, setWithoutMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, setMeetingParticipants, setMeetingNote, pauseMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
     >
       {/* A dialog makes this part unreachable (components/ui.tsx). */}
       <div id="mj-app" className="flex h-screen w-screen overflow-hidden bg-bg text-body">

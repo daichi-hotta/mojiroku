@@ -5,7 +5,6 @@
 //! A job must never kill the worker. Convert both panics in spawn_blocking and core errors to
 //! set_job_failed. Propagating a JoinError here would strand every later job.
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -72,7 +71,7 @@ pub fn spawn_worker(app: AppHandle) {
             }
         }
 
-        let mut kept_as_wav = HashSet::new();
+        let mut kept_as_wav = crate::smaller_tracks::Kept::default();
         loop {
             // Fetch one pending job. Release State borrows before awaiting.
             let next = {

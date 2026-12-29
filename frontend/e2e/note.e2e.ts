@@ -90,6 +90,26 @@ test("a note that cannot be saved at all can be copied, and is on the page of th
   await expect(page.getByText(/The note could not be saved/)).toHaveCount(0);
 });
 
+test("a failed copy says nothing when the note was saved in the meantime", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: () => new Promise((_, refuse) => Object.assign(window, { refuse })) },
+    });
+  });
+  await startMeeting(page, "notefails=2");
+  await box(page).fill("Ask for the price again");
+  await page.getByRole("button", { name: "Stop & save" }).click();
+  await page.getByRole("button", { name: "Copy the note" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Note", exact: true }).click();
+  await expect(page.getByText(/The note could not be saved/)).toHaveCount(0);
+  await expect.poll(() => saves(page)).toHaveLength(2);
+  await page.evaluate(async () => {
+    (window as unknown as { refuse: (e: string) => void }).refuse("refused");
+    await new Promise((done) => setTimeout(done, 300));
+  });
+  await expect(page.getByText(/Copying failed/)).toHaveCount(0);
+});
+
 test("when copying the note fails, it can be copied again", async ({ page }) => {
   await page.addInitScript(() => {
     const written: string[] = [];

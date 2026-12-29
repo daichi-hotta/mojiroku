@@ -42,6 +42,8 @@ struct Shown {
     lang: Lang,
     /// The first entry stops the running recording instead of starting one.
     recording: bool,
+    /// The second entry resumes the recording instead of pausing it.
+    paused: bool,
     /// Off while a recording starts or is saved.
     enabled: bool,
 }
@@ -50,6 +52,7 @@ struct Shown {
 static SHOWN: Mutex<Shown> = Mutex::new(Shown {
     lang: Lang::En,
     recording: false,
+    paused: false,
     enabled: false,
 });
 
@@ -63,6 +66,16 @@ fn labels(lang: Lang, recording: bool) -> [&'static str; 3] {
     }
 }
 
+/// The text of the entry that pauses and resumes the running recording (ADR-0091).
+fn pause_label(lang: Lang, paused: bool) -> &'static str {
+    match (lang, paused) {
+        (Lang::Ja, false) => "録音を一時停止",
+        (Lang::Ja, true) => "録音を再開",
+        (Lang::En, false) => "Pause the recording",
+        (Lang::En, true) => "Resume the recording",
+    }
+}
+
 fn menu<R: Runtime>(app: &AppHandle<R>, shown: Shown) -> tauri::Result<Menu<R>> {
     let [record, show, quit] = labels(shown.lang, shown.recording);
     // The id says what the entry offered, so a late click never does the opposite.
@@ -70,7 +83,14 @@ fn menu<R: Runtime>(app: &AppHandle<R>, shown: Shown) -> tauri::Result<Menu<R>> 
     let record_i = MenuItem::with_id(app, id, record, shown.enabled, None::<&str>)?;
     let show_i = MenuItem::with_id(app, "show", show, true, None::<&str>)?;
     let quit_i = MenuItem::with_id(app, "quit", quit, true, None::<&str>)?;
-    Menu::with_items(app, &[&record_i, &show_i, &quit_i])
+    let menu = Menu::with_items(app, &[&record_i, &show_i, &quit_i])?;
+    if shown.recording {
+        let id = if shown.paused { "resume" } else { "pause" };
+        let label = pause_label(shown.lang, shown.paused);
+        let pause_i = MenuItem::with_id(app, id, label, shown.enabled, None::<&str>)?;
+        menu.insert(&pause_i, 1)?;
+    }
+    Ok(menu)
 }
 
 /// Change what the menu shows. On a failure the old menu stays.
@@ -94,11 +114,12 @@ pub fn set_language<R: Runtime>(app: &AppHandle<R>, lang: Lang) {
     update(app, |shown| shown.lang = lang);
 }
 
-/// Offer to start or to stop a recording, as the app reports it.
+/// Offer to start, or to stop and pause a recording, as the app reports it.
 #[tauri::command]
-pub(crate) fn set_tray_recording(app: AppHandle, recording: bool, enabled: bool) {
+pub(crate) fn set_tray_recording(app: AppHandle, recording: bool, paused: bool, enabled: bool) {
     update(&app, |shown| {
         shown.recording = recording;
+        shown.paused = paused;
         shown.enabled = enabled;
     });
 }
@@ -108,6 +129,11 @@ pub(crate) fn set_tray_recording(app: AppHandle, recording: bool, enabled: bool)
 fn record<R: Runtime>(app: &AppHandle<R>, start: bool) {
     show_main(app);
     let _ = app.emit("tray://record", start);
+}
+
+/// The window stays where it is: the user is in a meeting, and the menu shows the new state.
+fn pause<R: Runtime>(app: &AppHandle<R>, paused: bool) {
+    let _ = app.emit("tray://pause", paused);
 }
 
 /// The keys for recording (`shortcuts.rs`) do what the first entry offers.
@@ -135,6 +161,8 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>, lang: Lang) -> tauri::Result<(
         .on_menu_event(|app, event| match event.id.as_ref() {
             "record" => record(app, true),
             "stop" => record(app, false),
+            "pause" => pause(app, true),
+            "resume" => pause(app, false),
             "show" => show_main(app),
             "quit" => app.exit(0),
             _ => {}
@@ -177,5 +205,7 @@ mod tests {
             assert_eq!(labels(lang, true)[0], stop);
             assert_eq!(labels(lang, true)[1..], labels(lang, false)[1..]);
         }
+        assert_eq!(pause_label(Lang::Ja, false), "録音を一時停止");
+        assert_eq!(pause_label(Lang::En, true), "Resume the recording");
     }
 }

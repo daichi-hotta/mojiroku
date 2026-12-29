@@ -59,6 +59,13 @@ describe("the screen of a microphone recording", () => {
     levels.systemLost = false;
   });
 
+  it("does not warn of silence in a pause", () => {
+    const html = render({ ...mic, paused: true });
+    expect(html).toContain(dicts.en.recording.pausedNote);
+    expect(html).toContain(dicts.en.recording.resume);
+    expect(render(mic)).not.toContain(dicts.en.recording.pausedNote);
+  });
+
   it("shows one column and one level", () => {
     const own = render(mic);
     const both = render({ ...mic, micOnly: undefined });

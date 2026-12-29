@@ -212,6 +212,7 @@ pub fn run() {
             commands::history::list_recording_rows,
             commands::recording::cancel_mic_recording,
             commands::recording::recording_levels,
+            commands::recording::pause_recording,
             commands::history::search_recordings,
             commands::history::get_recording,
             commands::history::delete_recording,

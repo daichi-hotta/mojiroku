@@ -122,11 +122,13 @@ Ignore repeated selections, and drop the previous switch if the user switches ba
 | Microphone | Request macOS microphone permission and capture PCM directly to disk spool ([ADR-0023](../decisions/ADR-0023_録音PCMのspool化.md)). Live captions, their translation and the meeting screen work as in a meeting, in one column ([ADR-0073](../decisions/ADR-0073_Transcribe_each_track_of_a_meeting_on_its_own_while_recording.md)). |
 | Live meeting | Capture system audio via ScreenCaptureKit on macOS ([ADR-0017](../decisions/ADR-0017_会議モードのシステム音声キャプチャ.md)) alongside optional mic capture. |
 
-The menu bar icon starts a meeting recording, and stops and saves any running recording (#630). The screens own the recording: a click shows the window and emits `tray://record` with `true` to start or `false` to stop, and a click that no longer fits the state does nothing. The app reports what the entry offers with `set_tray_recording(recording, enabled)`; it is disabled while a recording starts or is saved.
+The menu bar icon starts a meeting recording, and stops and saves any running recording (#630). The screens own the recording: a click shows the window and emits `tray://record` with `true` to start or `false` to stop, and a click that no longer fits the state does nothing. The app reports what the entry offers with `set_tray_recording(recording, paused, enabled)`; it is disabled while a recording starts or is saved. While a recording runs, a second entry pauses and resumes it with `tray://pause`, without the window.
 
 On macOS, keys chosen in Settings (`record_shortcut`, empty by default) do what that entry offers, from any app. `src-tauri/src/shortcuts.rs` registers them next to the keys of dictation; the same keys cannot serve both, and keys that type a letter are refused.
 
 For lectures and webinars (#347), pass `withoutMic: true` to `start_meeting_recording`. System audio and live captions run without opening the mic. On stop, `source_type` is stored as `system` (`SourceType::System`), while a normal meeting with a muted mic stays `live`. The default title is "Mac audio" ("Mac の音声" in Japanese). Transcription and diarization run on the system track. Because `source_type` is free text, no migration is required; older readers treat `system` as `file`.
+
+「一時停止」 (Pause) leaves out the sound of the running recording until 「再開」 (Resume): `SharedPcm` stores silence in its place ([ADR-0091](../decisions/ADR-0091_Record_silence_during_a_pause.md)).
 
 While the job queue is empty and nothing is recorded, the app replaces `<id>-mic.wav` and `<id>-system.wav` by FLAC files with the same samples, one at a time (`smaller_tracks.rs`, [ADR-0090](../decisions/ADR-0090_Keep_the_tracks_of_a_meeting_as_FLAC.md)). Look a track up with `audio_storage::track`, which knows both names. The file for playback, `<id>.wav`, stays.
 
