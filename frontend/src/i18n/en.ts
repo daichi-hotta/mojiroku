@@ -813,10 +813,11 @@ const en: Dict = {
         none: "None",
         refused: "These keys could not be used, so they start no recording. Choose others.",
       },
-      silentEvents: {
-        title: "Events without a prompt",
-        askAgain: "Ask again",
-        askAgainFor: (title: string) => `Ask again for "${title}"`,
+      savedEvents: {
+        title: "Events with a saved choice",
+        choice: { online: "Online", in_person: "In person", silent: "No prompt" },
+        forget: "Forget",
+        forgetFor: (title: string) => `Forget the choice for "${title}"`,
       },
     },
     dictation: {

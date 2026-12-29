@@ -34,11 +34,12 @@ pub struct Entry {
 /// Series ID to its saved choice.
 pub type Choices = BTreeMap<String, Entry>;
 
-/// A silent series for the frontend.
+/// A series with its choice, for the frontend.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct SilentEvent {
+pub struct SavedChoice {
     pub series: String,
     pub title: String,
+    pub choice: Choice,
 }
 
 /// The saved choices, or none if there is no file yet. A file that cannot be read is an error, so
@@ -113,18 +114,16 @@ pub fn forget(data_dir: &Path, series: &str) -> Result<()> {
     }
 }
 
-/// Silent series, newest first.
-pub fn list_silent(data_dir: &Path) -> Result<Vec<SilentEvent>> {
-    let mut silent: Vec<_> = load(data_dir)?
-        .into_iter()
-        .filter(|(_, e)| e.choice == Choice::Silent)
-        .collect();
-    silent.sort_by_key(|(_, e)| std::cmp::Reverse(e.order));
-    let event = |(series, e): (String, Entry)| SilentEvent {
+/// Every saved choice, newest first. The user can see and remove each title the app keeps.
+pub fn list(data_dir: &Path) -> Result<Vec<SavedChoice>> {
+    let mut saved: Vec<_> = load(data_dir)?.into_iter().collect();
+    saved.sort_by_key(|(_, e)| std::cmp::Reverse(e.order));
+    let event = |(series, e): (String, Entry)| SavedChoice {
         series,
         title: e.title,
+        choice: e.choice,
     };
-    Ok(silent.into_iter().map(event).collect())
+    Ok(saved.into_iter().map(event).collect())
 }
 
 /// The kind to prompt with, or None for no notification and no prompt. Only meetings prompt
@@ -163,7 +162,7 @@ mod tests {
             assert!(e.contains("error.calendar.choices_unreadable"), "{e}");
         };
         unreadable(load(&d).map(|_| ()));
-        unreadable(list_silent(&d).map(|_| ()));
+        unreadable(list(&d).map(|_| ()));
         unreadable(remember(&d, "s2", "1on1", "silent"));
         unreadable(forget(&d, "s1"));
         assert_eq!(std::fs::read(d.join(FILE)).unwrap(), broken);
@@ -175,13 +174,13 @@ mod tests {
         remember(&d, "s1", "Weekly", "silent").unwrap();
         remember(&d, "s2", "1on1", "silent").unwrap();
         remember(&d, "s3", "Standup", "online").unwrap();
-        let silent = list_silent(&d).unwrap();
-        let titles: Vec<_> = silent.into_iter().map(|e| e.title).collect();
-        assert_eq!(titles, ["1on1", "Weekly"]);
+        let titles = || -> Vec<_> { list(&d).unwrap().into_iter().map(|e| e.title).collect() };
+        assert_eq!(titles(), ["Standup", "1on1", "Weekly"]);
+        assert_eq!(list(&d).unwrap()[0].choice, Choice::Online);
         remember(&d, "s1", "Weekly sync", "in_person").unwrap();
         assert_eq!(load(&d).unwrap()["s1"].choice, Choice::InPerson);
         forget(&d, "s2").unwrap();
-        assert!(list_silent(&d).unwrap().is_empty());
+        assert_eq!(titles(), ["Weekly sync", "Standup"]);
         assert!(!d.join("calendar-choices.json.tmp").exists());
     }
 

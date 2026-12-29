@@ -193,15 +193,15 @@ pub(crate) fn remember_event_choice(
     choices::remember(&resolve_app_data_dir(&app)?, &series, &title, &choice).map_err(core_err)
 }
 
-/// Recurring events the user chose not to be asked about, newest first.
+/// Recurring events with a saved choice, newest first.
 #[tauri::command]
-pub(crate) fn list_silent_events(app: AppHandle) -> Result<Vec<choices::SilentEvent>, String> {
-    choices::list_silent(&resolve_app_data_dir(&app)?).map_err(core_err)
+pub(crate) fn list_event_choices(app: AppHandle) -> Result<Vec<choices::SavedChoice>, String> {
+    choices::list(&resolve_app_data_dir(&app)?).map_err(core_err)
 }
 
 /// Forget the choice so the rules decide again.
 #[tauri::command]
-pub(crate) fn ask_about_event(app: AppHandle, series: String) -> Result<(), String> {
+pub(crate) fn forget_event_choice(app: AppHandle, series: String) -> Result<(), String> {
     choices::forget(&resolve_app_data_dir(&app)?, &series).map_err(core_err)
 }
 

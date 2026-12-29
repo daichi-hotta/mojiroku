@@ -27,7 +27,7 @@ import { ChevronDownIcon } from "@/components/icons";
 import { AudioStorage } from "@/features/audioStorage/AudioStorage";
 import { IntegrationsSection } from "@/features/integrations/IntegrationsView";
 import { RecordKeys } from "./components/RecordKeys";
-import { SilentEvents } from "./components/SilentEvents";
+import { SavedEvents } from "./components/SavedEvents";
 import { SummaryTemplates } from "./components/SummaryTemplates";
 import { Terms } from "./components/Terms";
 
@@ -206,7 +206,7 @@ function GeneralSection({ visible }: { visible: boolean }) {
           onChange={(v) => patch({ auto_record_prompt: v })}
           last={isWindows}
         />
-        <SilentEvents visible={visible && (cfg?.auto_record_prompt ?? false)} />
+        <SavedEvents visible={visible} />
         {/* Calls that are not in the calendar (ADR-0081) */}
         {!isWindows && (
           <ToggleRow

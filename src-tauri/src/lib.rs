@@ -293,8 +293,8 @@ pub fn run() {
             scheduler::clear_pending_meeting,
             scheduler::resolve_current_event,
             scheduler::remember_event_choice,
-            scheduler::list_silent_events,
-            scheduler::ask_about_event
+            scheduler::list_event_choices,
+            scheduler::forget_event_choice
         ])
         .build(context)
         .expect("error while running tauri application")

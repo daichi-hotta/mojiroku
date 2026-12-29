@@ -232,9 +232,9 @@ python3 eval/stt/reference.py rerun --db "$APP/mojiroku.db" --reference ~/Downlo
   merge too. Speaker separation is skipped in both. Transcripts stay in memory; the
   optional `--json-out` aggregate report is the only file that stays. Keep that under the
   ignored `results/` folder and never commit it.
-- While it runs, the script has the tracks a second time in a `tmp...` folder of the system's
-  temporary folder, because the app can replace them at any time. A script that is killed leaves
-  that folder behind, with the sound of the meeting: delete it by hand.
+- While it runs, the script has the tracks a second time in `tmp...` folders of the system's
+  temporary folder, because the app can replace them at any time. A script that is killed can
+  leave several of them behind, with the sound of the meeting: delete them by hand.
 
 ## Mixed-language recordings
 

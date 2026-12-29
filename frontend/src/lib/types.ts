@@ -427,11 +427,12 @@ export interface StartingMeeting {
   app?: string | null;
 }
 
-/** The user's prompt choice for a recurring event (#500), and a series set to silent. */
+/** The user's prompt choice for a recurring event (#500), and a series with its choice. */
 export type EventChoice = "online" | "in_person" | "silent";
-export interface SilentEvent {
+export interface SavedEventChoice {
   series: string;
   title: string;
+  choice: EventChoice;
 }
 
 // Speaker colors
