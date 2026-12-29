@@ -1064,11 +1064,14 @@ export function createHandlers(): Record<string, Handler> {
     has_secret: (a) => db.secrets.has(String(a.name)),
     // Export and integrations
     export_text_file: () => true,
-    // The weekly sync is a meeting whose two tracks were kept. `?noaudio=1`: the others lost their audio.
-    recording_audio_exports: (a) => ({
-      kinds: deletedAudio.has(a.id) || (a.id !== "rec-1" && urlFlag("noaudio")) ? [] : a.id === "rec-1" ? ["mixed", "mic", "system"] : ["recording"],
-      notWav: false,
-    }),
+    // A meeting keeps its tracks, any other recording its file. `?noaudio=1`: all but the weekly sync lost their
+    // audio. `?mixleft=1`: only the mix for playback is left of a meeting.
+    recording_audio_exports: (a) => {
+      const gone = deletedAudio.has(a.id) || (a.id !== "rec-1" && urlFlag("noaudio"));
+      const source = find(a.id)?.recording.source_type;
+      const tracks = source === "live" ? ["mixed", "mic", "system"] : source === "system" ? ["system"] : ["recording"];
+      return { kinds: gone ? [] : urlFlag("mixleft") ? ["recording"] : tracks, notWav: false };
+    },
     export_recording_audio: () => true,
     export_to_notion: () => "https://www.notion.so/example",
     notion_accessible_pages: () => [{ id: "page-1", title: "Meeting notes" }],

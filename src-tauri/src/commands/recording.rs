@@ -25,18 +25,8 @@ fn resolve_spool_dir(app: &AppHandle) -> Result<PathBuf, String> {
 /// Return the absolute playback path for a recording ID.
 #[tauri::command]
 pub(crate) fn recording_audio_src(app: AppHandle, id: String) -> Result<Option<String>, String> {
-    let rec_dir = resolve_recordings_dir(&app)?;
-    let entries = match std::fs::read_dir(&rec_dir) {
-        Ok(e) => e,
-        Err(_) => return Ok(None),
-    };
-    for entry in entries.flatten() {
-        let p = entry.path();
-        if p.file_stem().and_then(|s| s.to_str()) == Some(id.as_str()) {
-            return Ok(Some(p.to_string_lossy().to_string()));
-        }
-    }
-    Ok(None)
+    let file = single_audio_file(&resolve_recordings_dir(&app)?, &id)?;
+    Ok(file.map(|p| p.to_string_lossy().to_string()))
 }
 
 /// What a recording can export as WAV (Issue #192), from the files that are still on disk.
@@ -52,15 +42,15 @@ pub(crate) struct AudioExports {
 }
 
 /// The single-file audio `<id>.<ext>` that playback uses (`recording_audio_src`), if any.
-fn single_audio_file(rec_dir: &Path, id: &str) -> Option<PathBuf> {
-    std::fs::read_dir(rec_dir)
-        .ok()?
-        .flatten()
+/// A folder that cannot be read is an error, not a recording without audio.
+fn single_audio_file(rec_dir: &Path, id: &str) -> Result<Option<PathBuf>, String> {
+    Ok(super::audio_storage::entries(rec_dir)?
+        .into_iter()
         .map(|e| e.path())
-        .find(|p| p.is_file() && p.file_stem().and_then(|s| s.to_str()) == Some(id))
+        .find(|p| p.is_file() && p.file_stem().and_then(|s| s.to_str()) == Some(id)))
 }
 
-fn audio_exports(rec_dir: &Path, id: &str) -> AudioExports {
+fn audio_exports(rec_dir: &Path, id: &str) -> Result<AudioExports, String> {
     let has = |suffix: &str| rec_dir.join(format!("{id}{suffix}.wav")).is_file();
     let (mic, system) = (has("-mic"), has("-system"));
     if mic || system {
@@ -74,25 +64,25 @@ fn audio_exports(rec_dir: &Path, id: &str) -> AudioExports {
         if system {
             kinds.push("system");
         }
-        return AudioExports {
+        return Ok(AudioExports {
             kinds,
             not_wav: false,
-        };
+        });
     }
-    let Some(file) = single_audio_file(rec_dir, id) else {
-        return AudioExports {
+    let Some(file) = single_audio_file(rec_dir, id)? else {
+        return Ok(AudioExports {
             kinds: Vec::new(),
             not_wav: false,
-        };
+        });
     };
     let wav = file
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("wav"));
-    AudioExports {
+    Ok(AudioExports {
         kinds: if wav { vec!["recording"] } else { Vec::new() },
         not_wav: !wav,
-    }
+    })
 }
 
 #[tauri::command]
@@ -102,7 +92,7 @@ pub(crate) fn recording_audio_exports(app: AppHandle, id: String) -> Result<Audi
         return Err("error.recording.not_found".into());
     }
     let rec_dir = resolve_recordings_dir(&app)?;
-    Ok(audio_exports(&rec_dir, &id))
+    audio_exports(&rec_dir, &id)
 }
 
 /// Write a recording's audio to a WAV file the user picks (Issue #192). As with
@@ -122,7 +112,7 @@ pub(crate) async fn export_recording_audio(
         return Err("error.recording.not_found".into());
     }
     let rec_dir = resolve_recordings_dir(&app)?;
-    if !audio_exports(&rec_dir, &id)
+    if !audio_exports(&rec_dir, &id)?
         .kinds
         .iter()
         .any(|k| *k == kind)
@@ -144,7 +134,7 @@ pub(crate) async fn export_recording_audio(
     };
     let dest = path.into_path().map_err(|e| e.to_string())?;
     // The dialog can stay open for a long time: the recording may have been deleted meanwhile.
-    if !audio_exports(&rec_dir, &id)
+    if !audio_exports(&rec_dir, &id)?
         .kinds
         .iter()
         .any(|k| *k == kind)
@@ -156,7 +146,7 @@ pub(crate) async fn export_recording_audio(
         "mixed" => vec![track("-mic"), track("-system")],
         "mic" => vec![track("-mic")],
         "system" => vec![track("-system")],
-        _ => single_audio_file(&rec_dir, &id).into_iter().collect(),
+        _ => single_audio_file(&rec_dir, &id)?.into_iter().collect(),
     };
     let app_dir = resolve_app_data_dir(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -726,9 +716,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mojiroku-export-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let touch = |name: &str| std::fs::write(dir.join(name), b"").unwrap();
-        let kinds = |id: &str| audio_exports(&dir, id).kinds;
+        let kinds = |id: &str| audio_exports(&dir, id).unwrap().kinds;
         assert!(kinds("gone").is_empty());
-        assert!(!audio_exports(&dir, "gone").not_wav);
+        assert!(!audio_exports(&dir, "gone").unwrap().not_wav);
 
         touch("m.wav");
         assert_eq!(kinds("m"), ["recording"]);
@@ -737,7 +727,7 @@ mod tests {
         // An imported mp3 is kept but not offered, and the UI says why.
         touch("i.mp3");
         assert!(kinds("i").is_empty());
-        assert!(audio_exports(&dir, "i").not_wav);
+        assert!(audio_exports(&dir, "i").unwrap().not_wav);
 
         // A meeting: the combined playback <id>.wav is not offered; the mix is rebuilt.
         touch("g.wav");

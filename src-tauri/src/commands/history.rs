@@ -43,11 +43,16 @@ pub(crate) fn get_recording(
 pub(crate) fn delete_recording(
     app: AppHandle,
     store: State<'_, SqliteStore>,
+    queue: State<'_, crate::jobs::JobQueue>,
     id: String,
 ) -> Result<(), String> {
     // Original file removal matches ID prefixes. Validate IDs before deletion.
     if !is_recording_id(&id) {
         return Err("error.recording.not_found".to_string());
+    }
+    // No job may go on with only a part of the tracks if a file stays.
+    if let Some(job) = store.active_job_for_recording(&id).map_err(core_err)? {
+        queue.cancel(&store, &job.id).map_err(core_err)?;
     }
     super::audio_storage::delete_audio(&resolve_recordings_dir(&app)?, &id)?;
     store.delete_recording(&id).map_err(|e| e.to_string())?;

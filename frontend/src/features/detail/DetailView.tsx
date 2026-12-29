@@ -22,7 +22,9 @@ import {
   listSummaryTemplates,
   listLiveCaptions,
   listLiveTranslations,
+  audioServes,
   recordingAudioExports,
+  type AudioExports,
   listRecordingAudio,
   recordingAudioSrc,
   renameRecording,
@@ -166,11 +168,11 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
   // Pending task saves by recording, template and position (#336).
   const [pendingTodos, setPendingTodos] = useState<ReadonlySet<string>>(new Set());
   const [audioSrc, setAudioSrc] = useState<string | null>(null);
+  // Null until the files were looked up.
+  const [audio, setAudio] = useState<AudioExports | null>(null);
   // Keep sharing available for audio without a transcript.
-  const [hasAudioFile, setHasAudioFile] = useState(false);
+  const hasAudioFile = !!audio && (audio.kinds.length > 0 || audio.notWav);
   const [audioToDelete, setAudioToDelete] = useState<AudioToDelete | null>(null);
-  // Known to have no audio, unlike before the first answer.
-  const [audioGone, setAudioGone] = useState(false);
   // Counts the reads, so that a late answer changes nothing for another recording.
   const audioRead = useRef(0);
   const readAudio = useCallback(() => {
@@ -188,10 +190,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
       .catch(() => {});
     recordingAudioExports(id)
       .then((a) => {
-        if (read !== audioRead.current) return;
-        const kept = a.kinds.length > 0 || a.notWav;
-        setHasAudioFile(kept);
-        setAudioGone(!kept);
+        if (read === audioRead.current) setAudio(a);
       })
       .catch(() => {});
   }, [id]);
@@ -781,8 +780,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
     setLineEdit(null);
     setSummaryEdit(null);
     setAudioSrc(null);
-    setHasAudioFile(false);
-    setAudioGone(false);
+    setAudio(null);
     setAudioToDelete(null);
     setJob(null);
     setJobProgress({ done: 0, total: null });
@@ -1253,12 +1251,14 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
   const canSummarize = hasTranscript && !processing;
   // Hide follow-up actions during processing (ADR-0024).
   const canTranscribe = !processing && !hasTranscript;
+  /** Its files are known to be gone. */
+  const lacksAudio = (work: "transcribe" | "diarize") => !!audio && !audioServes(work, rec.source_type, audio);
   const canDiarize =
-    !processing && !audioGone && hasTranscript && speakers.length === 0 && !isMeetingSource(rec.source_type);
+    !processing && !lacksAudio("diarize") && hasTranscript && speakers.length === 0 && !isMeetingSource(rec.source_type);
   // Existing speakers can be re-analysed, including meetings (remote track only; Issue #102).
   // A meeting with no speaker rows (its earlier run found no remote turns) can also retry.
   const canRediarize =
-    !processing && !audioGone && hasTranscript && (speakers.length > 0 || isMeetingSource(rec.source_type));
+    !processing && !lacksAudio("diarize") && hasTranscript && (speakers.length > 0 || isMeetingSource(rec.source_type));
   const queued = !!job && (job.status === "pending" || job.stage === "queued");
   const jobKind = job?.kind === "diarize" ? "diarize" : "transcribe";
   const pct = jobProgress.total
@@ -1376,17 +1376,19 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
       <div className="max-w-md text-[12px] text-muted">
         {job.error ? translateError(job.error, t) : t.job.failedToast}
       </div>
-      <button
-        onClick={() => void (job.kind === "diarize" ? startDiarize() : startTranscribe())}
-        disabled={starting}
-        className="mt-2 h-8 rounded-ctl border border-border-3 px-4 text-[12px] font-medium text-body transition-colors hover:bg-hover disabled:opacity-50"
-      >
-        {page.retry}
-      </button>
+      {!lacksAudio(jobKind) && (
+        <button
+          onClick={() => void (job.kind === "diarize" ? startDiarize() : startTranscribe())}
+          disabled={starting}
+          className="mt-2 h-8 rounded-ctl border border-border-3 px-4 text-[12px] font-medium text-body transition-colors hover:bg-hover disabled:opacity-50"
+        >
+          {page.retry}
+        </button>
+      )}
     </div>
   ) : null;
 
-  const transcribeButton = audioGone ? (
+  const transcribeButton = lacksAudio("transcribe") ? (
     <span className="text-[12px] text-muted">{t.detail.share.audioMissing}</span>
   ) : (
     <button
@@ -1580,14 +1582,16 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
                 {page.failed[jobKind]}
                 {job.error ? `: ${translateError(job.error, t)}` : ""}
               </span>
-              <button
-                onClick={() => void (job.kind === "diarize" ? startDiarize() : startTranscribe())}
-                disabled={starting || !!editLock}
-                title={editLock}
-                className="h-8 shrink-0 rounded-ctl border border-red/40 px-3 text-[12px] font-medium text-red-light transition-colors hover:bg-red/12 disabled:opacity-50"
-              >
-                {page.retry}
-              </button>
+              {!lacksAudio(jobKind) && (
+                <button
+                  onClick={() => void (job.kind === "diarize" ? startDiarize() : startTranscribe())}
+                  disabled={starting || !!editLock}
+                  title={editLock}
+                  className="h-8 shrink-0 rounded-ctl border border-red/40 px-3 text-[12px] font-medium text-red-light transition-colors hover:bg-red/12 disabled:opacity-50"
+                >
+                  {page.retry}
+                </button>
+              )}
             </div>
           )}
 
@@ -1929,7 +1933,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
                 <div className="mb-4 flex items-center justify-between gap-4 rounded-card border border-amber/35 bg-amber/8 px-4 py-3">
                   <span className="text-[13px] text-sub">{page.draftNote}</span>
                   <span className="flex shrink-0 items-center gap-4">
-                    {!isMeetingSource(rec.source_type) && !audioGone && diarizeChoice}
+                    {!isMeetingSource(rec.source_type) && !lacksAudio("transcribe") && diarizeChoice}
                     {transcribeButton}
                   </span>
                 </div>
@@ -1979,7 +1983,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
             <div className="flex flex-col items-center gap-3 py-16 text-center">
               <div className="text-[15px] font-semibold text-ink">{page.untranscribedTitle}</div>
               {transcribeButton}
-              {!audioGone && diarizeChoice}
+              {!lacksAudio("transcribe") && diarizeChoice}
             </div>
           ) : (
             <EmptyState title={t.detail.noTranscriptTitle} />

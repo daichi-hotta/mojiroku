@@ -24,6 +24,7 @@ import type {
   SeriesDigest,
   Settings,
   SilentEvent,
+  SourceType,
   Speaker,
   StartJobResult,
   StartingMeeting,
@@ -31,6 +32,7 @@ import type {
   SummaryTemplate,
   Transcript,
 } from "./types";
+import { isMeetingSource } from "./types";
 
 // Commands
 
@@ -358,6 +360,11 @@ export const exportTextFile = (
  */
 export type AudioExportKind = "recording" | "mixed" | "mic" | "system";
 export type AudioExports = { kinds: AudioExportKind[]; notWav: boolean };
+/** Whether the work finds the files it reads. A meeting is transcribed from its tracks, not from the mix for playback. */
+export function audioServes(work: "transcribe" | "diarize", source: SourceType, { kinds, notWav }: AudioExports): boolean {
+  if (!isMeetingSource(source)) return kinds.length > 0 || notWav;
+  return kinds.includes("system") || (work === "transcribe" && source === "live" && kinds.includes("mic"));
+}
 export const recordingAudioExports = (id: string) =>
   invoke<AudioExports>("recording_audio_exports", { id });
 

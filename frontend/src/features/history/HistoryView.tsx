@@ -8,6 +8,7 @@ import { translateError, useI18n } from "@/i18n";
 import {
   deleteRecording,
   listRecordingRows,
+  audioServes,
   recordingAudioExports,
   renameRecording,
   searchRecordings,
@@ -153,12 +154,11 @@ export function HistoryView() {
   // Start transcription from history.
   const [transcribing, setTranscribing] = useState<string | null>(null);
   const transcribe = useCallback(
-    async (id: string) => {
+    async ({ id, source_type }: RecordingRow["recording"]) => {
       if (transcribing) return;
       setTranscribing(id);
       try {
-        const audio = await recordingAudioExports(id);
-        if (!audio.kinds.length && !audio.notWav) {
+        if (!audioServes("transcribe", source_type, await recordingAudioExports(id))) {
           toast(t.detail.share.audioMissing, "error");
           return;
         }
@@ -316,7 +316,7 @@ export function HistoryView() {
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
-                          void transcribe(r.id);
+                          void transcribe(row.recording);
                         }}
                         disabled={transcribing !== null}
                         className="mr-2 inline-flex shrink-0 items-center gap-1 rounded-tag border border-brand/40 bg-brand/12 px-2 py-0.5 text-[11px] font-medium text-brand-light transition-colors hover:bg-brand/20 disabled:opacity-50"

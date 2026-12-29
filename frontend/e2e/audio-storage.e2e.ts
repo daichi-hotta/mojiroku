@@ -48,3 +48,13 @@ test("without audio nothing is offered that needs it", async ({ page }) => {
   await main.getByRole("button", { name: "Transcribe", exact: true }).first().click();
   await expect(page.getByText("This recording's audio file was not kept")).toBeVisible();
 });
+
+test("a meeting with only its mix left does not offer to detect speakers again", async ({ page }) => {
+  for (const [flags, offered] of [["", 1], ["mixleft=1", 0]] as const) {
+    const main = await start(page, flags);
+    await page.getByRole("button", { name: "Weekly product sync 32 min" }).click();
+    await main.getByRole("button", { name: "More", exact: true }).click();
+    await expect(page.getByRole("menuitem", { name: "Delete only the audio" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Redetect speakers" })).toHaveCount(offered);
+  }
+});
