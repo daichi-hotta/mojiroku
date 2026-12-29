@@ -14,9 +14,10 @@ export interface AudioToDelete {
   hasTranscript: boolean;
 }
 
-export function DeleteAudioDialog({ target, onDeleted, onClose }: {
+export function DeleteAudioDialog({ target, onSettled, onClose }: {
   target: AudioToDelete | null;
-  onDeleted: () => void;
+  /** Also after an error, because a part of the files can be gone then. */
+  onSettled: () => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -30,12 +31,12 @@ export function DeleteAudioDialog({ target, onDeleted, onClose }: {
     try {
       const freed = await deleteRecordingAudio(target.id);
       toast(copy.deleted(formatModelBytes(freed)), "success");
-      onDeleted();
     } catch (e) {
       toast(translateError(e, t), "error");
     } finally {
       setBusy(false);
       onClose();
+      onSettled();
     }
   };
 

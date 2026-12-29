@@ -1,7 +1,7 @@
 // The space of the audio of all recordings, in the storage group of Settings (#626).
 import { useCallback, useEffect, useState } from "react";
 import { Button, Popover } from "@/components/ui";
-import { useI18n } from "@/i18n";
+import { translateError, useI18n } from "@/i18n";
 import { formatModelBytes } from "@/lib/modelStorage";
 import { listRecordingAudio, listRecordingRows } from "@/lib/tauri";
 import { formatDateShort, recordingTitle } from "@/lib/types";
@@ -10,11 +10,12 @@ import { DeleteAudioDialog, type AudioToDelete } from "./DeleteAudioDialog";
 /** Enough to free most of the space; the rest follows once these are gone. */
 const SHOWN = 20;
 
-/** Reads the list each time Settings show it. Nothing without audio. */
+/** Reads the list each time Settings show it. No row without audio. */
 export function AudioStorage({ visible }: { visible: boolean }) {
   const { t, lang } = useI18n();
   const copy = t.audioStorage;
   const [audio, setAudio] = useState<(AudioToDelete & { date: string })[]>([]);
+  const [error, setError] = useState<unknown>(null);
   const [target, setTarget] = useState<AudioToDelete | null>(null);
   const reload = useCallback(async () => {
     try {
@@ -28,8 +29,10 @@ export function AudioStorage({ visible }: { visible: boolean }) {
           return [{ id, bytes, name: recordingTitle(recording, lang), date: formatDateShort(recording.created_at, lang), hasTranscript: segment_count > 0 }];
         }),
       );
-    } catch {
-      // Without the sizes there is only no row.
+      setError(null);
+    } catch (e) {
+      setAudio([]);
+      setError(e);
     }
   }, [lang]);
   useEffect(() => {
@@ -39,6 +42,11 @@ export function AudioStorage({ visible }: { visible: boolean }) {
   const total = audio.reduce((sum, { bytes }) => sum + bytes, 0);
   return (
     <>
+      {error !== null && (
+        <div role="alert" className="border-t border-line px-4 py-3 text-[12px] text-red-light">
+          {translateError(error, t)}
+        </div>
+      )}
       {audio.length > 0 && (
         <div className="flex items-center gap-4 border-t border-line px-4 py-3">
           <div className="min-w-0 flex-1 text-[13px] font-semibold text-ink">{copy.total(formatModelBytes(total))}</div>
@@ -86,7 +94,7 @@ export function AudioStorage({ visible }: { visible: boolean }) {
           </Popover>
         </div>
       )}
-      <DeleteAudioDialog target={target} onDeleted={() => void reload()} onClose={() => setTarget(null)} />
+      <DeleteAudioDialog target={target} onSettled={() => void reload()} onClose={() => setTarget(null)} />
     </>
   );
 }

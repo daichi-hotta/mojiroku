@@ -8,6 +8,7 @@ import { translateError, useI18n } from "@/i18n";
 import {
   deleteRecording,
   listRecordingRows,
+  recordingAudioExports,
   renameRecording,
   searchRecordings,
   transcribeRecording,
@@ -156,6 +157,11 @@ export function HistoryView() {
       if (transcribing) return;
       setTranscribing(id);
       try {
+        const audio = await recordingAudioExports(id);
+        if (!audio.kinds.length && !audio.notWav) {
+          toast(t.detail.share.audioMissing, "error");
+          return;
+        }
         await transcribeRecording(id, getDiarizePref());
         await load(query);
         refreshRecents();

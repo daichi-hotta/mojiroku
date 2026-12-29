@@ -587,9 +587,9 @@ const ja = {
     deleteOf: (name: string) => `${name}の音声だけ削除`,
     confirmTitle: "音声だけを削除しますか？",
     confirmBody: (name: string, size: string) =>
-      `『${name}』の文字起こしと議事録は残ります。再生や、文字起こし・話者分離のやり直しはできなくなります。元に戻せません。${size} 空きます。`,
+      `『${name}』の文字起こしと議事録は残ります。再生や、文字起こし・話者分離のやり直しはできなくなります。元に戻せません。音声の大きさは ${size} です。`,
     confirmBodyNoText: (name: string, size: string) =>
-      `『${name}』はまだ文字起こしがないため、音声を削除すると内容が残りません。元に戻せません。${size} 空きます。`,
+      `『${name}』はまだ文字起こしがないため、音声を削除すると内容が残りません。元に戻せません。音声の大きさは ${size} です。`,
     deleted: (size: string) => `音声を削除しました（${size}）`,
   },
 
