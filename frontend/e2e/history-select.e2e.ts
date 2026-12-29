@@ -99,6 +99,11 @@ test("a history opened again during a deletion loses the deleted recordings at i
   await reopen(page);
   // The first load is over, so only the end of the deletion can remove them.
   await expect(main.getByText("3 items")).toBeVisible();
+  // Meanwhile nothing else is started or deleted from here.
+  await main.getByRole("button", { name: "More" }).first().click();
+  await expect(page.getByRole("menuitem", { name: "Delete" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(main.locator(".group").getByRole("button", { name: "Transcribe" })).toBeDisabled();
   await page.evaluate(() => window.__e2e!.emit("e2e://release-delete", null));
   await expect(main.getByText("1 item", { exact: true })).toBeVisible();
   await expect(main.getByRole("button", { name: "Interview notes" })).toBeVisible();
@@ -134,5 +139,19 @@ test("a history opened again during a start is busy until its end", async ({ pag
   await page.evaluate(() => window.__e2e!.emit("e2e://release-start", null));
   await expect(main.getByText("Processing")).toHaveCount(2);
   await expect(main.locator("[aria-busy=true]")).toHaveCount(0);
+  expect(await started(page)).toEqual(["rec-1", "rec-3"]);
+});
+
+test("a chosen recording that was started elsewhere meanwhile is not started again", async ({ page }) => {
+  const main = await choose(page, "/?waiting=1");
+  await main.getByRole("button", { name: "Select all" }).click();
+  await main.getByRole("button", { name: "Transcribe", exact: true }).click();
+  await expect.poll(() => started(page)).toEqual(["rec-1"]);
+  await reopen(page);
+  await main.getByRole("button", { name: "Lecture audio" }).click();
+  await main.getByRole("button", { name: "Transcribe", exact: true }).click();
+  await expect.poll(() => started(page)).toEqual(["rec-1", "rec-3"]);
+  await page.evaluate(() => window.__e2e!.emit("e2e://release-start", null));
+  await expect(page.getByText("Transcription started for 1 recording. 2 left out.")).toBeVisible();
   expect(await started(page)).toEqual(["rec-1", "rec-3"]);
 });

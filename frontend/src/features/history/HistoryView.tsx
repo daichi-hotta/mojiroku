@@ -31,8 +31,8 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 // then loads its list again.
 const openViews = new Set<() => Promise<void>>();
 const reloadOpenViews = () => Promise.all([...openViews].map((reload) => reload()));
-// Also a history opened meanwhile is busy: nothing else keeps a recording from being queued twice.
-let startingChosen = false;
+// Also a history opened meanwhile is busy, so that the two do not meet on the same recording.
+let atWork = false;
 
 /** Queue the transcription. Returns why it cannot start, or null once it is queued. */
 async function startTranscription({ id, source_type }: RecordingRow["recording"], t: Dict): Promise<string | null> {
@@ -83,8 +83,7 @@ export function HistoryView() {
   // Confirm permanent deletion of these.
   const [pending, setPending] = useState<SearchHit[]>([]);
   const [deleting, setDeleting] = useState(false);
-  const [starting, setStarting] = useState(startingChosen);
-  const busy = deleting || starting;
+  const [busy, setBusy] = useState(atWork);
   // IDs of the chosen recordings (#637). Null while the cards open recordings.
   const [chosen, setChosen] = useState<Set<string> | null>(null);
   // Edit one title inline.
@@ -135,14 +134,16 @@ export function HistoryView() {
   useEffect(() => {
     const reload = async () => {
       await load(query);
-      setStarting(startingChosen);
+      setBusy(atWork);
     };
     openViews.add(reload);
     return () => void openViews.delete(reload);
   }, [query, load]);
 
   const confirmRemove = useCallback(async () => {
-    if (deleting) return;
+    if (atWork) return;
+    atWork = true;
+    setBusy(true);
     setDeleting(true);
     const left: string[] = [];
     let reason = "";
@@ -155,6 +156,7 @@ export function HistoryView() {
       }
     }
     if (chosen) setChosen(new Set(left));
+    atWork = false;
     // Also after a failure: its job was stopped.
     await reloadOpenViews();
     refreshRecents();
@@ -163,7 +165,7 @@ export function HistoryView() {
     // The question about one card stays open after a failure.
     if (chosen || left.length === 0) setPending([]);
     setDeleting(false);
-  }, [deleting, pending, chosen, refreshRecents, toast, t]);
+  }, [pending, chosen, refreshRecents, toast, t]);
 
   const beginEdit = useCallback((h: SearchHit) => {
     setEditing(h.recording.id);
@@ -237,18 +239,21 @@ export function HistoryView() {
   });
 
   const transcribeChosen = async () => {
-    if (!chosen || startingChosen) return;
-    startingChosen = true;
-    setStarting(true);
+    if (!chosen || atWork) return;
+    atWork = true;
+    setBusy(true);
     let started = 0;
     let firstReason = "";
     for (const recording of startable) {
+      // It may have been started or deleted elsewhere since the click.
+      const rows = await listRecordingRows().catch(() => null);
+      if (rows && !rows.some((r) => r.recording.id === recording.id && canStartTranscription(r))) continue;
       const reason = await startTranscription(recording, t);
       if (reason === null) started++;
       else firstReason ||= reason;
     }
     setChosen((c) => c && new Set());
-    startingChosen = false;
+    atWork = false;
     await reloadOpenViews();
     refreshRecents();
     toast(t.history.transcribeStarted(started, chosen.size - started, firstReason), firstReason ? "error" : "success");
@@ -271,7 +276,7 @@ export function HistoryView() {
   };
 
   // Escape closes the question first. An input method keeps its Escape.
-  const escapeLeaves = chosen !== null && pending.length === 0 && !starting;
+  const escapeLeaves = chosen !== null && pending.length === 0 && !busy;
   useEffect(() => {
     if (!escapeLeaves) return;
     const onKey = (e: KeyboardEvent) => {
@@ -443,7 +448,7 @@ export function HistoryView() {
                           e.stopPropagation();
                           void transcribe(row.recording);
                         }}
-                        disabled={transcribing !== null || starting}
+                        disabled={transcribing !== null || busy}
                         className="mr-2 inline-flex shrink-0 items-center gap-1 rounded-tag border border-brand/40 bg-brand/12 px-2 py-0.5 text-[11px] font-medium text-brand-light transition-colors hover:bg-brand/20 disabled:opacity-50"
                       >
                         {transcribing === r.id && <Spinner size={10} />}
@@ -492,7 +497,7 @@ export function HistoryView() {
                       <MoreMenu
                         items={[
                           { label: t.history.rename, icon: <PencilIcon size={14} />, onSelect: () => beginEdit(h) },
-                          { label: t.common.delete, icon: <TrashIcon size={14} />, danger: true, onSelect: () => setPending([h]) },
+                          { label: t.common.delete, icon: <TrashIcon size={14} />, danger: true, disabled: busy, onSelect: () => setPending([h]) },
                         ]}
                       />
                     )}
