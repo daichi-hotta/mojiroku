@@ -22,7 +22,11 @@ pub(crate) fn set_settings(
     if let Ok(old) = &old {
         #[cfg(target_os = "macos")]
         crate::shortcuts::change(&app, old, &settings)?;
-        crate::dictation::change_shortcut(&app, old, &settings)?;
+        if let Err(e) = crate::dictation::change_shortcut(&app, old, &settings) {
+            #[cfg(target_os = "macos")]
+            let _ = crate::shortcuts::change(&app, &settings, old);
+            return Err(e);
+        }
     }
     let before = old
         .as_ref()
