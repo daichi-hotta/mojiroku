@@ -666,8 +666,10 @@ export function createHandlers(): Record<string, Handler> {
       const d = find(a.id);
       return d && { ...d };
     },
-    delete_recording: (a) => {
-      if (urlFlag("audioleft")) throw "error.recording.audio_delete";
+    // `?keeps=1` holds rec-1 until the test emits `e2e://release-delete` and cannot delete rec-2 (Issue #637).
+    delete_recording: async (a) => {
+      if (urlFlag("keeps") && a.id === "rec-1") await new Promise((resolve) => void listen("e2e://release-delete", resolve));
+      if (urlFlag("audioleft") || (urlFlag("keeps") && a.id === "rec-2")) throw "error.recording.audio_delete";
       db.recordings = db.recordings.filter((d) => d.recording.id !== a.id);
       return null;
     },

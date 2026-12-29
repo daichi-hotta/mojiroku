@@ -18,9 +18,10 @@ import {
 import { getDiarizePref } from "@/lib/prefs";
 import type { RecordingRow, SearchHit } from "@/lib/types";
 import { canStartTranscription, formatDateWeekday, formatDurationHuman, recordingState, recordingTitle } from "@/lib/types";
-import { Chip, ConfirmDialog, MoreMenu, Spinner } from "@/components/ui";
+import { Button, Chip, ConfirmDialog, MoreMenu, Spinner } from "@/components/ui";
 import { EmptyState, RecordingStateBadge, SourceIcon } from "@/components/composite";
 import { CheckIcon, ClockIcon, PencilIcon, SearchIcon, TrashIcon, XIcon } from "@/components/icons";
+import { SelectionBar } from "./components/SelectionBar";
 
 type Filter = "all" | "week" | "untranscribed";
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -57,9 +58,11 @@ export function HistoryView() {
   const [items, setItems] = useState<SearchHit[] | null>(null);
   // The query that `items` belongs to. The field can already hold another one.
   const [itemsQuery, setItemsQuery] = useState("");
-  // Confirm permanent deletion.
-  const [pending, setPending] = useState<SearchHit | null>(null);
+  // Confirm permanent deletion of these.
+  const [pending, setPending] = useState<SearchHit[]>([]);
   const [deleting, setDeleting] = useState(false);
+  // IDs of the chosen recordings (#637). Null while the cards open recordings.
+  const [chosen, setChosen] = useState<Set<string> | null>(null);
   // Edit one title inline.
   const [editing, setEditing] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
@@ -106,23 +109,28 @@ export function HistoryView() {
   }, [query, load]);
 
   const confirmRemove = useCallback(async () => {
-    if (!pending) return;
+    if (deleting) return;
     setDeleting(true);
-    try {
-      await deleteRecording(pending.recording.id);
-      await load(query);
-      refreshRecents();
-      toast(t.history.deleted, "success");
-      setPending(null);
-    } catch (e) {
-      toast(translateError(e, t), "error");
-      // Its job was stopped.
-      void load(query);
-      refreshRecents();
-    } finally {
-      setDeleting(false);
+    const left: string[] = [];
+    let reason = "";
+    for (const { recording } of pending) {
+      try {
+        await deleteRecording(recording.id);
+      } catch (e) {
+        if (left.length === 0) reason = translateError(e, t);
+        left.push(recording.id);
+      }
     }
-  }, [pending, load, query, refreshRecents, toast, t]);
+    if (chosen) setChosen(new Set(left));
+    // Also after a failure: its job was stopped.
+    await load(query);
+    refreshRecents();
+    if (left.length === 0) toast(t.history.deleted, "success");
+    else toast(chosen ? t.history.deleteLeft(left.length, reason) : reason, "error");
+    // The question about one card stays open after a failure.
+    if (chosen || left.length === 0) setPending([]);
+    setDeleting(false);
+  }, [deleting, pending, chosen, load, query, refreshRecents, toast, t]);
 
   const beginEdit = useCallback((h: SearchHit) => {
     setEditing(h.recording.id);
@@ -197,8 +205,36 @@ export function HistoryView() {
 
   const count = filtered.length;
 
+  // Nothing out of sight stays chosen or is deleted, not even when a search ends behind the question.
+  useEffect(() => {
+    const shown = new Set(filtered.map((h) => h.recording.id));
+    setChosen((c) => c && new Set([...c].filter((id) => shown.has(id))));
+    if (!deleting) setPending((p) => p.filter((h) => shown.has(h.recording.id)));
+  }, [filtered, deleting]);
+
+  const toggleChosen = (id: string) => {
+    if (deleting) return;
+    setChosen((c) => {
+      const next = new Set(c);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  };
+
+  // Escape closes the question first. An input method keeps its Escape.
+  const escapeLeaves = chosen !== null && pending.length === 0;
+  useEffect(() => {
+    if (!escapeLeaves) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.isComposing && e.keyCode !== 229) setChosen(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [escapeLeaves]);
+
   return (
-    <div className="mx-auto flex max-w-[840px] flex-col gap-0 px-8 py-8">
+    // Behind the question nothing can change what it is about, not even the keyboard. The dialog is outside.
+    <div inert={pending.length > 0} className="mx-auto flex max-w-[840px] flex-col gap-0 px-8 py-8">
       <h1 className="mb-4 text-[18px] font-bold text-ink">{t.history.title}</h1>
 
       {/* Search bar */}
@@ -206,6 +242,7 @@ export function HistoryView() {
         <SearchIcon size={16} className="shrink-0 text-faint" />
         <input
           value={query}
+          disabled={deleting}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t.history.searchPlaceholder}
           className="min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-faint"
@@ -222,7 +259,7 @@ export function HistoryView() {
       </div>
 
       {/* Filter chips */}
-      <div className="my-4 flex items-center gap-1.5">
+      <div className="my-4 flex flex-wrap items-center gap-1.5">
         <Chip active={filter === "all"} onClick={() => setFilter("all")}>
           {t.history.filters.all}
         </Chip>
@@ -237,7 +274,23 @@ export function HistoryView() {
             {searching ? t.history.countMatch(count) : t.history.count(count)}
           </span>
         )}
+        {count > 0 && !chosen && (
+          <Button size="sm" variant="ghost" onClick={() => (cancelEdit(), setChosen(new Set()))}>
+            {t.history.select}
+          </Button>
+        )}
       </div>
+
+      {chosen && (
+        <SelectionBar
+          count={chosen.size}
+          busy={deleting}
+          allChosen={chosen.size === count}
+          onSelectAll={() => setChosen(new Set(filtered.map((h) => h.recording.id)))}
+          onDelete={() => setPending(filtered.filter((h) => chosen.has(h.recording.id)))}
+          onDone={() => setChosen(null)}
+        />
+      )}
 
       {/* Results */}
       {items === null ? (
@@ -267,19 +320,35 @@ export function HistoryView() {
               <div
                 key={r.id}
                 onClick={() => {
-                  if (!isEditing) open(r.id);
+                  if (chosen) toggleChosen(r.id);
+                  else if (!isEditing) open(r.id);
                 }}
                 className={cx(
                   "group relative rounded-card border bg-surface px-[17px] py-[15px] transition-colors",
                   isEditing
                     ? "cursor-default border-brand/60 ring-[3px] ring-brand/16"
-                    : "cursor-pointer border-border hover:bg-hover",
+                    : chosen?.has(r.id)
+                      ? "cursor-pointer border-brand/60 hover:bg-hover"
+                      : "cursor-pointer border-border hover:bg-hover",
                 )}
               >
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex min-w-0 flex-1 items-center gap-2">
+                    {chosen && (
+                      <input
+                        type="checkbox"
+                        checked={chosen.has(r.id)}
+                        disabled={deleting}
+                        aria-label={recordingTitle(r, lang)}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={() => toggleChosen(r.id)}
+                        className="h-4 w-4 shrink-0 cursor-pointer accent-brand"
+                      />
+                    )}
                     <SourceIcon type={r.source_type} />
-                    {isEditing ? (
+                    {chosen ? (
+                      <span className="min-w-0 truncate text-[14px] font-semibold text-ink">{recordingTitle(r, lang)}</span>
+                    ) : isEditing ? (
                       // Edit the title in place without shifting the row.
                       <input
                         autoFocus
@@ -316,7 +385,7 @@ export function HistoryView() {
                     )}
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
-                    {!isEditing && row && canStartTranscription(row) && (
+                    {!chosen && !isEditing && row && canStartTranscription(row) && (
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
@@ -340,7 +409,7 @@ export function HistoryView() {
                         {formatDurationHuman(r.duration_ms, lang)}
                       </span>
                     </span>
-                    {isEditing ? (
+                    {chosen ? null : isEditing ? (
                       <span className="ml-1.5 flex items-center gap-1.5">
                         <button
                           onClick={(e) => {
@@ -371,7 +440,7 @@ export function HistoryView() {
                       <MoreMenu
                         items={[
                           { label: t.history.rename, icon: <PencilIcon size={14} />, onSelect: () => beginEdit(h) },
-                          { label: t.common.delete, icon: <TrashIcon size={14} />, danger: true, onSelect: () => setPending(h) },
+                          { label: t.common.delete, icon: <TrashIcon size={14} />, danger: true, onSelect: () => setPending([h]) },
                         ]}
                       />
                     )}
@@ -389,17 +458,17 @@ export function HistoryView() {
       )}
 
       <ConfirmDialog
-        open={pending !== null}
-        title={t.history.deleteConfirmTitle}
+        open={pending.length > 0}
+        title={pending.length > 1 ? t.history.deleteManyTitle(pending.length) : t.history.deleteConfirmTitle}
         body={
-          pending
-            ? t.history.deleteConfirmBody(recordingTitle(pending.recording, lang))
-            : undefined
+          pending.length > 1
+            ? t.history.deleteManyBody(pending.length)
+            : pending[0] && t.history.deleteConfirmBody(recordingTitle(pending[0].recording, lang))
         }
         busy={deleting}
         cancelLabel={t.history.keep}
         onConfirm={confirmRemove}
-        onCancel={() => setPending(null)}
+        onCancel={() => setPending([])}
       />
     </div>
   );

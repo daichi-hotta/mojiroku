@@ -161,6 +161,7 @@
         }
       ]
     },
+    { "id": "history-select", "view": "history", "open": [{ "click": "role=navigation >> role=button[name=\"History\"]" }, { "click": "main >> role=button[name=\"Select\"]" }, { "click": "main >> text=Interview notes" }] },
     {
       "id": "history",
       "view": "history",
@@ -2692,6 +2693,25 @@
       "expect": [
         "text=2 items"
       ]
+    },
+    { "id": "history.select", "screen": "history", "action": "Choose recordings: a click on a card ticks it instead of opening it",
+      "steps": [{ "click": "main >> role=button[name=\"Select\"]" }, { "click": "main >> text=Interview notes" }],
+      "commands": [],
+      "notCommands": ["get_recording"],
+      "expect": ["main >> role=checkbox[name=\"Interview notes\"][checked]", "main >> text=1 selected"],
+      "absent": ["main >> role=button[name=\"More\"]", "main >> role=button[name=\"Transcribe\"]"]
+    },
+    { "id": "history.select-done", "screen": "history-select", "action": "Leave the choice of recordings",
+      "steps": [{ "click": "main >> role=button[name=\"Done\"]" }],
+      "commands": [],
+      "expect": ["main >> role=button[name=\"Select\"]"],
+      "absent": ["main >> role=checkbox"]
+    },
+    { "id": "history.delete-selected", "screen": "history", "action": "Delete all chosen recordings after one question",
+      "steps": [{ "click": "main >> role=button[name=\"Select\"]" }, { "click": "main >> role=button[name=\"Select all\"]" }, { "click": "main >> role=button[name=\"Delete\"]" }, { "click": "role=dialog >> role=button[name=\"Delete\"]" }],
+      "commands": ["delete_recording"],
+      "args": { "delete_recording": { "id": "rec-3" } },
+      "expect": ["main >> text=No recordings yet", "main >> text=0 selected"]
     },
     {
       "id": "history.transcribe",
