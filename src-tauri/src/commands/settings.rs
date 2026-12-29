@@ -116,6 +116,38 @@ pub(crate) fn export_text_file(
     Ok(true)
 }
 
+/// Save a Word file. As with `export_text_file`, only the save dialog names the path.
+/// `write_export` removes a file that could not be written to its end.
+#[tauri::command(async)]
+pub(crate) fn export_docx(
+    app: AppHandle,
+    default_name: String,
+    document_body: String,
+    title: String,
+    lang: String,
+) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = app
+        .dialog()
+        .file()
+        .set_file_name(&default_name)
+        .add_filter("Word", &["docx"])
+        .blocking_save_file();
+    let Some(path) = picked else {
+        return Ok(false);
+    };
+    let dest = path.into_path().map_err(|e| e.to_string())?;
+    let lang = mojiroku_core::lang::Lang::from_code(&lang);
+    let failed = |e: std::io::Error| format!("error.recording.audio_write: {e}");
+    super::recording::write_export(&resolve_app_data_dir(&app)?, &dest, |tmp| {
+        let mut file = std::fs::File::create(tmp).map_err(failed)?;
+        mojiroku_core::export::docx::write_docx(&document_body, &title, lang, &mut file)
+            .map_err(|e| format!("error.recording.audio_write: {e}"))?;
+        file.sync_all().map_err(failed)
+    })?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

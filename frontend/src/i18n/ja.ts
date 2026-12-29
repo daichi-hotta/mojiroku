@@ -949,7 +949,7 @@ const ja = {
     "error.recording.audio_busy": "この録音は処理中です。いまの処理が終わってから音声を削除できます",
     "error.recording.audio_delete": "音声ファイルの一部を削除できませんでした。もう一度お試しください",
     "error.recording.audio_read": "音声の保存フォルダを確認できませんでした",
-    "error.recording.audio_write": "音声ファイルを書き出せませんでした",
+    "error.recording.audio_write": "ファイルを書き出せませんでした",
     "error.recording.export_into_app_data": "アプリのデータフォルダには書き出せません。別の場所を選んでください",
     "error.recording.unsupported_file": "対応していないファイル形式です",
     "error.recording.not_a_file": "通常のファイルではないため取り込めません（フォルダなどは選べません）",
