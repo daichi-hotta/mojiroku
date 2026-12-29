@@ -110,6 +110,18 @@ function newPart(run: Span, words: (Span & { isNew: boolean })[], text: string):
   return { start: parts[from].start, end: parts[to].end };
 }
 
+/** The new words after "Replace all" (#625). The typed text is judged in the middle of a sentence, because the lines can
+ *  have it at their start or inside a longer word. One letter is only a part of a word, so there a line decides. */
+export function replacedTerms(edits: { before: string; after: string }[], words: string, typed: string, known: string[]): string[] {
+  if (typed.trim().length < 2) {
+    return edits.map((e) => newTerms(e.before, e.after, known)).find((terms) => terms.length > 0) ?? [];
+  }
+  const japanese = edits.some((e) => /\p{Script=Hiragana}/u.test(e.after));
+  const within = (text: string) =>
+    japanese ? `これはいつも ${text.trim()} という名前でここにあります` : `it was about ${text.trim()} for the rest of the day`;
+  return newTerms(within(words), within(typed), known);
+}
+
 /** The words that a correction by hand brought in and that Whisper could learn as terms. None if the
  *  text was rewritten rather than corrected. */
 export function newTerms(before: string, after: string, known: string[]): string[] {

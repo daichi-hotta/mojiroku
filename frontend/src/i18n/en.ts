@@ -577,6 +577,21 @@ const en: Dict = {
     },
   },
 
+  audioStorage: {
+    group: "Recording audio",
+    total: (size: string) => `Recording audio ${size}`,
+    tidy: "Clean up",
+    tidyLabel: "Clean up recording audio",
+    delete: "Delete only the audio",
+    deleteOf: (name: string) => `Delete only the audio of ${name}`,
+    confirmTitle: "Delete only the audio?",
+    confirmBody: (name: string, size: string) =>
+      `The transcript and minutes of "${name}" stay. You can no longer play it, transcribe it again or redetect its speakers. This cannot be undone. This frees ${size}.`,
+    confirmBodyNoText: (name: string, size: string) =>
+      `"${name}" has no transcript yet, so nothing of it is left without its audio. This cannot be undone. This frees ${size}.`,
+    deleted: (size: string) => `Deleted the audio (${size})`,
+  },
+
   integrations: {
     disconnectFailed: (e: string) => `Failed to disconnect: ${e}`,
     calendarGroup: "Calendar",

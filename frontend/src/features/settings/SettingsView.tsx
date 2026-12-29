@@ -24,6 +24,7 @@ import { useSettingsPatch } from "@/lib/useSettingsPatch";
 import { deleteStoredModel, formatModelBytes, groupModelRows, listStoredModels, type ModelRow, type StoredModel } from "@/lib/modelStorage";
 import { Button, ConfirmDialog, Popover, StatusBadge, Toggle } from "@/components/ui";
 import { ChevronDownIcon } from "@/components/icons";
+import { AudioStorage } from "@/features/audioStorage/AudioStorage";
 import { IntegrationsSection } from "@/features/integrations/IntegrationsView";
 import { SilentEvents } from "./components/SilentEvents";
 import { SummaryTemplates } from "./components/SummaryTemplates";
@@ -513,14 +514,14 @@ function ModelsSection({ visible }: { visible: boolean }) {
         </div>
       </SettingsCard>
 
-      <ModelStorage downloads={downloads} />
+      <ModelStorage downloads={downloads} visible={visible} />
       <SummaryTemplates visible={visible} />
     </section>
   );
 }
 
 // Local storage (#225)
-function ModelStorage({ downloads }: { downloads: Record<string, ModelDownload> }) {
+function ModelStorage({ downloads, visible }: { downloads: Record<string, ModelDownload>; visible: boolean }) {
   const { toast } = useApp();
   const { t } = useI18n();
   const [models, setModels] = useState<StoredModel[] | null>(null);
@@ -621,6 +622,7 @@ function ModelStorage({ downloads }: { downloads: Record<string, ModelDownload> 
             </Popover>
           )}
         </div>
+        <AudioStorage visible={visible} />
       </div>
       <ConfirmDialog
         open={confirm !== null}

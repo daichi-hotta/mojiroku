@@ -366,7 +366,7 @@ export function createHandlers(): Record<string, Handler> {
   // Speakers made by set_segment_new_speaker (they stand in for "no voiceprint" in the core).
   const madeHere = new Set<object>();
   let stored = storedModels();
-  const audioBytes = new Map([["rec-1", 1_412_000_000], ["rec-sync-1", 86_000_000]]);
+  const audioBytes = new Map([["rec-1", 1_412_000_000], ["rec-sync-1", 86_000_000], ...(urlFlag("audio2") ? [["rec-2", 40_000_000] as const] : [])]);
   const deletedAudio = new Set<unknown>();
   const runningSummaries = new Map<string, () => void>();
   const runningAsks = new Map<string, () => void>();
@@ -689,7 +689,7 @@ export function createHandlers(): Record<string, Handler> {
     // its first meeting from ?series=1.
     // ?audio2=1 gives the interview one too, to carry the volume between recordings (#470).
     recording_audio_src: (a) =>
-      !deletedAudio.has(a.id) && ((a.id === "rec-1" || a.id === "rec-sync-1") && urlFlag("audio")) || (a.id === "rec-2" && urlFlag("audio2")) ? silentWav() : null,
+      !deletedAudio.has(a.id) && (((a.id === "rec-1" || a.id === "rec-sync-1") && urlFlag("audio")) || (a.id === "rec-2" && urlFlag("audio2"))) ? silentWav() : null,
     transcribe_recording: (a) => {
       queued.add(String(a.recordingId));
       return newJob(String(a.recordingId));
