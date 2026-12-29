@@ -19,11 +19,13 @@ describe("termsMayBeCut", () => {
 describe("withRestored", () => {
   const terms = (n: number, name = "t") => Array.from({ length: n }, (_, i) => `${name}${i}`);
   it("keeps the terms on the screen and adds the others", () => {
-    expect(withRestored(["a", "b"], ["b", "c"])).toEqual(["a", "b", "c"]);
+    expect(withRestored(["a", "b"], ["b", "c"])).toEqual({ terms: ["a", "b", "c"], left: [] });
   });
-  it("refuses more than Rust would save", () => {
-    expect(withRestored(terms(60), terms(40, "u"))).toHaveLength(100);
-    expect(withRestored(terms(60), terms(41, "u"))).toBeNull();
-    expect(withRestored(terms(100), terms(100))).toHaveLength(100);
+  it("names the terms for which there is no room", () => {
+    expect(withRestored(terms(60), terms(40, "u"))).toMatchObject({ left: [] });
+    const { terms: kept, left } = withRestored(terms(52), terms(50, "u"));
+    expect(kept).toHaveLength(100);
+    expect(left).toEqual(["t50", "t51"]);
+    expect(withRestored(terms(100), terms(100))).toEqual({ terms: terms(100), left: [] });
   });
 });

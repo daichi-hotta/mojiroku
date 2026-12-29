@@ -850,6 +850,7 @@ const ja = {
         applies: "変更は、このあと追加する録音やファイルから使われます。",
         long: "語が多いため、下のほうの語は使われないことがあります",
         newTerm: "新しい用語",
+        left: (terms: string[]) => `用語は100個までのため、次の用語は残せませんでした：${terms.join("、")}`,
         add: "追加",
         edit: (term: string) => `${term}を編集`,
       },

@@ -24,7 +24,7 @@ import {
 import { getDiarizePref } from "@/lib/prefs";
 import type { Route } from "@/lib/app";
 import type { RecordingRow, SearchHit } from "@/lib/types";
-import { canStartTranscription, formatDurationHuman, formatMonth, formatRecordingDay, monthOf, recordingState, recordingTitle } from "@/lib/types";
+import { canStartTranscription, formatDateWeekday, formatDurationHuman, formatMonth, monthOf, recordingState, recordingTitle, startOf } from "@/lib/types";
 import { Button, Chip, ConfirmDialog, MoreMenu, Spinner } from "@/components/ui";
 import { EmptyState, RecordingStateBadge, SourceIcon } from "@/components/composite";
 import { CheckIcon, ChevronDownIcon, ClockIcon, PencilIcon, SearchIcon, TagIcon, TrashIcon, UsersIcon, XIcon } from "@/components/icons";
@@ -631,7 +631,7 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
                       <RecordingStateBadge state={state} />
                     )}
                     <span className="flex items-center gap-2.5">
-                      <span className="text-[12px] text-sub">{formatRecordingDay(r, lang)}</span>
+                      <span className="text-[12px] text-sub">{formatDateWeekday(startOf(r), lang)}</span>
                       <span className="inline-flex items-center gap-1 rounded-full border border-border-2 bg-surface-2 px-2 py-0.5 text-[11px] text-sub tnum">
                         <ClockIcon size={11} />
                         {formatDurationHuman(r.duration_ms, lang)}
