@@ -16,8 +16,8 @@ export function ReplaceRow({ recordingId, segments, query, value, locked, onChan
   /** Why the lines cannot be changed now. */
   locked?: string;
   onChange: (text: string) => void;
-  /** The first line that was replaced, unless the row was closed meanwhile. */
-  onReplaced: (before: string, after: string) => void;
+  /** The lines that were replaced, unless the row was closed meanwhile. */
+  onReplaced: (edits: { before: string; after: string }[]) => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -36,7 +36,7 @@ export function ReplaceRow({ recordingId, segments, query, value, locked, onChan
     try {
       const n = await updateSegmentTexts(recordingId, changes);
       linesReplaced(recordingId, changes);
-      if (!undoing && open.current) onReplaced(changes[0].before, changes[0].after);
+      if (!undoing && open.current) onReplaced(changes);
       const back = changes.map(({ idx, before, after }) => ({ idx, before: after, after: before }));
       if (undoing) toast(t.detail.page.undone(t.detail.page.tabs.transcript), "success");
       else toast(t.detail.find.replaced(n), "success", undo(back));

@@ -193,7 +193,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
     setOffer(null);
   }, []);
   const offerTerms = useCallback(
-    async (at: number | "search", before: string, after: string) => {
+    async (at: number | "search", edits: { before: string; after: string }[]) => {
       closeOffer();
       const run = offerRun.current;
       try {
@@ -201,7 +201,11 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
         // Cohere takes no terms (ADR-0066).
         const model = models.choices.find((m) => m.file === settings.transcription_model.trim());
         if (run !== offerRun.current || model?.engine === "cohere") return;
-        setOffer({ at, terms: newTerms(before, after, settings.dictionary) });
+        // A name at the start of a line, or alone in it, shows only in another line that it is one.
+        for (const { before, after } of edits) {
+          const terms = newTerms(before, after, settings.dictionary);
+          if (terms.length) return setOffer({ at, terms });
+        }
       } catch {
         // Without the settings there is only no offer.
       }
@@ -944,7 +948,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
       // Identical edits leave summaries fresh.
       if (!changed) return;
       const saved = normalizeSegmentText(text);
-      void offerTerms(seg.idx, seg.text, saved);
+      void offerTerms(seg.idx, [{ before: seg.text, after: saved }]);
       // Recheck the recording ID after awaiting.
       setDetail((prev) =>
         prev && prev.recording.id === id
@@ -1845,7 +1849,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
                       value={replacement}
                       locked={processing || starting || generating ? t.detail.needsJobDone : editLock}
                       onChange={setReplacement}
-                      onReplaced={(before, after) => void offerTerms("search", before, after)}
+                      onReplaced={(edits) => void offerTerms("search", edits)}
                       onClose={closeSearch}
                     />
                   )}

@@ -58,6 +58,14 @@ test("Undo takes the offer after Replace all away", async ({ page }) => {
   await expectNoOffer();
 });
 
+test("Replace all offers a name that starts the first line", async ({ page }) => {
+  const { correct, replaceAll, offer } = await openTranscript(page);
+  await correct("QA can run", "Torry can run the checklist on Thursday.");
+  await correct("Then we ship", "Then we ship with Torry.");
+  await replaceAll("Torry", "Tauri");
+  await expect(offer.getByRole("button", { name: "Tauri" })).toBeVisible();
+});
+
 test("a term that cannot be saved stays offered", async ({ page }) => {
   const { correct, offer } = await openTranscript(page);
   await correct("QA can run", "QA can run the Unsaveable on Thursday.");
