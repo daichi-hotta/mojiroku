@@ -233,7 +233,8 @@ export function HistoryView() {
   }, [escapeLeaves]);
 
   return (
-    <div className="mx-auto flex max-w-[840px] flex-col gap-0 px-8 py-8">
+    // Behind the question nothing can change what it is about, not even the keyboard. The dialog is outside.
+    <div inert={pending.length > 0} className="mx-auto flex max-w-[840px] flex-col gap-0 px-8 py-8">
       <h1 className="mb-4 text-[18px] font-bold text-ink">{t.history.title}</h1>
 
       {/* Search bar */}
