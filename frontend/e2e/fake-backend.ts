@@ -366,6 +366,8 @@ export function createHandlers(): Record<string, Handler> {
   // Speakers made by set_segment_new_speaker (they stand in for "no voiceprint" in the core).
   const madeHere = new Set<object>();
   let stored = storedModels();
+  const audioBytes = new Map([["rec-1", 1_412_000_000], ["rec-sync-1", 86_000_000]]);
+  const deletedAudio = new Set<unknown>();
   const runningSummaries = new Map<string, () => void>();
   const runningAsks = new Map<string, () => void>();
   // Saved versions per recording/template, oldest first, like the rows of `summaries` (Issue #287).
@@ -667,6 +669,17 @@ export function createHandlers(): Record<string, Handler> {
       db.recordings = db.recordings.filter((d) => d.recording.id !== a.id);
       return null;
     },
+    // Like the app (Issue #626): the largest first, and refused while a job reads the audio.
+    list_recording_audio: () =>
+      [...audioBytes].filter(([id]) => !deletedAudio.has(id) && find(id)).map(([recordingId, bytes]) => ({ recordingId, bytes })),
+    delete_recording_audio: (a) => {
+      if (!find(a.id)) throw "error.recording.not_found";
+      const reads = (j: Job) => j.recording_id === a.id && !["title", "translate"].includes(j.kind) && ["pending", "running"].includes(j.status);
+      if (db.jobs.some(reads)) throw "error.recording.audio_busy";
+      if (deletedAudio.has(a.id)) return 0;
+      deletedAudio.add(a.id);
+      return audioBytes.get(String(a.id)) ?? 0;
+    },
     rename_recording: (a) => {
       const d = find(a.id);
       if (d) d.recording.title = (a.title as string | null) ?? null;
@@ -676,7 +689,7 @@ export function createHandlers(): Record<string, Handler> {
     // its first meeting from ?series=1.
     // ?audio2=1 gives the interview one too, to carry the volume between recordings (#470).
     recording_audio_src: (a) =>
-      ((a.id === "rec-1" || a.id === "rec-sync-1") && urlFlag("audio")) || (a.id === "rec-2" && urlFlag("audio2")) ? silentWav() : null,
+      !deletedAudio.has(a.id) && ((a.id === "rec-1" || a.id === "rec-sync-1") && urlFlag("audio")) || (a.id === "rec-2" && urlFlag("audio2")) ? silentWav() : null,
     transcribe_recording: (a) => {
       queued.add(String(a.recordingId));
       return newJob(String(a.recordingId));
@@ -1047,7 +1060,7 @@ export function createHandlers(): Record<string, Handler> {
     export_text_file: () => true,
     // The weekly sync is a meeting whose two tracks were kept; the others have no audio.
     recording_audio_exports: (a) => ({
-      kinds: a.id === "rec-1" ? ["mixed", "mic", "system"] : [],
+      kinds: a.id === "rec-1" && !deletedAudio.has(a.id) ? ["mixed", "mic", "system"] : [],
       notWav: false,
     }),
     export_recording_audio: () => true,

@@ -3,6 +3,7 @@
 //! Move heavy work to spawn_blocking.
 
 pub mod ask;
+pub mod audio_storage;
 pub mod export;
 pub mod history;
 pub mod jobs;

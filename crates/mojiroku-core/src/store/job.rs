@@ -148,6 +148,26 @@ impl SqliteStore {
         active_job_row(&conn, recording_id)
     }
 
+    /// Run `f` while no work that uses the audio of this recording waits or runs (Issue #626).
+    ///
+    /// The connection is held until `f` ends, so no job can be queued or started meanwhile.
+    /// `f` must not use the store.
+    pub fn with_unused_audio<T>(&self, recording_id: &str, f: impl FnOnce() -> T) -> Result<T> {
+        let conn = self.conn();
+        let known: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM recordings WHERE id = ?1)",
+            params![recording_id],
+            |r| r.get(0),
+        )?;
+        if !known {
+            return Err(CoreError::Db("error.recording.not_found".into()));
+        }
+        if active_job_row(&conn, recording_id)?.is_some() {
+            return Err(CoreError::Db("error.recording.audio_busy".into()));
+        }
+        Ok(f())
+    }
+
     /// List jobs matching statuses, most recently updated first.
     pub fn list_jobs(&self, statuses: &[&str]) -> Result<Vec<Job>> {
         if statuses.is_empty() {
@@ -269,6 +289,24 @@ mod tests {
             terms: Vec::new(),
             lang: "ja".into(),
         }
+    }
+
+    #[test]
+    fn audio_is_in_use_while_a_job_that_reads_it_waits_or_runs() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.insert_recording_only(&rec("r1")).unwrap();
+        let used = |id: &str| s.with_unused_audio(id, || ()).map_err(|e| e.to_string());
+        assert!(used("r2").unwrap_err().contains("not_found"));
+        s.enqueue_job("t", "r1", TITLE_JOB_KIND, &params()).unwrap();
+        s.enqueue_job("l", "r1", TRANSLATE_JOB_KIND, &params())
+            .unwrap();
+        assert_eq!(used("r1"), Ok(()));
+        s.enqueue_job("j", "r1", "transcribe", &params()).unwrap();
+        assert!(used("r1").unwrap_err().contains("audio_busy"));
+        assert!(s.set_job_running("j").unwrap());
+        assert!(used("r1").unwrap_err().contains("audio_busy"));
+        s.set_job_done("j").unwrap();
+        assert_eq!(used("r1"), Ok(()));
     }
 
     #[test]
