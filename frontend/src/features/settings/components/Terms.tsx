@@ -21,6 +21,15 @@ export const termsMayBeCut = (terms: string[], language: "ja" | "en") => {
   return new TextEncoder().encode(terms.join(separator)).length > 223;
 };
 
+/** As in Rust (MAX_TERMS in settings.rs). */
+const MAX_TERMS = 100;
+
+/** The terms on the screen, which no file has, with those that a backup brought. Null when they are too many together. */
+export const withRestored = (shown: string[], restored: string[]): string[] | null => {
+  const both = [...new Set([...shown, ...restored])];
+  return both.length > MAX_TERMS ? null : both;
+};
+
 const key = (e: KeyboardEvent) => editorKey({ key: e.key, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode });
 
 type Row = { id: number; term: string };
@@ -61,7 +70,10 @@ export function Terms({ visible }: { visible: boolean }) {
         void getSettings().then((s) => {
           if (s.dictionary.length === 0) return;
           setSaved(s);
-          confirmed.current = unread.current ? [...new Set([...confirmed.current, ...s.dictionary])] : s.dictionary;
+          const both = unread.current ? withRestored(confirmed.current, s.dictionary) : s.dictionary;
+          // Too many: what is saved wins, or every later change would be refused.
+          if (both === null) (unread.current = false), setError("error.settings.dictionary_too_long");
+          confirmed.current = both ?? s.dictionary;
           merge(confirmed.current);
         }, setError);
       }),
@@ -72,13 +84,26 @@ export function Terms({ visible }: { visible: boolean }) {
     if (visible) getSettings().then((s) => setSaved((cur) => cur && s), () => {});
   }, [visible]);
 
-  const save = async (next: Row[]) => {
+  // One after the other: after unread settings a change is compared with what the one before it saved.
+  const last = useRef<Promise<unknown>>(Promise.resolve());
+  const save = (next: Row[]): Promise<boolean> => {
     setRows(next);
     setError(null);
-    const after = next.map((r) => r.term);
+    const saving = last.current.then(() => send(terms, next.map((r) => r.term)));
+    last.current = saving;
+    return saving;
+  };
+  const send = async (before: string[], after: string[]) => {
     try {
-      // After unread settings the terms on the screen count, and the saved ones only as what they replace.
-      const dictionary = await changeTerms(unread.current ? (await getSettings()).dictionary : terms, after);
+      let to = after;
+      if (unread.current) {
+        // The terms on the screen count. Saved ones that were never on it, as from a backup, stay.
+        const now = (await getSettings()).dictionary;
+        const known = new Set([...confirmed.current, ...before, ...after]);
+        before = now;
+        to = [...after, ...now.filter((term) => !known.has(term))];
+      }
+      const dictionary = await changeTerms(before, to);
       unread.current = false;
       confirmed.current = dictionary;
       setSaved((cur) => cur && { ...cur, dictionary });

@@ -30,9 +30,14 @@ describe("months of the history", () => {
   const at = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h).toISOString();
 
   it("takes the month in the local zone", () => {
-    expect(monthOf(at(2026, 9, 1, 0))).toBe("2026-09");
-    expect(monthOf(at(2026, 9, 30, 23))).toBe("2026-09");
-    expect(monthOf("")).toBeNull();
+    const file = (created_at: string) => monthOf({ created_at, duration_ms: 3_600_000, source_type: "file" });
+    expect(file(at(2026, 9, 1, 0))).toBe("2026-09");
+    expect(file(at(2026, 9, 30, 23))).toBe("2026-09");
+    expect(file("")).toBeNull();
+  });
+
+  it("files a meeting over midnight under the month in which it began", () => {
+    expect(monthOf({ created_at: at(2026, 11, 1, 0), duration_ms: 40 * 60_000, source_type: "live" })).toBe("2026-10");
   });
 
   it("names a month with its year", () => {
@@ -117,29 +122,36 @@ describe("formatDurationHuman", () => {
 
 describe("formatRecordingSpan (#469)", () => {
   const TZ = "Asia/Tokyo";
+  const NOW = Date.parse("2026-12-26T00:00:00Z");
   // Stopped at 15:04 JST on Thursday, December 24, 2026, after 62 minutes.
   const meeting = { created_at: "2026-12-24T06:04:00Z", duration_ms: 62 * 60_000, source_type: "live" as const };
   it("shows the date, the start and the end of a recording made in the app", () => {
-    expect(formatRecordingSpan(meeting, "ja", TZ)).toBe("12月24日（木） 14:02 – 15:04");
-    expect(formatRecordingSpan(meeting, "en", TZ)).toBe("Thu, Dec 24 2:02 PM – 3:04 PM");
+    expect(formatRecordingSpan(meeting, "ja", TZ, NOW)).toBe("12月24日（木） 14:02 – 15:04");
+    expect(formatRecordingSpan(meeting, "en", TZ, NOW)).toBe("Thu, Dec 24 2:02 PM – 3:04 PM");
     for (const source_type of ["mic", "system"] as const) {
-      expect(formatRecordingSpan({ ...meeting, source_type }, "en", TZ)).toBe("Thu, Dec 24 2:02 PM – 3:04 PM");
+      expect(formatRecordingSpan({ ...meeting, source_type }, "en", TZ, NOW)).toBe("Thu, Dec 24 2:02 PM – 3:04 PM");
     }
   });
   it("uses the date of the start over midnight", () => {
     const late = { created_at: "2026-12-24T15:20:00Z", duration_ms: 40 * 60_000, source_type: "mic" as const };
-    expect(formatRecordingSpan(late, "ja", TZ)).toBe("12月24日（木） 23:40 – 0:20");
-    expect(formatRecordingSpan(late, "en", TZ)).toBe("Thu, Dec 24 11:40 PM – 12:20 AM");
+    expect(formatRecordingSpan(late, "ja", TZ, NOW)).toBe("12月24日（木） 23:40 – 0:20");
+    expect(formatRecordingSpan(late, "en", TZ, NOW)).toBe("Thu, Dec 24 11:40 PM – 12:20 AM");
   });
   it("shows one time within the same minute or for no length", () => {
     const short = { ...meeting, created_at: "2026-12-24T06:04:50Z", duration_ms: 30_000 };
-    expect(formatRecordingSpan(short, "ja", TZ)).toBe("12月24日（木） 15:04");
-    expect(formatRecordingSpan({ ...meeting, duration_ms: 0 }, "en", TZ)).toBe("Thu, Dec 24 3:04 PM");
+    expect(formatRecordingSpan(short, "ja", TZ, NOW)).toBe("12月24日（木） 15:04");
+    expect(formatRecordingSpan({ ...meeting, duration_ms: 0 }, "en", TZ, NOW)).toBe("Thu, Dec 24 3:04 PM");
+  });
+  it("shows the year outside the current one, in the zone of the date", () => {
+    // Half past midnight on January 1, 2027 in Tokyo, still 2026 in UTC.
+    const later = Date.parse("2026-12-31T15:30:00Z");
+    expect(formatRecordingSpan(meeting, "ja", TZ, later)).toBe("2026年12月24日（木） 14:02 – 15:04");
+    expect(formatRecordingSpan(meeting, "en", TZ, later)).toBe("Thu, Dec 24, 2026 2:02 PM – 3:04 PM");
   });
   it("keeps the one time of an imported file", () => {
     const file = { ...meeting, source_type: "file" as const };
-    expect(formatRecordingSpan(file, "ja", TZ)).toBe("12月24日（木） 15:04");
-    expect(formatRecordingSpan(file, "en", TZ)).toBe("Thu, Dec 24 3:04 PM");
+    expect(formatRecordingSpan(file, "ja", TZ, NOW)).toBe("12月24日（木） 15:04");
+    expect(formatRecordingSpan(file, "en", TZ, NOW)).toBe("Thu, Dec 24 3:04 PM");
   });
 });
 

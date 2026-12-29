@@ -610,14 +610,26 @@ export function formatDateTime(iso: string, lang: Lang): string {
 // Default backend titles for untitled mic recordings and meetings.
 const DEFAULT_TITLES = new Set(["録音", "Recording", "会議", "Meeting", "Mac の音声", "Mac audio", "PC の音声", "PC audio"]);
 
-export function recordingTitle(rec: Recording, lang: Lang): string {
+/** For a format: the year of a date outside the current year, and none in it. */
+const otherYear = (d: Date, now: number, timeZone?: string): "numeric" | undefined => {
+  const year = (x: Date | number) => new Intl.DateTimeFormat("en-US", { year: "numeric", timeZone }).format(x);
+  return year(d) === year(now) ? undefined : "numeric";
+};
+
+export function recordingTitle(rec: Recording, lang: Lang, now: number = Date.now()): string {
   const title = rec.title?.trim();
   if (title && !DEFAULT_TITLES.has(title)) return title;
   const f = dicts[lang].format;
   const d = new Date(rec.created_at);
   const when = Number.isNaN(d.getTime())
     ? rec.created_at
-    : d.toLocaleString(bcp47(lang), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    : d.toLocaleString(bcp47(lang), {
+        year: otherYear(d, now),
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
   return f.untitledTitle(f.sourceKind[rec.source_type] ?? f.sourceKind.file, when);
 }
 
@@ -625,24 +637,30 @@ export function recordingTitle(rec: Recording, lang: Lang): string {
 export function formatDateWeekday(iso: string, lang: Lang, now: number = Date.now()): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  const otherYear = d.getFullYear() !== new Date(now).getFullYear();
+  const year = otherYear(d, now);
   if (lang === "ja") {
     const wd = d.toLocaleDateString("ja-JP", { weekday: "short" });
-    return `${otherYear ? `${d.getFullYear()}年` : ""}${d.getMonth() + 1}月${d.getDate()}日（${wd}）`;
+    return `${year ? `${d.getFullYear()}年` : ""}${d.getMonth() + 1}月${d.getDate()}日（${wd}）`;
   }
   return d.toLocaleDateString(bcp47(lang), {
     weekday: "short",
     month: "short",
     day: "numeric",
-    year: otherYear ? "numeric" : undefined,
+    year,
   });
 }
 
-/** The month of a date in the local zone, such as 2026-09. Null for an unreadable date. */
-export function monthOf(iso: string): string | null {
-  const d = new Date(iso);
+/** The month in which a recording began, in the local zone, such as 2026-09. Null for an unreadable date. */
+export function monthOf(rec: Pick<Recording, "created_at" | "duration_ms" | "source_type">): string | null {
+  const d = recordingStart(rec);
   if (Number.isNaN(d.getTime())) return null;
   return `${d.getFullYear().toString().padStart(4, "0")}-${(d.getMonth() + 1).toString().padStart(2, "0")}`;
+}
+
+/** The day on which a recording began, as in its header. */
+export function formatRecordingDay(rec: Pick<Recording, "created_at" | "duration_ms" | "source_type">, lang: Lang): string {
+  const d = recordingStart(rec);
+  return Number.isNaN(d.getTime()) ? rec.created_at : formatDateWeekday(d.toISOString(), lang);
 }
 
 /** The name of a month from `monthOf`. */
@@ -687,6 +705,7 @@ export function formatRecordingSpan(
   rec: Pick<Recording, "created_at" | "duration_ms" | "source_type">,
   lang: Lang,
   timeZone?: string,
+  now: number = Date.now(),
 ): string {
   const end = new Date(rec.created_at);
   if (Number.isNaN(end.getTime())) return rec.created_at;
@@ -695,14 +714,15 @@ export function formatRecordingSpan(
   const time = (d: Date) =>
     d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit", timeZone }).replace(/ /g, " ");
   let date: string;
+  const year = otherYear(start, now, timeZone);
   if (lang === "ja") {
     const part = (type: string) =>
-      new Intl.DateTimeFormat(locale, { month: "numeric", day: "numeric", weekday: "short", timeZone })
+      new Intl.DateTimeFormat(locale, { year: "numeric", month: "numeric", day: "numeric", weekday: "short", timeZone })
         .formatToParts(start)
         .find((p) => p.type === type)?.value;
-    date = `${part("month")}月${part("day")}日（${part("weekday")}）`;
+    date = `${year ? `${part("year")}年` : ""}${part("month")}月${part("day")}日（${part("weekday")}）`;
   } else {
-    date = start.toLocaleDateString(locale, { weekday: "short", month: "short", day: "numeric", timeZone });
+    date = start.toLocaleDateString(locale, { weekday: "short", month: "short", day: "numeric", year, timeZone });
   }
   const from = time(start);
   const to = time(end);

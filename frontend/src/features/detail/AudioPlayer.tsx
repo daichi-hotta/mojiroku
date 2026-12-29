@@ -133,11 +133,15 @@ function SourceAudioPlayer({
     setPlayingState(v);
     onPlayingChange?.(v);
   };
-  // Set once something has moved the player, because only then is its place one of the user.
+  // Until the user plays or seeks, the page is not told of a position, and none is saved.
+  const played = useRef(false);
+  const sought = useRef(false);
+  // Before that the player stands at 0, whatever the saved place is.
+  const loaded = useRef(false);
   const place = useRef<{ ms: number; durationMs: number } | null>(null);
   const savedAt = useRef(0);
   const savePlace = () => {
-    if (!recordingId || !place.current) return;
+    if (!recordingId || !place.current || !loaded.current) return;
     const { ms, durationMs } = place.current;
     savedAt.current = ms;
     setPlayerPlace(recordingId, ms >= PLACE_MARGIN_MS && ms <= durationMs - PLACE_MARGIN_MS ? ms : null);
@@ -148,17 +152,19 @@ function SourceAudioPlayer({
 
   const setCurrentMs = (ms: number) => {
     setCurrentMsState(ms);
+    if (!played.current && !sought.current) return;
     onTime?.(ms);
     place.current = { ms, durationMs };
     if (Math.abs(ms - savedAt.current) >= PLACE_EVERY_MS) savePlace();
   };
-  // Unless a click on a line was faster.
   const goToSavedPlace = (a: HTMLAudioElement) => {
+    loaded.current = true;
     const ms = recordingId ? getPlayerPlace(recordingId) : null;
-    if (ms === null || a.currentTime > 0 || !(ms < a.duration * 1000)) return;
+    // A click on a line was faster, or the file is another one.
+    if (ms === null || sought.current || !(ms < a.duration * 1000)) return;
     a.currentTime = ms / 1000;
-    setCurrentMsState(ms);
-    onTime?.(ms);
+    savedAt.current = ms;
+    setCurrentMs(ms);
   };
 
   const readDuration = (audio: HTMLAudioElement) => {
@@ -167,6 +173,7 @@ function SourceAudioPlayer({
   };
 
   const resetMedia = () => {
+    loaded.current = false;
     setMediaDurationMs(null);
     setPlaying(false);
     setCurrentMsState(0);
@@ -191,6 +198,7 @@ function SourceAudioPlayer({
     const a = audioRef.current;
     if (!a) return;
     const clamped = Math.max(0, durationMs > 0 ? Math.min(ms, durationMs) : ms);
+    sought.current = true;
     a.currentTime = clamped / 1000;
     setCurrentMs(clamped);
     if (play && a.paused) start(a);
@@ -280,7 +288,10 @@ function SourceAudioPlayer({
         onEmptied={resetMedia}
         onError={resetMedia}
         onTimeUpdate={(e) => followPlayback(e.currentTarget)}
-        onPlay={() => setPlaying(true)}
+        onPlay={() => {
+          played.current = true;
+          setPlaying(true);
+        }}
         onPause={(e) => {
           setPlaying(false);
           // The last report of the position can be a moment old.
