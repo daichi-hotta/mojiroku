@@ -50,11 +50,13 @@ pub(crate) fn delete_recording(
     if !is_recording_id(&id) {
         return Err("error.recording.not_found".to_string());
     }
-    // No job may go on with only a part of the tracks if a file stays.
+    let rec_dir = resolve_recordings_dir(&app)?;
+    super::audio_storage::entries(&rec_dir)?; // An unreadable folder changes nothing.
+                                              // No job may go on with only a part of the tracks if a file stays.
     if let Some(job) = store.active_job_for_recording(&id).map_err(core_err)? {
         queue.cancel(&store, &job.id).map_err(core_err)?;
     }
-    super::audio_storage::delete_audio(&resolve_recordings_dir(&app)?, &id)?;
+    super::audio_storage::delete_audio(&rec_dir, &id)?;
     store.delete_recording(&id).map_err(|e| e.to_string())?;
     // Minutes that are being made have nowhere to go now.
     app.state::<super::transcription::SummarizeCancels>()

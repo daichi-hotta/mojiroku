@@ -47,6 +47,16 @@ test("it stops a recording of the microphone, and is locked while that is saved"
   expect(await calls("start_meeting_recording")).toEqual([]);
 });
 
+test("it leaves the microphone out when Home does, and after the permission was missing", async ({ page }) => {
+  const { click, calls } = await open(page, "denied=1");
+  await page.getByRole("switch", { name: "Leave my voice out" }).click();
+  await click(true);
+  await expect(page.getByRole("switch", { name: "Leave my voice out" })).toHaveCount(0);
+  await page.evaluate(() => window.__e2e!.emit("e2e://grant", null));
+  await click(true);
+  await expect.poll(() => calls("start_meeting_recording")).toEqual([{ withoutMic: true }]);
+});
+
 test("without the permission the meeting screen explains it", async ({ page }) => {
   const { click, calls, entry } = await open(page, "denied=1");
   await click(true);

@@ -1158,8 +1158,11 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
     } catch (e) {
       toast(translateError(e, t), "error");
       setDeleting(false);
-      // A part of the audio can be gone.
-      readAudio();
+      // A part of the audio can be gone, and a job that needed it was stopped.
+      if (job) {
+        reloadDetail();
+        refreshRecents();
+      } else readAudio();
     }
   };
 
@@ -1389,7 +1392,9 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
   ) : null;
 
   const transcribeButton = lacksAudio("transcribe") ? (
-    <span className="text-[12px] text-muted">{t.detail.share.audioMissing}</span>
+    <span className="text-[12px] text-muted">
+      {hasAudioFile ? translateError("error.job.no_pertrack", t) : t.detail.share.audioMissing}
+    </span>
   ) : (
     <button
       onClick={() => void startTranscribe()}

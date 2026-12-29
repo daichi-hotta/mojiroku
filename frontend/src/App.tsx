@@ -309,6 +309,11 @@ function App() {
   useEffect(() => {
     if (route.view !== "meeting") deniedRef.current = { title: null, withoutMic: false, guests: [] };
   }, [route.view]);
+  // Here and not on Home, because the menu bar icon follows the switch too.
+  const [withoutMic, setWithoutMic] = useState(false);
+  useEffect(() => {
+    if (route.view !== "home") setWithoutMic(false);
+  }, [route.view]);
   /** The state of the captions and the translation for a recording that has just started. */
   const begin = useCallback((language: TranslationTarget | null, next: Omit<MeetingState, "status" | "startedAt">) => {
     setMeetingLanguage(language);
@@ -425,11 +430,13 @@ function App() {
     }
   }, [toast, refreshRecents, navigate, t]);
 
-  // The menu bar icon starts and stops a recording too (#630). A click that no longer fits does nothing.
+  // The menu bar icon starts and stops a recording too (#630). A click that no longer fits does nothing. It
+  // starts what the screen in front would: with the switch of Home, or the meeting that waits for the permission.
   useTrayRecord((start) => {
     if (!start) return void stopMeeting();
     if (meetingRef.current.status !== "idle") return;
-    void startMeeting().then((result) => {
+    const denied = deniedRef.current;
+    void startMeeting(denied.title, denied.withoutMic || withoutMic, denied.guests).then((result) => {
       if (result === "started" || result === "denied") navigate({ view: "meeting" });
     });
   });
@@ -561,7 +568,7 @@ function App() {
   return (
     <I18nCtx.Provider value={{ lang, t: dicts[lang], setLang }}>
     <AppCtx.Provider
-      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, startMic, silencedCount, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, setMeetingParticipants, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
+      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, startMic, silencedCount, withoutMic, setWithoutMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, setMeetingParticipants, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
     >
       <div className="flex h-screen w-screen overflow-hidden bg-bg text-body">
         <Sidebar recents={recents} activeJobIds={activeJobIds} />

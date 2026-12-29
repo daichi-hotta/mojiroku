@@ -127,9 +127,10 @@ export function replacedTerms(edits: { before: string; after: string }[], words:
   const places = edits.flatMap(({ before }) =>
     placesOf(before, words).map(([start, end]) => ({ above: before.slice(0, start), below: before.slice(end), line: before })),
   );
-  // Next to Japanese, or a space away from it in a line with hiragana: an English line can name 「田中」 too.
+  // Next to Japanese, or a space away from it in a Japanese line. An English line can name 「田中」 too, so that is one
+  // with hiragana or without other Latin words.
   const inJapanese = ({ above, below, line }: (typeof places)[number]) => {
-    const near = (text: string) => (HIRAGANA.test(line) ? text.trim() : text);
+    const near = (text: string) => (HIRAGANA.test(line) || !/\p{Script=Latin}/u.test(above + below) ? text.trim() : text);
     return JAPANESE_END.test(near(above)) || JAPANESE_START.test(near(below));
   };
   const japanese = EAST_ASIAN.test(typed) || places.some(inJapanese);

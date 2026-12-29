@@ -119,6 +119,9 @@ export interface AppApi {
   meetingLanguage: TranslationTarget | null;
   /** Follows a language change of the running meeting, and moves the translation target off it. */
   applyMeetingLanguage: (language: TranslationTarget) => void;
+  /** The switch on Home that leaves the mic out. It goes back when Home is left. */
+  withoutMic: boolean;
+  setWithoutMic: (withoutMic: boolean) => void;
   /** Check permissions before capturing system and mic audio. */
   /** Use the supplied title when saving. */
   /** Only home sets withoutMic for system audio alone. */

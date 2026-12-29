@@ -79,6 +79,7 @@ describe("replacedTerms", () => {
   it("offers the typed name wherever the lines have it", () => {
     expect(replace(["Torry said so.", "I like Torry."], "Torry", "Tauri")).toEqual(["Tauri"]);
     expect(replace(["Github is down."], "Github", "GitHub")).toEqual(["GitHub"]);
+    expect(replace(["kubernates 設定完了"], "kubernates", "kubernetes")).toEqual(["kubernetes"]);
     expect(replace(["Ask Dr. Kin"], "Kin", "Kim")).toEqual(["Kim"]);
     expect(replace(["Torry、明日から使います"], "Torry", "Tauri")).toEqual(["Tauri"]);
     expect(replaceAll(["Torryを使う"], "torry ", "tauri")).toEqual(["tauri"]);

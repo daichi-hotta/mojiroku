@@ -116,6 +116,9 @@ export function HistoryView() {
       setPending(null);
     } catch (e) {
       toast(translateError(e, t), "error");
+      // Its job was stopped.
+      void load(query);
+      refreshRecents();
     } finally {
       setDeleting(false);
     }
@@ -158,8 +161,9 @@ export function HistoryView() {
       if (transcribing) return;
       setTranscribing(id);
       try {
-        if (!audioServes("transcribe", source_type, await recordingAudioExports(id))) {
-          toast(t.detail.share.audioMissing, "error");
+        const audio = await recordingAudioExports(id);
+        if (!audioServes("transcribe", source_type, audio)) {
+          toast(audio.kinds.length ? translateError("error.job.no_pertrack", t) : t.detail.share.audioMissing, "error");
           return;
         }
         await transcribeRecording(id, getDiarizePref());
