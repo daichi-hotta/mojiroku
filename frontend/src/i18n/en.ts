@@ -143,6 +143,15 @@ const en: Dict = {
     deleteConfirmTitle: "Delete this recording?",
     deleteConfirmBody: (title: string) =>
       `“${title}”, along with its transcript and summaries, will be deleted. This cannot be undone.`,
+    select: "Select",
+    selectAll: "Select all",
+    selectDone: "Done",
+    chosen: (n: number) => `${n} selected`,
+    deleteManyTitle: (n: number) => `Delete ${n} recordings?`,
+    deleteManyBody: (n: number) =>
+      `${n} recordings, along with their transcripts and summaries, will be deleted. This cannot be undone.`,
+    deleteLeft: (n: number, reason: string) =>
+      `${n === 1 ? "1 recording" : `${n} recordings`} could not be deleted. First reason: ${reason}`,
   },
 
   setup: {
