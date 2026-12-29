@@ -141,6 +141,14 @@ const ja = {
     deleteConfirmTitle: "録音を削除しますか？",
     deleteConfirmBody: (title: string) =>
       `『${title}』と、その文字起こし・要約をすべて削除します。元に戻せません。`,
+    // Choosing several recordings (#637).
+    select: "選択",
+    selectAll: "すべて選択",
+    selectDone: "完了",
+    chosen: (n: number) => `${n}件を選択中`,
+    deleteManyTitle: (n: number) => `${n}件の録音を削除しますか？`,
+    deleteManyBody: (n: number) => `${n}件の録音と、その文字起こし・要約をすべて削除します。元に戻せません。`,
+    deleteLeft: (n: number, reason: string) => `${n}件を削除できませんでした。最初の理由：${reason}`,
   },
 
   // Initial model setup (#112).
