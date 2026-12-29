@@ -16,12 +16,11 @@ const startMeeting = async (page: Page, flags = "") => {
   await expect(box(page)).toBeFocused();
 };
 
-test("a note is saved while the user writes, and when they leave at once", async ({ page }) => {
+test("a note is saved while the user writes, and is there again after another tab", async ({ page }) => {
   await openNote(page, "note=1");
   await expect(box(page)).toHaveValue("Ask for the price again\nhttps://example.com");
   await box(page).fill("First");
   await expect(page.getByRole("status").getByText("Saved")).toBeVisible();
-  // Leaves before the save.
   await box(page).fill("Second");
   await page.getByRole("main").getByRole("button", { name: "Transcript", exact: true }).click();
   await page.getByRole("main").getByRole("button", { name: "Note", exact: true }).click();
@@ -67,4 +66,43 @@ test("when nothing was recorded, the note can still be copied", async ({ page, c
   await page.getByRole("button", { name: "Stop & save" }).click();
   await page.getByRole("button", { name: "Copy the note" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("Ask for the price again");
+});
+
+test("a note that Stop could not save is on the page of the recording and is saved there", async ({ page }) => {
+  await startMeeting(page, "notefails=1");
+  await box(page).fill("Ask for the price again");
+  await page.getByRole("button", { name: "Stop & save" }).click();
+  await expect(page.getByText(/The note could not be saved/)).toBeVisible();
+  await page.getByRole("main").getByRole("button", { name: "Note", exact: true }).click();
+  await expect(box(page)).toHaveValue("Ask for the price again");
+  await expect.poll(() => saves(page)).toEqual([{ recordingId: "rec-2", content: "Ask for the price again" }]);
+});
+
+test("when copying the note fails, it can be copied again", async ({ page }) => {
+  await page.addInitScript(() => {
+    const written: string[] = [];
+    Object.assign(window, { written });
+    let fails = true;
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async (text: string) => { if (fails) { fails = false; throw "refused"; } written.push(text); } },
+    });
+  });
+  await startMeeting(page, "failstop=1");
+  await box(page).fill("Ask for the price again");
+  await page.getByRole("button", { name: "Stop & save" }).click();
+  await page.getByRole("button", { name: "Copy the note" }).click();
+  await expect(page.getByText("Copying failed: refused")).toBeVisible();
+  await page.getByRole("button", { name: "Copy the note" }).click();
+  await expect(page.getByText("Copied")).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { written: string[] }).written)).toEqual(["Ask for the price again"]);
+});
+
+test("a text over the limit is cut with a message, also during the meeting", async ({ page }) => {
+  await startMeeting(page);
+  await box(page).fill("a".repeat(19_999));
+  await expect(page.getByText("A note can have up to 20,000 characters")).toHaveCount(0);
+  await box(page).press("End");
+  await page.keyboard.insertText("bcd");
+  await expect(box(page)).toHaveValue(/ab$/);
+  await expect(page.getByText("A note can have up to 20,000 characters")).toBeVisible();
 });

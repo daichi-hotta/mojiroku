@@ -117,6 +117,8 @@ export interface StartJobResult {
   recording_id: string;
   /** No job ID for audio-only saves. */
   job_id: string | null;
+  /** Why the note of the user was not saved with the recording (#644). */
+  note_error?: string;
 }
 
 /** Background title generation after transcription (#4). */

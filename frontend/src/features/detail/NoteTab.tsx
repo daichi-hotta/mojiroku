@@ -4,29 +4,25 @@ import { useApp } from "@/lib/app";
 import { MAX_NOTE_CHARS, noteIsSaved, readNote, saveNote, writeNote } from "@/lib/notes";
 import { translateError, useI18n } from "@/i18n";
 
-const SAVE_AFTER_MS = 600;
-
 export function NoteTab({ recordingId }: { recordingId: string }) {
   const { toast } = useApp();
   const { t } = useI18n();
   // Null until read. A note that cannot be read shows no field, so that nothing replaces it.
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [state, setState] = useState<"unchanged" | "writing" | "saved">("unchanged");
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [saved, setSaved] = useState(false);
   const mounted = useRef(true);
   // For a save that fails after the user left. The text is still here when they come back.
   const failed = useRef((_: unknown) => {});
   failed.current = (e) => toast(`${t.note.notSaved}: ${translateError(e, t)}`, "error");
 
   const save = useCallback(async () => {
-    clearTimeout(timer.current);
     if (noteIsSaved(recordingId)) return;
     try {
       await saveNote(recordingId);
       if (!mounted.current) return;
       setError(null);
-      if (noteIsSaved(recordingId)) setState("saved");
+      setSaved(true);
     } catch (e) {
       if (mounted.current) setError(e);
       else failed.current(e);
@@ -79,16 +75,14 @@ export function NoteTab({ recordingId }: { recordingId: string }) {
             maxLength={MAX_NOTE_CHARS}
             onChange={(e) => {
               setText(e.target.value);
-              setState("writing");
+              // At once, because the app can quit at any time. While one save runs, the next takes the last text.
               writeNote(recordingId, e.target.value);
-              clearTimeout(timer.current);
-              timer.current = setTimeout(() => void save(), SAVE_AFTER_MS);
+              void save();
             }}
-            onBlur={() => void save()}
             className="block h-[52vh] min-h-40 w-full resize-y rounded-card border border-border-3 bg-surface px-5 py-4 text-[15px] leading-7 text-ink placeholder:text-faint"
           />
           <p role="status" className="mt-2 min-h-4 text-[12px] text-muted">
-            {text.length >= MAX_NOTE_CHARS ? t.note.full : error === null && state === "saved" ? t.note.saved : ""}
+            {text.length >= MAX_NOTE_CHARS ? t.note.full : error === null && saved ? t.note.saved : ""}
           </p>
         </>
       )}

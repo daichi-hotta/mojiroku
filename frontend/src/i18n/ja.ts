@@ -373,6 +373,8 @@ const ja = {
     readFailed: "メモを読めませんでした",
     full: "メモは 20,000 文字までです",
     copy: "メモをコピー",
+    copied: "コピーしました",
+    copyFailed: (e: string) => `コピーに失敗しました: ${e}`,
   },
   update: {
     newVersion: (version: string) => `新しいバージョン ${version}`,

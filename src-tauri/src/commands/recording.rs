@@ -318,6 +318,8 @@ pub(crate) async fn stop_mic_recording(
     record_only: bool,
     // Who took part (Issue #489). A list the store refuses is dropped, not an error.
     participants: Option<Vec<String>>,
+    // What the user wrote during the recording (Issue #644).
+    note: Option<String>,
 ) -> Result<StartJobResult, String> {
     let translations = translations.unwrap_or_default();
     validate_live_translations(&translations)
@@ -390,6 +392,7 @@ pub(crate) async fn stop_mic_recording(
         &captions,
         &switches,
         &participants.unwrap_or_default(),
+        note.as_deref().unwrap_or_default(),
     )
 }
 
@@ -430,6 +433,8 @@ pub(crate) fn set_recording_note(
     recording_id: String,
     content: String,
 ) -> Result<(), String> {
+    // Quitting waits for the last words.
+    let _saving = crate::saving::begin();
     store.set_note(&recording_id, &content).map_err(core_err)
 }
 
@@ -536,6 +541,8 @@ pub(crate) async fn stop_meeting_recording(
     record_only: Option<bool>,
     // Who took part (Issue #489). A list the store refuses is dropped, not an error.
     participants: Option<Vec<String>>,
+    // What the user wrote during the recording (Issue #644).
+    note: Option<String>,
 ) -> Result<StartJobResult, String> {
     let translations = translations.unwrap_or_default();
     validate_live_translations(&translations)
@@ -723,6 +730,7 @@ pub(crate) async fn stop_meeting_recording(
         &captions,
         &switches,
         &participants.unwrap_or_default(),
+        note.as_deref().unwrap_or_default(),
     )
 }
 

@@ -5,7 +5,7 @@ import { cx } from "@/lib/cx";
 import { clearJobStart, markJobStart, markStageStart } from "@/lib/jobClock";
 import { isJobShown } from "@/lib/jobFocus";
 import { longRecordingAction } from "@/lib/longRecording";
-import { saveNote, writeNote } from "@/lib/notes";
+import { writeNote } from "@/lib/notes";
 import { copyText } from "@/lib/share";
 import { finishParticipants, type ParticipantList } from "@/lib/participants";
 import {
@@ -198,16 +198,14 @@ function App() {
   }, []);
 
   // Switch immediately and patch only language on fresh settings.
-  const setLang = useCallback((next: Locale) => {
+  const setLang = useCallback(async (next: Locale) => {
     setLangState(next);
-    void (async () => {
-      try {
-        const cur = await getSettings();
-        await setSettings({ ...cur, language: next });
-      } catch {
-        /* If saving fails, the old locale returns on restart. */
-      }
-    })();
+    try {
+      const cur = await getSettings();
+      await setSettings({ ...cur, language: next });
+    } catch {
+      /* If saving fails, the old locale returns on restart. */
+    }
   }, []);
 
   const navigate = useCallback((next: Route) => {
@@ -409,13 +407,13 @@ function App() {
     const stay = () => micOnly && routeRef.current.view !== "recording";
     try {
       const res = await (micOnly
-        ? stopMicRecording(micOnly.diarize, title, translations, recordOnly, participants.names)
-        : stopMeetingRecording(title, translations, recordOnly, participants.names));
+        ? stopMicRecording(micOnly.diarize, title, translations, recordOnly, participants.names, note)
+        : stopMeetingRecording(title, translations, recordOnly, participants.names, note));
       if (participants.refused) toast(t.participants.notSaved(participants.refused), "error");
-      if (note.trim()) {
+      if (res.note_error) {
+        // The page of the recording has the text and saves it again.
         writeNote(res.recording_id, note);
-        // The page of the recording still has the text and offers to save it again.
-        saveNote(res.recording_id).catch((e) => toast(`${t.note.notSaved}: ${translateError(e, t)}`, "error"));
+        toast(`${t.note.notSaved}: ${translateError(res.note_error, t)}`, "error");
       }
       setMeeting({ status: "idle", startedAt: null, title: null });
       refreshRecents();
@@ -432,7 +430,15 @@ function App() {
         return;
       }
       // Without a recording the note has no place, but the user can still take it.
-      const copy = { label: t.note.copy, onClick: () => void copyText(note), keep: true };
+      const copy: ToastAction = {
+        label: t.note.copy,
+        keep: true,
+        onClick: () =>
+          void copyText(note).then(
+            () => toast(t.note.copied, "success"),
+            (error) => toast(t.note.copyFailed(String(error)), "error", copy),
+          ),
+      };
       toast(translateError(e, t), "error", note.trim() ? copy : undefined);
       setMeeting({ status: "idle", startedAt: null, title: null });
       if (!stay()) navigate({ view: "home" });
@@ -588,7 +594,7 @@ function App() {
       {/* A dialog makes this part unreachable (components/ui.tsx). */}
       <div id="mj-app" className="flex h-screen w-screen overflow-hidden bg-bg text-body">
         <Sidebar recents={recents} activeJobIds={activeJobIds} />
-        <main id="mj-main" tabIndex={-1} className="relative outline-none min-w-0 flex-1 overflow-y-auto">
+        <main id="mj-main" className="relative outline-none min-w-0 flex-1 overflow-y-auto">
           <Router route={route} />
         </main>
       </div>

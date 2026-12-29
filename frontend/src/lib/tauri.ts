@@ -89,6 +89,7 @@ export const stopMicRecording = (
   translations: SavedLiveTranslation[] = [],
   recordOnly = false,
   participants: string[] = [],
+  note = "",
 ) =>
   invoke<StartJobResult>("stop_mic_recording", {
     diarize,
@@ -96,6 +97,7 @@ export const stopMicRecording = (
     translations,
     recordOnly,
     participants,
+    note,
   });
 
 /** Generate summaries locally or via a provider. With `automatic`, only with the local AI: otherwise it
@@ -532,8 +534,9 @@ export const stopMeetingRecording = (
   translations: SavedLiveTranslation[] = [],
   recordOnly = false,
   participants: string[] = [],
+  note = "",
 ) =>
-  invoke<StartJobResult>("stop_meeting_recording", { title: title ?? null, translations, recordOnly, participants });
+  invoke<StartJobResult>("stop_meeting_recording", { title: title ?? null, translations, recordOnly, participants, note });
 
 export const listLiveTranslations = (id: string) =>
   invoke<SavedLiveTranslation[]>("list_live_translations", { id });

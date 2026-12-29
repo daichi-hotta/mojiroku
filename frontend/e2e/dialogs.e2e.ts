@@ -19,6 +19,25 @@ test("after a question from a menu, the keyboard is at the menu again", async ({
   await expect(page.getByRole("main")).toBeFocused();
 });
 
+test("after a recording was deleted on its page, the history has the keyboard", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Weekly product sync 32 min" }).click();
+  await page.getByRole("main").getByRole("button", { name: "More" }).press("Enter");
+  await page.getByRole("menuitem", { name: "Delete", exact: true }).press("Enter");
+  await page.getByRole("dialog").getByRole("button", { name: /Delete/ }).press("Enter");
+  await expect(page.getByRole("heading", { name: "History" })).toBeVisible();
+  await expect(page.getByRole("main")).toBeFocused();
+});
+
+test("a click beside a field does not give the focus to the page", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Weekly product sync 32 min" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Add participants" }).click();
+  await page.getByRole("combobox", { name: "Add a participant" }).fill("Ki");
+  await page.getByRole("dialog", { name: "Participants" }).getByText("Participants", { exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Participants" })).toBeVisible();
+});
+
 test("only the question in front of the settings of dictation can be reached", async ({ page }) => {
   await page.goto("/?dictation=1&allowed=1&dictated=1");
   await page.getByRole("navigation").getByRole("button", { name: /^Dictation/ }).click();

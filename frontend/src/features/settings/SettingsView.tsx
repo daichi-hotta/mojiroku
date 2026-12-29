@@ -152,7 +152,7 @@ function GeneralSection({ visible }: { visible: boolean }) {
         <SelectRow
           title={t.settings.language.uiLabel}
           value={lang}
-          onChange={(v) => setLang(v as "ja" | "en")}
+          onChange={(v) => void setLang(v as "ja" | "en").then(() => setSaves((n) => n + 1))}
           options={[
             { value: "ja", label: t.settings.language.names.ja },
             { value: "en", label: t.settings.language.names.en },

@@ -67,7 +67,8 @@ pub(crate) fn plugin() -> TauriPlugin<Wry> {
         .with_handler(|app, keys, event| {
             let [dictates, records] = registered();
             let pressed = event.state == ShortcutState::Pressed;
-            if pressed && answers_the_settings(app) {
+            let ends = dictates.as_ref() == Some(keys) && dictation::runs(app);
+            if pressed && !ends && answers_the_settings(app) {
                 let _ = app.emit("shortcuts://pressed", notation(keys));
             } else if dictates.as_ref() == Some(keys) {
                 dictation::follow_keys(app, pressed, Instant::now());

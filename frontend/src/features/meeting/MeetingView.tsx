@@ -336,6 +336,9 @@ export function MeetingView() {
             disabled={!capturing}
             className="block h-24 max-h-[40vh] min-h-16 w-full resize-y rounded-ctl border border-border-3 bg-surface px-3.5 py-2.5 text-[14px] leading-6 text-ink placeholder:text-faint disabled:opacity-60"
           />
+          {(meeting.note?.length ?? 0) >= MAX_NOTE_CHARS && (
+            <p role="status" className="mt-1.5 text-[12px] text-muted">{t.note.full}</p>
+          )}
         </div>
       )}
 

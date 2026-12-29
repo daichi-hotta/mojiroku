@@ -2019,8 +2019,8 @@
         { "fill": "role=textbox[name=\"Note\"]", "value": "Ask for the price again" },
         { "click": "main >> role=button[name=\"Stop & save\"]" }
       ],
-      "commands": ["stop_meeting_recording", "set_recording_note"],
-      "args": { "set_recording_note": { "recordingId": "rec-new", "content": "Ask for the price again" } }
+      "commands": ["stop_meeting_recording"],
+      "args": { "stop_meeting_recording": { "note": "Ask for the price again" } }
     },
     {
       "id": "meeting.participants-suggestion",

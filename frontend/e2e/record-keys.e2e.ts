@@ -44,6 +44,14 @@ test("the note goes when a later save got the keys after all", async ({ page }) 
   await expect(page.getByText(refused)).toHaveCount(0);
 });
 
+test("a change of the language gets the keys again too", async ({ page }) => {
+  await open(page, "recordkeystaken=once");
+  await expect(page.getByText(refused)).toBeVisible();
+  await page.getByRole("combobox").filter({ hasText: "日本語" }).first().selectOption("ja");
+  await expect(page.getByRole("heading", { name: "設定" }).first()).toBeVisible();
+  await expect(page.getByText("このキーは使えないため、押しても録音は始まりません。ほかのキーを選んでください。")).toHaveCount(0);
+});
+
 test("a choice whose save failed goes, and a newer one stays", async ({ page }) => {
   const list = await open(page, "nosave=1");
   await list.selectOption("Control+Alt+KeyR");

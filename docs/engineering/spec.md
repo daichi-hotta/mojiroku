@@ -76,7 +76,7 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 
 `recording_notes` (schema v18, #644) keeps what the user wrote by hand to a recording, up to 20,000 characters, as it was written. `get_recording_note` reads it (empty without one), `set_recording_note` replaces it, and a text of only white space removes it. Transcribing or telling speakers apart again keeps it; deleting the recording deletes it. The note stays on this computer: no AI, no MCP client, no search and no export reads it.
 
-While a recording runs, the app holds the note and saves it right after Stop. On the page of the recording it is saved while the user writes.
+While a recording runs, the screen holds the note, and the commands that stop it save it with the recording. A note that they could not save is still on the page of the recording, which saves while the user writes.
 
 ### Action items
 

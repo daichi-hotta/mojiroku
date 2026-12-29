@@ -295,7 +295,8 @@ fn register(app: &AppHandle, settings: &Settings) -> Result<(), String> {
     if let Some(key) = HeldKey::parse(&settings.dictation_shortcut) {
         let dictation = app.clone();
         held_key::watch(app, key, move |change, at| {
-            if change != Change::Pressed || !shortcuts::answers_the_settings(&dictation) {
+            let starts = change == Change::Pressed && !runs(&dictation);
+            if !starts || !shortcuts::answers_the_settings(&dictation) {
                 follow(&dictation, change, at);
             }
         });
@@ -304,6 +305,13 @@ fn register(app: &AppHandle, settings: &Settings) -> Result<(), String> {
     let shortcut = key_combination(&settings.dictation_shortcut)
         .ok_or_else(|| "error.dictation.keys".to_string())?;
     shortcuts::replace(app, Purpose::Dictation, Some(shortcut))
+}
+
+/// A dictation is recorded. Its keys end it, also while the settings ask for others.
+pub(crate) fn runs(app: &AppHandle) -> bool {
+    let state = app.state::<DictationState>();
+    let key = state.key.lock().unwrap();
+    key.is_some()
 }
 
 fn follow(app: &AppHandle, change: Change, at: Instant) {

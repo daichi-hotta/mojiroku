@@ -344,6 +344,13 @@ export function createHandlers(): Record<string, Handler> {
       participants.delete(id);
     }
   };
+  const saveNoteOnStop = (note: unknown) => {
+    if (!String(note ?? "").trim()) return {};
+    // rec-2 has a page to go to.
+    if (urlFlag("notefails") && db.noteSaves++ === 0) return { recording_id: "rec-2", note_error: "fake: no space left" };
+    notes.set("rec-new", String(note));
+    return {};
+  };
   const claudeStatus = () => ({
     desktop:
       db.claudeDesktop || (urlFlag("staleclaude") && !db.claudeRefused)
@@ -481,7 +488,7 @@ export function createHandlers(): Record<string, Handler> {
       if (urlFlag("slowstop"))
         return new Promise((resolve) => void listen("e2e://release-stop", () => resolve(newJob("rec-2"))));
       saveParticipants("rec-new", a.participants);
-      return newJob("rec-new");
+      return { ...newJob("rec-new"), ...saveNoteOnStop(a.note) };
     },
     // A meeting without the microphone (#349) has no mic level, as in Rust.
     recording_levels: () => ({ mic: db.withoutMic ? null : 0.2, system: null, system_lost: false }),
@@ -527,7 +534,7 @@ export function createHandlers(): Record<string, Handler> {
       if (urlFlag("failstop")) throw "error.recording.empty";
       db.meetingLanguage = null;
       saveParticipants("rec-new", a.participants);
-      return a.recordOnly ? { recording_id: "rec-new", job_id: null } : newJob("rec-new");
+      return { ...(a.recordOnly ? { recording_id: "rec-new", job_id: null } : newJob("rec-new")), ...saveNoteOnStop(a.note) };
     },
     // Participants (Issue #489)
     // `?refuseparticipants=1` starts rec-1 with Kim and refuses every later save (Issue #512).
@@ -550,7 +557,7 @@ export function createHandlers(): Record<string, Handler> {
       if (urlFlag("notefails") && db.noteSaves++ === 0) throw "fake: no space left";
       const text = String(a.content);
       if ([...text].length > 20_000) throw "error.note.too_long";
-      if (a.recordingId !== "rec-new" && !find(a.recordingId)) throw "error.recording.not_found";
+      if (!find(a.recordingId)) throw "error.recording.not_found";
       if (text.trim()) notes.set(String(a.recordingId), text);
       else notes.delete(String(a.recordingId));
       return null;

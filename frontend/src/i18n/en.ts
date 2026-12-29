@@ -379,6 +379,8 @@ const en: Dict = {
     readFailed: "The note could not be read",
     full: "A note can have up to 20,000 characters",
     copy: "Copy the note",
+    copied: "Copied",
+    copyFailed: (e: string) => `Copying failed: ${e}`,
   },
   update: {
     newVersion: (version: string) => `New version ${version}`,

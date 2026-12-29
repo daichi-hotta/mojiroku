@@ -339,6 +339,15 @@ function leaveOnlyTheFront() {
   for (const part of [app, ...openDialogs]) if (part) part.inert = front !== undefined && part !== front;
 }
 
+/** The page can take the focus only here. A click on it must not take the focus from a field. */
+function focusThePage() {
+  const page = document.getElementById("mj-main");
+  if (!page) return;
+  page.tabIndex = -1;
+  page.addEventListener("blur", () => page.removeAttribute("tabindex"), { once: true });
+  page.focus();
+}
+
 /** Keeps the keyboard in the dialog while it is open, and puts it back where it was. */
 function useDialogFocus(open: boolean) {
   const dialog = useRef<HTMLDivElement>(null);
@@ -360,7 +369,10 @@ function useDialogFocus(open: boolean) {
       const now = document.activeElement;
       if (!(opener instanceof HTMLElement) || opener === document.body || (now && now !== document.body && !here.contains(now))) return;
       opener.focus();
-      if (document.activeElement !== opener) document.getElementById("mj-main")?.focus();
+      // The opener may be gone, or go together with this dialog.
+      queueMicrotask(() => {
+        if (document.activeElement === document.body && openDialogs.length === 0) focusThePage();
+      });
     };
   }, [open]);
   return dialog;
