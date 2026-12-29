@@ -88,7 +88,7 @@ import {
   XIcon,
 } from "@/components/icons";
 import { PassageBar } from "./PassageBar";
-import { passageBetween } from "./passage";
+import { onPassageSettled, passageBetween, withoutPassage } from "./passage";
 import { DeleteAudioDialog, type AudioToDelete } from "@/features/audioStorage/DeleteAudioDialog";
 import { newTerms, replacedTerms } from "@/features/dictation/dictations";
 import { TermOffer } from "@/features/dictation/TermOffer";
@@ -206,10 +206,6 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
       .then((src) => {
         if (read !== audioRead.current) return;
         setAudioSrc(src);
-        if (!src) {
-          setPlaying(false);
-          setPlayMs(0);
-        }
       })
       .catch(() => {});
     recordingAudioExports(id)
@@ -227,6 +223,11 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
   const scrollRef = useRef<HTMLDivElement>(null);
   const [playMs, setPlayMs] = useState(0);
   const [playing, setPlaying] = useState(false);
+  // Another file is another player, which stands at the start.
+  useEffect(() => {
+    setPlaying(false);
+    setPlayMs(0);
+  }, [audioSrc]);
   // Follow playback until the user scrolls manually.
   const [following, setFollowing] = useState(true);
   // Allow automatic scroll events until this deadline.
@@ -264,6 +265,10 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
     },
     [closeOffer],
   );
+  // Both stick to the same place, and the search moves the lines.
+  useEffect(() => {
+    if (searchOpen) setCut(null);
+  }, [searchOpen]);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const matches = searchOpen && detail ? linesWith(detail.transcript.segments, query) : [];
   // The match after a corrected line takes its place.
@@ -575,7 +580,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
   const editLock = lineEdit ? t.detail.finishLineEdit : summaryEdit ? t.detail.finishSummaryEdit : undefined;
   const [naming, setNaming] = useState(false);
   const [participantsOpen, setParticipantsOpen] = useState(false);
-  const editing = editLock !== undefined || naming || participantsOpen;
+  const editing = editLock !== undefined || naming || participantsOpen || cut !== null;
   useEffect(() => (editing ? markEditing(id) : undefined), [editing, id]);
   // Close edits when processing starts elsewhere.
   useEffect(() => {
@@ -645,6 +650,20 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
       });
     readAudio();
   }, [id, closeOffer, readAudio]);
+
+  useEffect(
+    () =>
+      onPassageSettled(id, (removed) => {
+        if (removed) {
+          // At once: the lines have other numbers now, and reading them again can fail.
+          setDetail((d) => d && { ...d, transcript: { ...d.transcript, segments: withoutPassage(d.transcript.segments, removed) } });
+          setCut(null);
+        }
+        setCutsDone((n) => n + 1);
+        reloadDetail();
+      }),
+    [id, reloadDetail],
+  );
 
   // Reconcile jobs missed between fetching details and subscribing.
   const reconcileActiveJob = useCallback(
@@ -1982,10 +2001,6 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
                   passage={passage}
                   hasMinutes={summaries.length > 0}
                   locked={processing || starting || generating ? t.detail.needsJobDone : editLock}
-                  onSettled={() => {
-                    setCutsDone((n) => n + 1);
-                    reloadDetail();
-                  }}
                   onClose={closeCut}
                 />
               )}

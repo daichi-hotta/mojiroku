@@ -161,6 +161,7 @@ pub fn run() {
             ] {
                 let _ = std::fs::remove_dir_all(rec_dir.join(folder));
             }
+            commands::audio_storage::remove_unfinished(&rec_dir);
             // Keep the app in the menu bar for meeting prompts (ADR-0026).
             let settings = commands::load_settings(app.handle()).unwrap_or_default();
             let lang = mojiroku_core::lang::Lang::from_code(settings.effective_language());

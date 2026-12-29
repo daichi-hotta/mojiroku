@@ -40,7 +40,7 @@ pub(crate) struct AudioExports {
     /// The audio is kept but in another format (an imported mp3 or m4a), which this export
     /// does not convert. False with empty `kinds` = the audio was not kept.
     not_wav: bool,
-    /// A passage can be taken out of the audio (ADR-0095): it is kept, and as WAV or FLAC.
+    /// A passage can be taken out of the audio (ADR-0095): it is kept, and as WAV or FLAC with 16 bits.
     can_cut: bool,
 }
 
@@ -80,15 +80,14 @@ fn audio_exports(rec_dir: &Path, id: &str) -> Result<AudioExports, String> {
             can_cut: false,
         });
     };
-    let is = |format: &str| {
-        file.extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case(format))
-    };
-    let wav = is("wav");
+    let wav = file
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("wav"));
     Ok(AudioExports {
         kinds: if wav { vec!["recording"] } else { Vec::new() },
         not_wav: !wav,
-        can_cut: wav || is("flac"),
+        can_cut: mojiroku_core::audio::flac::Pcm16Reader::open(&file).is_ok(),
     })
 }
 
@@ -930,9 +929,24 @@ mod tests {
         let mp3 = audio_exports(&dir, "i").unwrap();
         assert!(mp3.not_wav && !mp3.can_cut);
         // An imported FLAC file is not exported as WAV either, but a passage can be taken out of it.
-        touch("l.flac");
-        let flac = audio_exports(&dir, "l").unwrap();
+        let pcm = dir.join("p.WAV");
+        crate::commands::write_wav(&pcm, &[0.5; 900], 48_000, 1).unwrap();
+        assert!(audio_exports(&dir, "p").unwrap().can_cut);
+        let copy = mojiroku_core::audio::flac::copy_of(&pcm).unwrap();
+        copy.take_the_place().unwrap();
+        let flac = audio_exports(&dir, "p").unwrap();
         assert!(flac.not_wav && flac.can_cut);
+        // Samples of another size.
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 48_000,
+            bits_per_sample: 24,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let wav = hound::WavWriter::create(dir.join("q.wav"), spec).unwrap();
+        wav.finalize().unwrap();
+        let fine = audio_exports(&dir, "q").unwrap();
+        assert!(!fine.not_wav && !fine.can_cut);
 
         // A meeting: the combined playback <id>.wav is not offered; the mix is rebuilt.
         touch("g.wav");

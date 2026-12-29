@@ -149,14 +149,19 @@ pub struct Copy {
 /// Make a FLAC copy beside a 16-bit WAV file and read it back: it holds the same samples.
 /// Stops when the work on this thread is cancelled (`crate::cancel`).
 pub fn copy_of(wav: &Path) -> Result<Copy> {
-    let copy = Copy {
-        wav: wav.to_path_buf(),
-        part: wav.with_extension("flac-part"),
-        changes: super::silence::changes(wav),
-    };
-    encode(wav, &copy.part, &(0..0))?;
-    same_samples(wav, &copy.part, &(0..0))?;
-    Ok(copy)
+    loop {
+        let copy = Copy {
+            wav: wav.to_path_buf(),
+            part: wav.with_extension("flac-part"),
+            changes: super::silence::changes(wav),
+        };
+        encode(wav, &copy.part, &(0..0))?;
+        match same_samples(wav, &copy.part, &(0..0)) {
+            // A passage was silenced while the copy was made (ADR-0095).
+            Err(CoreError::Audio(_)) if copy.changes != super::silence::changes(wav) => {}
+            same => return same.map(|()| copy),
+        }
+    }
 }
 
 impl Copy {

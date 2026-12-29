@@ -460,11 +460,15 @@ async fn run_title(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Resul
         return Err(JOB_CANCELED.to_string());
     }
     let store = app.state::<SqliteStore>();
-    let still_default = store
+    let fits = store
         .get_recording_detail(id)
         .map_err(|e| e.to_string())?
-        .is_some_and(|d| mojiroku_core::summarize::is_default_title(d.recording.title.as_deref()));
-    if still_default {
+        .is_some_and(|d| {
+            mojiroku_core::summarize::is_default_title(d.recording.title.as_deref())
+                // The title may name what the user removed meanwhile (ADR-0095).
+                && d.transcript.segments.len() == transcript.segments.len()
+        });
+    if fits {
         store
             .rename_recording(id, Some(&title))
             .map_err(|e| e.to_string())?;

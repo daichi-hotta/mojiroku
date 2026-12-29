@@ -6,17 +6,15 @@ import { useApp } from "@/lib/app";
 import { recordingChanged } from "@/lib/minutesFolder";
 import { removePassage } from "@/lib/tauri";
 import { formatTimestamp } from "@/lib/types";
-import type { Passage } from "./passage";
+import { passageSettled, type Passage } from "./passage";
 
-export function PassageBar({ recordingId, passage, hasMinutes, locked, onSettled, onClose }: {
+export function PassageBar({ recordingId, passage, hasMinutes, locked, onClose }: {
   recordingId: string;
   /** Null until a line is chosen. */
   passage: Passage | null;
   hasMinutes: boolean;
   /** Why nothing can be removed now. */
   locked?: string;
-  /** Also after an error, because the sound can be gone then. */
-  onSettled: () => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -28,7 +26,9 @@ export function PassageBar({ recordingId, passage, hasMinutes, locked, onSettled
   useEffect(() => {
     if (asking) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.isComposing && e.keyCode !== 229) onClose();
+      // Escape in a field, a menu or a dialog is about that one.
+      const elsewhere = (e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable=true], [role=dialog], [role=menu]");
+      if (e.key === "Escape" && !e.defaultPrevented && !elsewhere && !e.isComposing && e.keyCode !== 229) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -37,25 +37,25 @@ export function PassageBar({ recordingId, passage, hasMinutes, locked, onSettled
   const remove = async () => {
     if (!passage || busy) return;
     setBusy(true);
+    let removed: Passage | null = null;
     try {
       await removePassage(recordingId, passage.startMs, passage.endMs, passage.lines.length);
+      removed = passage;
       toast(copy.removed(passage.lines.length), "success");
       // At once, also with the page open: the file in the folder has these lines too.
       recordingChanged(recordingId);
-      onClose();
     } catch (e) {
       toast(translateError(e, t), "error");
     } finally {
       setBusy(false);
       setAsking(false);
-      onSettled();
+      // Also after an error, because the sound can be gone then.
+      passageSettled(recordingId, removed);
     }
   };
 
-  const first = passage?.lines[0];
-  const range = passage && first
-    ? `${formatTimestamp(first.start_ms)} – ${formatTimestamp(Math.max(...passage.lines.map((l) => l.end_ms)))}`
-    : "";
+  // What becomes silent, which can be more than the lines.
+  const range = passage ? `${formatTimestamp(passage.startMs)} – ${formatTimestamp(passage.shownEndMs)}` : "";
   return (
     <div
       role="group"

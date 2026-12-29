@@ -48,8 +48,19 @@ impl Drop for Part {
 }
 
 /// Do the slow part: write each FLAC file anew. A WAV file is only looked at. Anything but 16-bit WAV and FLAC
-/// is an error.
+/// is an error. `Cancelled` when a file went away or was silenced elsewhere meanwhile.
 pub fn prepare(passages: &[Passage]) -> Result<Prepared> {
+    let before: Vec<u64> = passages.iter().map(|p| changes(&p.file)).collect();
+    prepare_all(passages).map_err(|e| {
+        let mut files = passages.iter().map(|p| &p.file).zip(before);
+        match files.any(|(file, n)| !file.is_file() || changes(file) != n) {
+            true => CoreError::Cancelled,
+            false => e,
+        }
+    })
+}
+
+fn prepare_all(passages: &[Passage]) -> Result<Prepared> {
     let mut prepared = Prepared {
         wavs: Vec::new(),
         flacs: Vec::new(),
@@ -67,7 +78,8 @@ pub fn prepare(passages: &[Passage]) -> Result<Prepared> {
         }
         let part = Part {
             flac: file.clone(),
-            part: file.with_extension("cut-part"),
+            // A name of its own: two removals can be prepared at once, and the first one that is ready wins.
+            part: file.with_extension(format!("{}.cut-part", uuid::Uuid::new_v4())),
             changes: changes(file),
         };
         flac::encode(file, &part.part, &frames)?;

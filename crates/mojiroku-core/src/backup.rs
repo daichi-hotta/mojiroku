@@ -5,6 +5,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 
 use crate::audio::silence::changes;
 use crate::error::{CoreError, Result};
@@ -231,43 +232,55 @@ pub fn make<G>(
             copied.insert(id, files);
         }
     }
-    // The database after the audio: what the user deleted while the audio was copied is not in it.
-    // Made on this computer first: SQLite cannot lock its file on every network disk.
-    let here = tempfile::tempdir_in(scratch).map_err(cannot_write)?;
-    let db = here.path().join(DB);
-    let ids = store
-        .back_up(&db)
-        .map_err(|e| CoreError::Io(format!("error.backup.write: {e}")))?;
-    copy_file(
-        fs::File::open(&db).map_err(cannot_read)?,
-        &folder.0.join(DB),
-        |_| copying.go_on(),
-    )?;
-    drop(here);
-    if let Some(from) = audio {
-        let now = files_in(from).map_err(cannot_read)?;
-        let forget = |id: &str| -> Result<()> {
-            for file in audio_of(&to, id).map_err(cannot_read)? {
-                fs::remove_file(file).map_err(cannot_write)?;
-            }
-            Ok(())
-        };
-        for id in &ids {
-            match copied.remove(id) {
-                Some(files)
-                    if (files.is_empty() || now.contains_key(id))
-                        && files.iter().all(|(file, n)| changes(file) == *n) => {}
-                // Its audio was deleted meanwhile, a passage was taken out of it (ADR-0095), or it is new.
-                _ => {
-                    forget(id)?;
-                    copying.recording(|| audio_of(from, id), &hold)?;
+    loop {
+        let removals = store.removals.load(Ordering::SeqCst);
+        // The database after the audio: what the user deleted while the audio was copied is not in it.
+        // Made on this computer first: SQLite cannot lock its file on every network disk.
+        let here = tempfile::tempdir_in(scratch).map_err(cannot_write)?;
+        let db = here.path().join(DB);
+        let ids = store
+            .back_up(&db)
+            .map_err(|e| CoreError::Io(format!("error.backup.write: {e}")))?;
+        copy_file(
+            fs::File::open(&db).map_err(cannot_read)?,
+            &folder.0.join(DB),
+            |_| copying.go_on(),
+        )?;
+        drop(here);
+        if let Some(from) = audio {
+            let forget = |id: &str| -> Result<()> {
+                for file in audio_of(&to, id).map_err(cannot_read)? {
+                    fs::remove_file(file).map_err(cannot_write)?;
                 }
+                Ok(())
+            };
+            for id in &ids {
+                let as_it_was = |(file, n): &(PathBuf, u64)| file.is_file() && changes(file) == *n;
+                if copied
+                    .get(id)
+                    .is_some_and(|files| files.iter().all(as_it_was))
+                {
+                    continue;
+                }
+                // Its audio was deleted meanwhile, a passage was taken out of it (ADR-0095), a track became a
+                // FLAC file, or it is new.
+                forget(id)?;
+                let files = copying.recording(|| audio_of(from, id), &hold)?;
+                copied.insert(id.clone(), files);
+            }
+            // Deleted meanwhile.
+            for id in copied
+                .extract_if(|id, _| !ids.contains(id))
+                .map(|(id, _)| id)
+            {
+                forget(&id)?;
             }
         }
-        // Deleted meanwhile.
-        for id in copied.keys() {
-            forget(id)?;
+        // The lines of a passage that was removed since then are still in the copy.
+        if store.removals.load(Ordering::SeqCst) == removals {
+            break;
         }
+        fs::remove_file(folder.0.join(DB)).map_err(cannot_write)?;
     }
     copying.go_on()?;
     finish(&folder.0, place, name)
@@ -609,6 +622,78 @@ mod tests {
         let e = restore(&found, &new.store, &new.at("audio"), &mut |_, _| true).unwrap_err();
         assert!(e.to_string().contains("error.backup.read"));
         assert_eq!(new.count(), 0);
+    }
+
+    #[test]
+    fn lines_removed_while_the_database_is_copied_are_not_in_the_backup() {
+        use crate::schemas::{Segment, Transcript};
+        const C: &str = "33333333-3333-4333-8333-333333333333";
+        let line = |idx: u32, text: &str| Segment {
+            idx,
+            start_ms: u64::from(idx) * 1_000,
+            end_ms: u64::from(idx) * 1_000 + 1_000,
+            text: text.into(),
+            speaker_id: None,
+        };
+        let lines = || Transcript {
+            language: None,
+            segments: vec![line(0, "stays"), line(1, "zebrafinch")],
+        };
+        let mut steps = 0;
+        // At each step once, also the last one.
+        for at in 1.. {
+            let app = App::new(&[A]);
+            let recording = Recording {
+                id: C.into(),
+                source_type: SourceType::Live,
+                title: None,
+                duration_ms: 2_000,
+                sample_rate: 16_000,
+                created_at: String::new(),
+            };
+            app.store.save_recording(&recording, &lines(), &[]).unwrap();
+            let mut n = 0;
+            let folder = app
+                .make(&mut |_, _| {
+                    n += 1;
+                    if n == at {
+                        app.store
+                            .remove_passage(C, 1_000..2_000, 1, || Ok(()))
+                            .unwrap();
+                    }
+                    true
+                })
+                .unwrap();
+            if n < at {
+                break;
+            }
+            steps += 1;
+            // After the last look at the count the backup is from before the removal.
+            let db = fs::read(folder.join(DB)).unwrap();
+            let left = db.windows(10).any(|w| w == b"zebrafinch");
+            assert_eq!(left, n == at, "{at} of {n}");
+        }
+        assert!(steps > 3);
+    }
+
+    #[test]
+    fn a_track_that_became_smaller_during_the_copy_is_in_the_backup_once() {
+        let app = App::new(&[A]);
+        let (wav, flac) = (format!("{A}-system.wav"), format!("{A}-system.flac"));
+        app.put(&wav, "large");
+        let mut last = false;
+        let folder = app
+            .make(&mut |done, total| {
+                if done == total && total > 0 && !last {
+                    last = true;
+                    fs::remove_file(app.at("audio").join(&wav)).unwrap();
+                    app.put(&flac, "small");
+                }
+                true
+            })
+            .unwrap();
+        let names = names(&folder.join(AUDIO));
+        assert!(names.contains(&flac) && !names.contains(&wav), "{names:?}");
     }
 
     #[test]

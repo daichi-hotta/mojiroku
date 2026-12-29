@@ -38,6 +38,20 @@ impl SqliteStore {
         }
         silence()?;
 
+        // Also those whose lines the user gave to somebody else: their voiceprint comes from this sound.
+        let mut spoke: std::collections::BTreeSet<String> = tx
+            .prepare(
+                "SELECT c.predicted FROM speaker_corrections c
+                   JOIN segments s ON s.recording_id = c.recording_id AND s.idx = c.idx
+                  WHERE c.recording_id = ?1 AND c.predicted IS NOT NULL
+                    AND s.start_ms < ?3 AND MAX(s.end_ms, s.start_ms + 1) > ?2",
+            )?
+            .query_map(params![recording_id, start, end], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let gone = all.iter().filter(|(_, _, gone)| *gone);
+        spoke.extend(gone.filter_map(|(_, speaker, _)| speaker.clone()));
+        spoke.remove(crate::merge::SELF_SPEAKER_ID);
+
         let mut next = 0;
         for (idx, _, gone) in &all {
             if *gone {
@@ -81,13 +95,7 @@ impl SqliteStore {
 
         // Somebody who spoke only then was not in what is left.
         let mut somebody_left = false;
-        for speaker in all.iter().filter(|(_, _, gone)| *gone).map(|(_, s, _)| s) {
-            let Some(speaker) = speaker
-                .as_deref()
-                .filter(|s| *s != crate::merge::SELF_SPEAKER_ID)
-            else {
-                continue;
-            };
+        for speaker in spoke {
             let speaks: bool = tx.query_row(
                 "SELECT EXISTS (SELECT 1 FROM segments WHERE recording_id = ?1 AND speaker_id = ?2)",
                 params![recording_id, speaker],
@@ -115,6 +123,13 @@ impl SqliteStore {
         }
         super::recording::index_lines(&tx, recording_id)?;
         tx.commit()?;
+        self.removals
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        // The words are also in the parts of the search index and in the log of SQLite. The passage is gone by
+        // now, so an error is none for the caller: the log is emptied when the app is closed, too.
+        let _ = conn.execute_batch(
+            "INSERT INTO rec_fts(rec_fts) VALUES('optimize'); PRAGMA wal_checkpoint(TRUNCATE);",
+        );
         Ok(())
     }
 }
@@ -230,6 +245,67 @@ mod tests {
         assert_eq!(s.search_recordings("採用の話").unwrap().len(), 1);
         assert_eq!(column::<u32>(&s, "SELECT stale FROM summaries"), [1]);
         assert_eq!(detail.recording.duration_ms, 20_000);
+    }
+
+    #[test]
+    fn the_words_are_not_left_in_the_files_of_the_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = SqliteStore::open(&dir.path().join("a.db")).unwrap();
+        let word = "zebrafinch";
+        let segment = |idx: u32, text: String| Segment {
+            idx,
+            start_ms: u64::from(idx) * 1_000,
+            end_ms: u64::from(idx) * 1_000 + 1_000,
+            text,
+            speaker_id: None,
+        };
+        let mut lines: Vec<_> = (0..200)
+            .map(|i| segment(i, format!("line {i} of the talk")))
+            .collect();
+        lines[100].text = format!("the {word} is here");
+        let rec = Recording {
+            id: "r".into(),
+            source_type: SourceType::File,
+            title: None,
+            duration_ms: 200_000,
+            sample_rate: 16_000,
+            created_at: "2026-12-29T00:00:00Z".into(),
+        };
+        let transcript = Transcript {
+            language: None,
+            segments: lines,
+        };
+        s.save_recording(&rec, &transcript, &[]).unwrap();
+        let found = || {
+            let files = std::fs::read_dir(dir.path()).unwrap();
+            files
+                .map(|f| std::fs::read(f.unwrap().path()).unwrap())
+                .any(|bytes| bytes.windows(word.len()).any(|w| w == word.as_bytes()))
+        };
+        assert!(found());
+        s.remove_passage("r", 100_000..101_000, 1, || Ok(()))
+            .unwrap();
+        assert!(!found());
+    }
+
+    #[test]
+    fn a_voiceprint_goes_also_when_its_lines_were_given_to_somebody_else() {
+        let s = store();
+        s.conn()
+            .execute_batch(
+                "UPDATE segments SET speaker_id = 'S1' WHERE idx = 2;
+                 UPDATE speaker_corrections SET predicted = 'S2', corrected = 'S1' WHERE idx = 2;",
+            )
+            .unwrap();
+        s.remove_passage("r", 8_000..12_000, 1, || Ok(())).unwrap();
+        assert_eq!(
+            column::<String>(&s, "SELECT speaker_id FROM speaker_embeddings"),
+            ["S1"]
+        );
+        assert_eq!(
+            column::<String>(&s, "SELECT speaker_id FROM speakers ORDER BY speaker_id"),
+            ["S1", "self"]
+        );
     }
 
     #[test]

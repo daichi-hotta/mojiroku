@@ -24,9 +24,11 @@ pub(crate) fn remove_passage(
         return Err("error.recording.not_found".to_string());
     }
     // Minutes that are being made have read the lines already.
-    if cancels.0.is_running(&recording_id) {
-        return Err("error.segment.busy".to_string());
-    }
+    let minutes_free = || match cancels.0.is_running(&recording_id) {
+        true => Err(CoreError::Db("error.segment.busy".into())),
+        false => Ok(()),
+    };
+    minutes_free().map_err(core_err)?;
     let rec_dir = resolve_recordings_dir(&app)?;
     let offset = store.get_mic_offset_ms(&recording_id).map_err(core_err)?;
     // Quitting waits, so that the lines go with the sound.
@@ -36,13 +38,16 @@ pub(crate) fn remove_passage(
         tries += 1;
         let ms = start_ms..end_ms;
         let passages = passages(&rec_dir, &recording_id, &ms, offset.unwrap_or(0))?;
-        let prepared = silence::prepare(&passages).map_err(cannot_silence)?;
-        let removed = store.remove_passage(&recording_id, ms, lines, || {
-            let _files = audio_storage::change_files();
-            prepared.apply()
+        let removed = silence::prepare(&passages).and_then(|prepared| {
+            store.remove_passage(&recording_id, ms, lines, || {
+                // Again, because the preparation can take long.
+                minutes_free()?;
+                let _files = audio_storage::change_files();
+                prepared.apply()
+            })
         });
         match removed {
-            // A track became a FLAC file meanwhile.
+            // A track became a FLAC file meanwhile, or another passage was removed.
             Err(CoreError::Cancelled) if tries < 3 => {}
             Err(e @ (CoreError::Cancelled | CoreError::Audio(_) | CoreError::Io(_))) => {
                 return Err(cannot_silence(e));

@@ -84,7 +84,10 @@ impl SqliteStore {
             _ => return Err(CoreError::Db("error.backup.unreadable".into())),
         }
         Ok(Backup {
-            store: Self::init(conn).map_err(unreadable)?,
+            store: Self::init(conn).map_err(|e| match no_room(&e) {
+                true => CoreError::Db(format!("error.backup.write: {e}")),
+                false => unreadable(e),
+            })?,
             path: path.to_string_lossy().into_owned(),
             _dir: dir,
         })
@@ -100,11 +103,21 @@ impl SqliteStore {
         let detached = conn.execute_batch("DETACH backup");
         // SQLite's own words for a damaged file. The backup is the one that nobody has read to its end.
         done.map_err(|e| match e {
-            CoreError::Db(e) if e.contains("malformed") => unreadable(CoreError::Db(e)),
+            CoreError::Db(e) if e.contains("malformed") || e.contains("not a database") => {
+                unreadable(CoreError::Db(e))
+            }
             e => CoreError::Db(format!("error.backup.write: {e}")),
         })?;
         Ok(detached?)
     }
+}
+
+/// SQLite's words when this computer is the reason, and not the backup.
+fn no_room(e: &CoreError) -> bool {
+    let e = e.to_string();
+    ["disk is full", "disk I/O error", "unable to open"]
+        .iter()
+        .any(|words| e.contains(words))
 }
 
 fn unreadable(e: CoreError) -> CoreError {
@@ -222,7 +235,7 @@ fn join_people(tx: &Connection, here: &[(String, String)]) -> Result<()> {
             continue;
         }
         let Some(own) = voice(&id)? else { continue };
-        let mut nearest: Option<(f32, &str)> = None;
+        let mut alike: Vec<(f32, &str)> = Vec::new();
         for (known, _) in here
             .iter()
             .filter(|(_, n)| person_key(n) == person_key(&name))
@@ -230,14 +243,17 @@ fn join_people(tx: &Connection, here: &[(String, String)]) -> Result<()> {
             let Some(theirs) = voice(known)?.filter(|v| v.len() == own.len()) else {
                 continue;
             };
-            let alike = dot(&own, &theirs);
-            if f64::from(alike) >= AUTO_NAME_MIN_COSINE
-                && nearest.is_none_or(|(best, _)| alike > best)
-            {
-                nearest = Some((alike, known));
-            }
+            alike.push((dot(&own, &theirs), known));
         }
-        if let Some((_, known)) = nearest {
+        alike.sort_by(|a, b| b.0.total_cmp(&a.0));
+        // As sure as for naming by voice: near enough, and nobody else of that name is nearly as near.
+        let sure = |best: f32| {
+            f64::from(best) >= AUTO_NAME_MIN_COSINE
+                && alike
+                    .get(1)
+                    .is_none_or(|(next, _)| f64::from(best - next) >= AUTO_NAME_MIN_MARGIN)
+        };
+        if let Some((_, known)) = alike.first().filter(|(best, _)| sure(*best)) {
             for table in ["speaker_matches", "speaker_rejections"] {
                 tx.execute(
                     &format!(
@@ -518,6 +534,15 @@ mod tests {
                 .unwrap();
             assert_eq!(to, linked, "{voice:?} {name}");
         }
+        // Two people of that name whose voices are about as near: nobody can tell which one it is.
+        let new = SqliteStore::open_in_memory().unwrap();
+        const C: &str = "33333333-3333-4333-8333-333333333333";
+        for (recording, person, voice) in [(B, "kim-1", [0.8, 0.6]), (C, "kim-2", [0.79, 0.613])] {
+            save(&new, recording, "Hiring", "text");
+            link(&new, recording, person, "Kim", voice, 20_000);
+        }
+        new.restore(&backup, &[A.into()]).unwrap();
+        assert_eq!(new.list_library_speakers().unwrap().len(), 3);
     }
 
     #[test]

@@ -941,8 +941,10 @@ export function createHandlers(): Record<string, Handler> {
       return changes.length;
     },
     // `?cutfail=1`: the audio cannot be written.
-    remove_passage: (a) => {
+    // `?slowcut=1` waits until the test emits e2e://cut.
+    remove_passage: async (a) => {
       if (urlFlag("cutfail")) throw "error.passage.audio: fake";
+      if (urlFlag("slowcut")) await new Promise<void>((done) => void listen("e2e://cut", () => done()));
       const d = find(a.recordingId);
       if (!d) throw "error.recording.not_found";
       const stays = d.transcript.segments.filter((x) => x.start_ms >= Number(a.endMs) || Math.max(x.end_ms, x.start_ms + 1) <= Number(a.startMs));

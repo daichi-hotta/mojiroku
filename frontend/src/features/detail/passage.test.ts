@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Segment } from "@/lib/types";
-import { passageBetween } from "./passage";
+import { onPassageSettled, passageBetween, passageSettled, withoutPassage } from "./passage";
 
 const lines = (...times: [number, number][]): Segment[] =>
   times.map(([start_ms, end_ms], idx) => ({ idx, start_ms, end_ms, text: `line ${idx}`, speaker_id: null }));
@@ -36,7 +36,30 @@ describe("passageBetween", () => {
     expect(range(all, 1, 1)).toEqual([[1, 2], 1000, 70_000]);
   });
 
+  it("shows no end after the recording", () => {
+    const all = lines([1000, 2000], [2500, 3000]);
+    expect(passageBetween(all, 1, 1, 10_000)!.shownEndMs).toBe(10_000);
+    expect(passageBetween(all, 0, 0, 10_000)!.shownEndMs).toBe(2500);
+  });
+
+  it("leaves the other lines with new numbers", () => {
+    const all = lines([0, 1000], [1000, 1000], [2000, 3000]);
+    const left = withoutPassage(all, passageBetween(all, 1, 1, 3000)!);
+    expect(left.map((l) => [l.idx, l.text])).toEqual([[0, "line 0"], [1, "line 2"]]);
+  });
+
   it("is nothing without the line", () => {
     expect(passageBetween(lines([0, 1]), 5, 5, 0)).toBeNull();
   });
+});
+
+it("tells every open page of the recording", () => {
+  const [a, b, other] = [vi.fn(), vi.fn(), vi.fn()];
+  const stop = onPassageSettled("r", a);
+  onPassageSettled("r", b)();
+  onPassageSettled("x", other);
+  passageSettled("r", null);
+  stop();
+  passageSettled("r", null);
+  expect([a, b, other].map((fn) => fn.mock.calls.length)).toEqual([1, 0, 0]);
 });

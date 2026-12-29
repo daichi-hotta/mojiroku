@@ -1,5 +1,5 @@
 // A passage of a recording is taken out: its lines and its sound (ADR-0095).
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 const start = async (page: Page, flags = "audio=1") => {
   await page.goto(`/?${flags}`);
@@ -10,21 +10,25 @@ const start = async (page: Page, flags = "audio=1") => {
   return main;
 };
 const pick = (page: Page, text: string) => page.getByRole("button", { name: new RegExp(`^Choose for removal .*${text}`) });
+// At the edge: the button for the time lies over the line, where it is depends on the font.
+const choose = (line: Locator) => line.click({ position: { x: 3, y: 3 } });
 const removals = (page: Page) => page.evaluate(() => window.__e2e!.calls.filter((c) => c.cmd === "remove_passage").map((c) => c.args));
 
 test("the lines between two clicks go after a question", async ({ page }) => {
   const main = await start(page);
   const remove = main.getByRole("button", { name: "Remove passage" });
   await expect(remove).toBeDisabled();
-  await pick(page, "Then we ship").click();
+  await choose(pick(page, "Then we ship"));
   await expect(main.getByText("(1 line)")).toBeVisible();
-  await pick(page, "QA can run").click();
+  await choose(pick(page, "QA can run"));
   await expect(main.getByText("(2 lines)")).toBeVisible();
   await expect(pick(page, "QA can run")).toHaveAttribute("aria-pressed", "true");
   await expect(pick(page, "Let's start")).toHaveAttribute("aria-pressed", "false");
   await remove.click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("Remove 2 lines and their audio?")).toBeVisible();
+  // To the end of the recording, not only of the line.
+  await expect(dialog.getByText("The audio of 00:04 – 32:00 becomes silent.")).toBeVisible();
   await expect(dialog.getByText("The minutes stay as they are")).toBeVisible();
   expect(await removals(page)).toEqual([]);
   const before = await page.locator("audio").getAttribute("src");
@@ -40,10 +44,10 @@ test("the lines between two clicks go after a question", async ({ page }) => {
 
 test("a third click begins anew, and the times still play", async ({ page }) => {
   const main = await start(page);
-  await pick(page, "Let's start").click();
-  await pick(page, "Then we ship").click();
+  await choose(pick(page, "Let's start"));
+  await choose(pick(page, "Then we ship"));
   await expect(main.getByText("(3 lines)")).toBeVisible();
-  await pick(page, "QA can run").click();
+  await choose(pick(page, "QA can run"));
   await expect(main.getByText("(1 line)")).toBeVisible();
   await main.getByRole("button", { name: /^Play from here/ }).first().click();
   await expect(main.getByText("(1 line)")).toBeVisible();
@@ -51,7 +55,7 @@ test("a third click begins anew, and the times still play", async ({ page }) => 
 
 test("Escape closes the question, then the choosing", async ({ page }) => {
   const main = await start(page);
-  await pick(page, "QA can run").click();
+  await choose(pick(page, "QA can run"));
   await main.getByRole("button", { name: "Remove passage" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
@@ -65,7 +69,7 @@ test("Escape closes the question, then the choosing", async ({ page }) => {
 
 test("a failure says so and the lines stay", async ({ page }) => {
   const main = await start(page, "audio=1&cutfail=1");
-  await pick(page, "QA can run").click();
+  await choose(pick(page, "QA can run"));
   await main.getByRole("button", { name: "Remove passage" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Remove passage" }).click();
   await expect(page.getByText("The audio could not be silenced")).toBeVisible();
@@ -74,7 +78,7 @@ test("a failure says so and the lines stay", async ({ page }) => {
 
 test("the file in the folder for minutes loses the lines at once", async ({ page }) => {
   const main = await start(page, "audio=1&folder=1&minutes=2");
-  await pick(page, "QA can run").click();
+  await choose(pick(page, "QA can run"));
   await main.getByRole("button", { name: "Remove passage" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Remove passage" }).click();
   await expect(page.getByText("Removed 1 line and its audio.")).toBeVisible();
@@ -90,4 +94,36 @@ test("an imported FLAC file can be cut, another format not", async ({ page }) =>
   await page.getByRole("button", { name: "Weekly product sync 32 min" }).click();
   await page.getByRole("main").getByRole("button", { name: "More", exact: true }).click();
   await expect(page.getByRole("menuitem", { name: "Remove a passage" })).toBeDisabled();
+});
+
+test("the lines are gone also when the page was opened again and cannot be read", async ({ page }) => {
+  const main = await start(page, "audio=1&slowcut=1&unreadjoin=1");
+  await choose(pick(page, "QA can run"));
+  await main.getByRole("button", { name: "Remove passage" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove passage" }).click();
+  await expect.poll(async () => (await removals(page)).length).toBe(1);
+  await page.evaluate(() => {
+    const button = [...document.querySelectorAll<HTMLElement>("nav button")].find((b) => b.textContent === "History")!;
+    button.click();
+  });
+  await page.getByRole("button", { name: /^Weekly product sync/ }).first().click();
+  await main.getByRole("button", { name: "Transcript", exact: true }).click();
+  await expect(main.locator("li p", { hasText: "QA can run" })).toBeVisible();
+  await page.evaluate(() => window.__e2e!.emit("e2e://cut", null));
+  await expect(page.getByText("Removed 1 line and its audio.")).toBeVisible();
+  await expect(main.locator("li p", { hasText: "QA can run" })).toHaveCount(0);
+  await expect(main.locator("li p", { hasText: "Then we ship" })).toBeVisible();
+});
+
+test("the search ends the choosing, and Escape in a field does not", async ({ page }) => {
+  const main = await start(page);
+  await choose(pick(page, "QA can run"));
+  await main.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await expect(main.getByRole("textbox").first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(main.getByText("(1 line)")).toBeVisible();
+  await page.keyboard.press("Meta+f");
+  await expect(main.getByText("(1 line)")).toHaveCount(0);
+  await expect(pick(page, "QA can run")).toHaveCount(0);
 });

@@ -6,6 +6,8 @@ export interface Passage {
   /** What becomes silent. It ends where the lines around it begin and end. */
   startMs: number;
   endMs: number;
+  /** `endMs` for the user: not after the end of the recording. */
+  shownEndMs: number;
 }
 
 /** A line without a length counts as a moment, as in `remove_passage`. */
@@ -32,9 +34,30 @@ export function passageBetween(segments: Segment[], a: number, b: number, durati
   // No line says what is between the passage and the lines around it. It may be words that were not understood.
   const earlier = segments.filter((seg) => endOf(seg) <= startMs).map(endOf);
   const later = segments.filter((seg) => seg.start_ms >= endMs).map((seg) => seg.start_ms);
+  const shownEndMs = later.length > 0 ? Math.min(...later) : Math.max(durationMs, endMs);
   return {
     lines,
     startMs: Math.max(0, ...earlier),
-    endMs: later.length > 0 ? Math.min(...later) : Math.max(durationMs, endMs) + AFTER_THE_END_MS,
+    endMs: later.length > 0 ? shownEndMs : shownEndMs + AFTER_THE_END_MS,
+    shownEndMs,
   };
 }
+
+/** The lines that are left, with the numbers that they have after `remove_passage`. */
+export const withoutPassage = (segments: Segment[], { startMs, endMs }: Passage): Segment[] =>
+  segments.filter((seg) => seg.start_ms >= endMs || endOf(seg) <= startMs).map((seg, idx) => ({ ...seg, idx }));
+
+type Listener = (removed: Passage | null) => void;
+const listeners = new Map<string, Set<Listener>>();
+
+/** Called when a removal in this recording ended, also one that began before its page was opened. Null: it failed. */
+export function onPassageSettled(recordingId: string, fn: Listener): () => void {
+  const set = listeners.get(recordingId) ?? new Set();
+  listeners.set(recordingId, set.add(fn));
+  return () => {
+    set.delete(fn);
+    if (set.size === 0) listeners.delete(recordingId);
+  };
+}
+export const passageSettled = (recordingId: string, removed: Passage | null) =>
+  listeners.get(recordingId)?.forEach((fn) => fn(removed));

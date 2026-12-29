@@ -254,7 +254,8 @@ export function TranscriptList({
 }) {
   const bubbles = sides && segments.some((seg) => seg.speaker_id);
   return (
-    <ol className={cx(!bubbles && "divide-y divide-line", className)}>
+    // The buttons that lie over the lines must not lie over the bars of the page.
+    <ol className={cx(!bubbles && "divide-y divide-line", pick && "isolate", className)}>
       {segments.map((seg, i) => (
         <TranscriptRow
           key={seg.idx}

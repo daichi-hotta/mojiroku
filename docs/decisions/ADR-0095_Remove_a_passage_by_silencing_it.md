@@ -19,14 +19,17 @@ somebody asked to have deleted. Until now only the whole recording or all of its
   after, because words that were not understood may be in between. Lines that overlap go too: two people who talk at
   once have one sound in the file for playback.
 - **What says the words goes with them:** the lines, their translations, live captions of that time and those without a
-  time, and people who spoke only then with their voiceprints.
+  time, and people who spoke only then with their voiceprints, also when the user gave their lines to somebody else.
+  SQLite overwrites deleted words (`secure_delete`), and the search index and the log are tidied up at once. While
+  another program reads the database, the log waits until the app is closed.
 - **The minutes and the note stay**, and the minutes are marked out of date. Only the user can tell what in them comes
   from the passage. The question before the removal says so.
 - **It cannot be undone.** A copy for an undo would keep what the user wants gone.
 - **The audio goes first, then the lines.** If the app ends in between, the lines are still there, and doing it again
   finishes the work.
 - **A copy that is being made is checked.** Each file has a count of how often it was silenced. The FLAC copy of a track
-  and a backup compare it and do their work again.
+  and a backup compare it and do their work again. A backup also copies the database again when a passage was removed
+  meanwhile. A title that is being made is dropped when lines went.
 
 ## Alternatives
 

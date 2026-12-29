@@ -191,6 +191,8 @@ pub struct SearchHit {
 /// One mutex-protected SQLite connection suffices for desktop concurrency.
 pub struct SqliteStore {
     conn: Mutex<Connection>,
+    /// How many passages were removed since the start. A backup looks at it.
+    pub(crate) removals: std::sync::atomic::AtomicU64,
 }
 
 const SCHEMA_VERSION: i64 = 20;
@@ -369,6 +371,7 @@ impl SqliteStore {
         ensure_supported_schema(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
+            removals: Default::default(),
         })
     }
 
@@ -382,9 +385,12 @@ impl SqliteStore {
         // Enable foreign keys on every connection for cascading deletes.
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
+        // Deleted words are overwritten, not only marked as free.
+        conn.pragma_update(None, "secure_delete", "ON")?;
         migrate(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
+            removals: Default::default(),
         })
     }
 
