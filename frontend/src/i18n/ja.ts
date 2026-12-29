@@ -1,4 +1,8 @@
 // The Japanese dictionary defines the shape of all locales.
+import type { MissingHere } from "@/lib/tauri";
+
+const missingHere = ({ recordings, terms, templates }: MissingHere) =>
+  [recordings && `録音${recordings}件`, terms && `用語${terms}件`, templates && `要約テンプレート${templates}件`].filter(Boolean).join("、");
 
 const ja = {
   common: {
@@ -663,9 +667,9 @@ const ja = {
   // Copies of the history in a folder of the user (ADR-0094).
   backup: {
     title: "バックアップ",
-    desc: "録音、文字起こし、議事録、メモをフォルダにコピーします。音声入力の履歴と設定は含みません。",
+    desc: "録音、文字起こし、議事録、メモ、用語、要約テンプレートをフォルダにコピーします。音声入力の履歴と、ほかの設定は含みません。",
     make: "バックアップを作る",
-    restore: "録音を戻す",
+    restore: "バックアップから戻す",
     withAudio: (size: string | null) => (size === null ? "音声も含める" : `音声も含める（${size}）`),
     note: "話者を見分けるための声の特徴も含みます。フォルダを開ける人は、中身を読めます。iCloud Drive などで同期しているフォルダを選ぶと、そのサービスにもコピーが送られます。",
     choosePlace: "保存先を選ぶ",
@@ -674,13 +678,13 @@ const ja = {
     stop: "中止",
     stopped: "中止しました。コピーは残っていません。",
     made: (name: string) => `バックアップをフォルダ「${name}」に作りました。`,
-    nothingMissing: "このバックアップの録音は、すべてアプリにあります。音声だけを削除した録音に、音声は戻せません。",
-    confirmTitle: (n: number) => `${n}件の録音を戻しますか？`,
-    confirmBody: (n: number, withoutAudio: number) =>
-      "バックアップにあって、アプリにない録音です。いまアプリにある録音は変わりません。" +
-      (withoutAudio === 0 ? "" : withoutAudio === n ? "このバックアップには、音声がありません。" : `このうち${withoutAudio}件は、バックアップに音声がありません。`),
+    nothingMissing: "このバックアップの内容は、すべてアプリにあります。音声だけを削除した録音に、音声は戻せません。",
+    confirmTitle: (m: MissingHere) => `${missingHere(m)}を戻しますか？`,
+    confirmBody: ({ recordings: n, withoutAudio }: MissingHere) =>
+      "バックアップにあって、アプリにないものです。いまアプリにあるものは変わりません。" +
+      (withoutAudio === 0 ? "" : withoutAudio === n ? "このバックアップには、音声がありません。" : `録音のうち${withoutAudio}件は、バックアップに音声がありません。`),
     confirm: "戻す",
-    restored: (n: number) => `${n}件の録音を戻しました。`,
+    restored: (m: MissingHere) => `${missingHere(m)}を戻しました。`,
   },
 
   integrations: {

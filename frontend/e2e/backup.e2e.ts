@@ -68,8 +68,8 @@ test("recordings that are not here come back after a question", async ({ page })
 
 test("a backup without audio says so before the question", async ({ page }) => {
   for (const [silent, text] of [
-    ["2", "This backup has no audio for them."],
-    ["1", "1 of them have no audio in the backup."],
+    ["2", "This backup has no audio for the recordings."],
+    ["1", "1 of the recordings have no audio in the backup."],
   ]) {
     const main = await settings(page, `backup=2&silent=${silent}`);
     await main.getByRole("button", { name: "Restore" }).click();
@@ -99,10 +99,27 @@ test("a history opened during the return shows what came back", async ({ page })
   await expect(main.getByText("Brought back 1", { exact: true })).toBeVisible();
 });
 
+test("terms and templates come back, and the next term does not push them out", async ({ page }) => {
+  const main = await settings(page, "backup=0&words=1");
+  await main.getByRole("button", { name: "Restore" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Restore 2 terms and 1 summary template?")).toBeVisible();
+  await dialog.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("Restored 2 terms and 1 summary template.")).toBeVisible();
+  await expect(main.getByText("Weekly notes")).toBeVisible();
+  const terms = main.getByRole("list", { name: "Terms" });
+  await expect(terms.getByRole("listitem")).toHaveCount(3);
+  await main.getByRole("textbox", { name: "New term" }).fill("Aoi");
+  await page.keyboard.press("Enter");
+  await expect(terms.getByRole("listitem")).toHaveCount(4);
+  const saved = (await calls(page, "set_settings")).pop() as { settings: { dictionary: string[] } };
+  expect(saved.settings.dictionary).toEqual(["Mojiroku", "Kanade", "Tsumugi", "Aoi"]);
+});
+
 test("a backup with nothing new and another folder are said", async ({ page }) => {
   await settings(page, "backup=0");
   await page.getByRole("button", { name: "Restore" }).click();
-  await expect(page.getByText("Every recording in this backup is already in the app.")).toBeVisible();
+  await expect(page.getByText("Everything in this backup is already in the app.")).toBeVisible();
   await settings(page, "backup=no");
   await page.getByRole("button", { name: "Restore" }).click();
   await expect(page.getByText("This is no backup.")).toBeVisible();

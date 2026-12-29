@@ -1190,8 +1190,8 @@ export function createHandlers(): Record<string, Handler> {
     // Export and integrations
     export_text_file: () => true,
     export_docx: () => true,
-    // `?backup=N`: the chosen backup has N recordings that are not here, `?silent=N` of them without audio. `?backup=no`:
-    // it is another folder. `?slowopen=1` reads the backup until the test emits e2e://backup-read.
+    // `?backup=N`: the chosen backup has N recordings that are not here, `?silent=N` of them without audio, and with
+    // `?words=1` two terms and a template. `?backup=no`: it is another folder. `?slowopen=1` reads the backup until the test emits e2e://backup-read.
     // `?slowbackup=1` copies until the test emits e2e://backup-copied or the user stops it.
     make_backup: async () => {
       if (urlFlag("nofolder")) return null;
@@ -1209,7 +1209,8 @@ export function createHandlers(): Record<string, Handler> {
       if (backup === "no") throw "error.backup.unreadable";
       if (urlFlag("slowopen")) await new Promise<void>((done) => void listen("e2e://backup-read", () => done()));
       const withoutAudio = Number(new URLSearchParams(location.search).get("silent") ?? 0);
-      return urlFlag("nofolder") ? null : { recordings: Number(backup), withoutAudio };
+      const [terms, templates] = urlFlag("words") ? [2, 1] : [0, 0];
+      return urlFlag("nofolder") ? null : { recordings: Number(backup), withoutAudio, terms, templates };
     },
     // `?slowbackup=1` as above.
     restore_backup: async () => {
@@ -1221,7 +1222,11 @@ export function createHandlers(): Record<string, Handler> {
         db.recordings.push(back);
         audioBytes.set(back.recording.id, 100_000_000);
       }
-      return n;
+      if (urlFlag("words")) {
+        db.settings.dictionary = [...db.settings.dictionary, "Kanade", "Tsumugi"];
+        templates = [...templates, { id: "tpl-back", name: "Weekly notes", prompt: "Only the decisions." }];
+      }
+      return null;
     },
     close_backup: () => null,
     stop_backup: () => (db.stopBackup(), true),

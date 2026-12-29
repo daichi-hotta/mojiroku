@@ -5,6 +5,7 @@ import { editorKey } from "@/components/composite";
 import { getSettings, setSettings } from "@/lib/tauri";
 import { effectiveTranscribeLanguage, type Settings } from "@/lib/types";
 import { Button } from "@/components/ui";
+import { onRestored } from "@/features/backup/backupWork";
 import { GroupLabel, SettingsCard } from "../SettingsView";
 
 const FIELD =
@@ -39,6 +40,8 @@ export function Terms({ visible }: { visible: boolean }) {
   useEffect(() => {
     getSettings().then((s) => (setSaved(s), fresh(s.dictionary)), setError);
   }, []);
+  // The next save writes the whole list, so it must have the terms that came from a backup.
+  useEffect(() => onRestored(() => void getSettings().then((s) => (setSaved(s), fresh(s.dictionary)), setError)), []);
   // Refresh on opening because sections stay mounted.
   useEffect(() => {
     if (visible) getSettings().then((s) => setSaved((cur) => cur && s), () => {});

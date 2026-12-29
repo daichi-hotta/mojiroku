@@ -125,6 +125,34 @@ pub fn delete(data_dir: &Path, id: &str) -> Result<()> {
     save(data_dir, &all)
 }
 
+/// Those of `from` that are not in `here`, as many as there is room for. One with the same name and text is
+/// here already, and so is one with the same id, whatever became of it.
+pub fn missing(here: &[CustomTemplate], from: &[CustomTemplate]) -> Vec<CustomTemplate> {
+    let mut new: Vec<CustomTemplate> = Vec::new();
+    for t in from {
+        let known = |k: &CustomTemplate| k.id == t.id || (k.name == t.name && k.prompt == t.prompt);
+        let ours = t.id.starts_with(ID_PREFIX)
+            && validate(&t.name, &t.prompt).is_ok_and(|v| v == (t.name.clone(), t.prompt.clone()));
+        if ours && !here.iter().chain(&new).any(known) {
+            new.push(t.clone());
+        }
+    }
+    new.truncate(MAX_TEMPLATES.saturating_sub(here.len()));
+    new
+}
+
+/// Adds the [`missing`] ones under their ids, so that minutes made with them know their name again.
+pub fn add_missing(data_dir: &Path, from: &[CustomTemplate]) -> Result<()> {
+    let _guard = write_lock();
+    let mut all = load(data_dir)?;
+    let new = missing(&all, from);
+    if new.is_empty() {
+        return Ok(());
+    }
+    all.extend(new);
+    save(data_dir, &all)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,6 +202,35 @@ mod tests {
             add(&d, &format!("t{i}"), "p").unwrap();
         }
         assert!(msg(add(&d, "one more", "p")).contains("error.template.too_many"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn only_missing_templates_are_added() {
+        let d = tmp_dir("missing");
+        let kept = add(&d, "週次", "決定事項だけ").unwrap();
+        let t = |id: &str, name: &str, prompt: &str| CustomTemplate {
+            id: id.into(),
+            name: name.into(),
+            prompt: prompt.into(),
+        };
+        let new = t("custom:new", "1on1", "要点を3つ");
+        let from = [
+            t(&kept.id, "週次", "changed in the backup"),
+            t("custom:twin", "週次", "決定事項だけ"),
+            new.clone(),
+            new.clone(),
+            t("minutes", "x", "the id of a built-in one"),
+            t("custom:long", &"名".repeat(41), "x"),
+        ];
+        add_missing(&d, &from).unwrap();
+        assert_eq!(load(&d).unwrap(), [kept, new]);
+        // No more than fit.
+        let many: Vec<_> = (0..MAX_TEMPLATES)
+            .map(|i| t(&format!("custom:{i}"), &format!("t{i}"), "p"))
+            .collect();
+        add_missing(&d, &many).unwrap();
+        assert_eq!(load(&d).unwrap().len(), MAX_TEMPLATES);
         let _ = std::fs::remove_dir_all(&d);
     }
 

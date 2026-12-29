@@ -680,15 +680,17 @@ export const useRegisteredKeys = (handler: (keys: string) => void) => useTauriEv
 
 /** Asks for a place and makes a backup there. The name of its folder, or null when the user cancelled. */
 export const makeBackup = (audio: boolean) => invoke<string | null>("make_backup", { audio });
-export interface MissingRecordings {
+export interface MissingHere {
   recordings: number;
   /** Those of them whose audio is not in the backup. */
   withoutAudio: number;
+  terms: number;
+  templates: number;
 }
-/** Asks for a backup. Which recordings of it are not here, or null when the user cancelled. */
-export const openBackup = () => invoke<MissingRecordings | null>("open_backup");
-/** Brings the recordings back that `openBackup` found. */
-export const restoreBackup = () => invoke<number>("restore_backup");
+/** Asks for a backup. How much of it is not here, or null when the user cancelled. */
+export const openBackup = () => invoke<MissingHere | null>("open_backup");
+/** Brings back what `openBackup` found. */
+export const restoreBackup = () => invoke<void>("restore_backup");
 export const closeBackup = () => invoke<void>("close_backup");
 export const stopBackup = () => invoke<boolean>("stop_backup");
 export const onBackupProgress = (handler: (p: Progress) => void) =>

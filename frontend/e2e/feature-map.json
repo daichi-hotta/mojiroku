@@ -5210,7 +5210,7 @@
       "args": { "make_backup": { "audio": true } },
       "expect": ["text=The backup is in the folder"]
     },
-    { "id": "settings.bring-back", "screen": "settings-backup", "action": "Bring back the recordings of a backup that are not in the app",
+    { "id": "settings.bring-back", "screen": "settings-backup", "action": "Bring back what a backup has and the app does not; e2e/backup.e2e.ts checks terms and templates",
       "steps": [{ "click": "main >> role=button[name=\"Restore\"]" }, { "click": "role=dialog >> role=button[name=\"Restore\"]" }],
       "commands": ["open_backup", "restore_backup"],
       "expect": ["text=Restored 2 recordings."]

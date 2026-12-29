@@ -1,4 +1,4 @@
-// Makes a backup and brings recordings back from one, in the storage group of Settings (ADR-0094).
+// Makes a backup and brings back what is missing from one, in the storage group of Settings (ADR-0094).
 import { useState } from "react";
 import { Button, ConfirmDialog, Popover, Spinner, Toggle } from "@/components/ui";
 import { translateError, useI18n } from "@/i18n";
@@ -34,17 +34,19 @@ export function BackupRow() {
     runBackupWork("open", async () => {
       try {
         const found = await openBackup();
-        if (found?.recordings === 0) toast(copy.nothingMissing, "info");
+        if (found && found.recordings + found.terms + found.templates === 0) toast(copy.nothingMissing, "info");
         else setFoundBackup(found);
       } catch (e) {
         failed(e);
       }
     });
   const restore = () => {
+    const what = missing!;
     setFoundBackup(null);
     void runBackupWork("restore", async () => {
       try {
-        toast(copy.restored(await restoreBackup()), "success");
+        await restoreBackup();
+        toast(copy.restored(what), "success");
         refreshRecents();
         recordingsRestored();
       } catch (e) {
@@ -123,8 +125,8 @@ export function BackupRow() {
       </div>
       <ConfirmDialog
         open={missing !== null}
-        title={copy.confirmTitle(missing?.recordings ?? 0)}
-        body={copy.confirmBody(missing?.recordings ?? 0, missing?.withoutAudio ?? 0)}
+        title={missing ? copy.confirmTitle(missing) : ""}
+        body={missing ? copy.confirmBody(missing) : ""}
         confirmLabel={copy.confirm}
         tone="primary"
         onConfirm={restore}

@@ -167,6 +167,14 @@ fn clamp_dictionary(terms: &[String]) -> Vec<String> {
     kept
 }
 
+/// The terms of a backup that are not in `here`, as many as there is room for.
+pub fn missing_terms(here: &[String], from: &[String]) -> Vec<String> {
+    let mut new = clamp_dictionary(from);
+    new.retain(|t| !here.contains(t));
+    new.truncate(MAX_TERMS.saturating_sub(here.len()));
+    new
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -409,6 +417,16 @@ mod tests {
         save(&dir, &cfg).unwrap();
         assert!(load(&dir).auto_minutes);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn terms_of_a_backup_come_after_those_that_are_here() {
+        let list = |terms: &[&str]| terms.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+        let here = list(&["Tauri", "文字録"]);
+        let from = list(&["文字録", " Whisper ", "", "Whisper"]);
+        assert_eq!(missing_terms(&here, &from), ["Whisper"]);
+        let full: Vec<_> = (0..MAX_TERMS - 1).map(|i| i.to_string()).collect();
+        assert_eq!(missing_terms(&full, &list(&["a", "b"])), ["a"]);
     }
 
     /// An old file has no terms, and a malformed list never stops the rest from loading.

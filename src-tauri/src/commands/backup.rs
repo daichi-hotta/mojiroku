@@ -1,7 +1,9 @@
 //! Backups of the history in a folder of the user, and recordings brought back from one (ADR-0094).
 
 use super::*;
-use mojiroku_core::backup::{self, Found};
+use crate::settings;
+use mojiroku_core::backup::{self, Found, Source, Words};
+use mojiroku_core::summarize::custom;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
@@ -48,6 +50,17 @@ pub(crate) struct Missing {
     recordings: usize,
     /// Those of them whose audio is not in the backup.
     without_audio: usize,
+    terms: usize,
+    templates: usize,
+}
+
+/// The user's terms and templates. Templates that cannot be read are left out, or nothing could be backed up.
+/// The settings say that they are damaged.
+fn words(app: &AppHandle) -> Result<Words, String> {
+    Ok(Words {
+        terms: load_settings(app)?.dictionary,
+        templates: custom::load(&resolve_app_data_dir(app)?).unwrap_or_default(),
+    })
 }
 
 fn choose_folder(app: &AppHandle) -> Result<Option<PathBuf>, String> {
@@ -101,8 +114,11 @@ pub(crate) fn make_backup(
     let _quit_later = crate::saving::begin();
     let name = format!("mojiroku {}", chrono::Local::now().format("%Y-%m-%d"));
     let made = backup::make(
-        &store,
-        audio.then_some(rec_dir.as_path()),
+        Source {
+            store: &store,
+            audio: audio.then_some(rec_dir.as_path()),
+            words: &words(&app)?,
+        },
         &place,
         &name,
         &scratch(&app)?,
@@ -113,8 +129,7 @@ pub(crate) fn make_backup(
     Ok(made.file_name().map(|n| n.to_string_lossy().into_owned()))
 }
 
-/// Asks for the folder of a backup. Returns how many recordings it has that are not here, or `None` when the
-/// user cancelled. `restore_backup` brings them back.
+/// Asks for the folder of a backup. Returns how much of it is not here, or `None` when the user cancelled. `restore_backup` brings them back.
 #[tauri::command(async)]
 pub(crate) fn open_backup(
     app: AppHandle,
@@ -127,23 +142,27 @@ pub(crate) fn open_backup(
         return Ok(None);
     };
     let backup = backup::open(&folder, &store, &scratch(&app)?).map_err(core_err)?;
+    let here = words(&app)?;
     let missing = Missing {
         recordings: backup.missing.len(),
         without_audio: backup.without_audio,
+        terms: settings::missing_terms(&here.terms, &backup.words.terms).len(),
+        templates: custom::missing(&here.templates, &backup.words.templates).len(),
     };
-    if missing.recordings > 0 {
+    if missing.recordings + missing.terms + missing.templates > 0 {
         *found = Some(backup);
     }
     Ok(Some(missing))
 }
 
-/// Brings back what `open_backup` found. Returns how many recordings.
+/// Brings back what `open_backup` found. The recordings come first: after an error the rest can be had by doing
+/// it again.
 #[tauri::command(async)]
 pub(crate) fn restore_backup(
     app: AppHandle,
     store: State<'_, SqliteStore>,
     state: State<'_, BackupState>,
-) -> Result<usize, String> {
+) -> Result<(), String> {
     let mut found = state.work()?;
     let backup = found.take().ok_or("error.backup.unreadable")?;
     let _quit_later = crate::saving::begin();
@@ -155,7 +174,16 @@ pub(crate) fn restore_backup(
         &mut step(&app, &ticket),
     )
     .map_err(core_err)?;
-    Ok(backup.missing.len())
+    let data_dir = resolve_app_data_dir(&app)?;
+    custom::add_missing(&data_dir, &backup.words.templates).map_err(core_err)?;
+    let _changing = settings::lock();
+    let mut now = load_settings(&app)?;
+    let new = settings::missing_terms(&now.dictionary, &backup.words.terms);
+    if new.is_empty() {
+        return Ok(());
+    }
+    now.dictionary.extend(new);
+    settings::save(&data_dir, &now)
 }
 
 /// Forgets what `open_backup` found.

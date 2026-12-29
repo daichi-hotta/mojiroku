@@ -1,5 +1,12 @@
 // UI dictionary (English). Must match the shape of ja.ts (`Dict`); tsc enforces it.
 import type { Dict } from "./ja";
+import type { MissingHere } from "@/lib/tauri";
+
+const count = (n: number, one: string) => (n === 0 ? [] : [`${n} ${one}${n === 1 ? "" : "s"}`]);
+const missingHere = ({ recordings, terms, templates }: MissingHere) => {
+  const parts = [...count(recordings, "recording"), ...count(terms, "term"), ...count(templates, "summary template")];
+  return [parts.slice(0, -1).join(", "), ...parts.slice(-1)].filter(Boolean).join(" and ");
+};
 
 const en: Dict = {
   common: {
@@ -670,7 +677,7 @@ const en: Dict = {
 
   backup: {
     title: "Backup",
-    desc: "Copies recordings, transcripts, minutes and notes to a folder. The dictation history and the settings are not included.",
+    desc: "Copies recordings, transcripts, minutes, notes, terms and summary templates to a folder. The dictation history and the other settings are not included.",
     make: "Back up",
     restore: "Restore",
     withAudio: (size: string | null) => (size === null ? "Include the audio" : `Include the audio (${size})`),
@@ -681,13 +688,13 @@ const en: Dict = {
     stop: "Stop",
     stopped: "Stopped. Nothing was copied.",
     made: (name: string) => `The backup is in the folder "${name}".`,
-    nothingMissing: "Every recording in this backup is already in the app. Audio that was deleted on its own does not come back.",
-    confirmTitle: (n: number) => (n === 1 ? "Restore 1 recording?" : `Restore ${n} recordings?`),
-    confirmBody: (n: number, withoutAudio: number) =>
-      "They are in the backup but not in the app. The recordings in the app stay as they are." +
-      (withoutAudio === 0 ? "" : withoutAudio === n ? " This backup has no audio for them." : ` ${withoutAudio} of them have no audio in the backup.`),
+    nothingMissing: "Everything in this backup is already in the app. Audio that was deleted on its own does not come back.",
+    confirmTitle: (m) => `Restore ${missingHere(m)}?`,
+    confirmBody: ({ recordings: n, withoutAudio }) =>
+      "This is in the backup but not in the app. What the app has now stays as it is." +
+      (withoutAudio === 0 ? "" : withoutAudio === n ? " This backup has no audio for the recordings." : ` ${withoutAudio} of the recordings have no audio in the backup.`),
     confirm: "Restore",
-    restored: (n: number) => (n === 1 ? "Restored 1 recording." : `Restored ${n} recordings.`),
+    restored: (m) => `Restored ${missingHere(m)}.`,
   },
 
   integrations: {
