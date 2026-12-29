@@ -94,6 +94,7 @@ import { ReplaceRow } from "./ReplaceRow";
 import { SpeakerChips } from "./SpeakerChips";
 import { NoteTab } from "./NoteTab";
 import { ParticipantsButton } from "./ParticipantsButton";
+import { TagsButton } from "./TagsButton";
 import { SharePopover } from "./SharePopover";
 import { SummaryEditor } from "./SummaryEditor";
 import { TemplateModal } from "./TemplateModal";
@@ -1522,6 +1523,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
                   </>
                 )}
                 <ParticipantsButton key={id} recordingId={id} locked={generating !== null} onOpen={setParticipantsOpen} />
+                <TagsButton key={`tags-${id}`} recordingId={id} />
                 {canDiarize && (
                   <button
                     onClick={() => void startDiarize()}

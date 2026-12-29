@@ -27,6 +27,7 @@ mod segment_translation;
 mod series;
 mod speaker;
 mod speaker_merge;
+mod tag;
 mod translation;
 pub use correction::SpeakerCorrection;
 use embedding::{blob_to_f32, dot, f32_to_blob, l2_mean};
@@ -145,6 +146,8 @@ pub struct RecordingRow {
     pub summary_count: u32,
     /// Most recently queued job, if any.
     pub latest_job: Option<JobBrief>,
+    /// Tags of the user, in their order.
+    pub tags: Vec<String>,
 }
 
 /// A to-do that is not ticked yet, from the newest version of one template (Issue #342).
@@ -187,7 +190,7 @@ pub struct SqliteStore {
     conn: Mutex<Connection>,
 }
 
-const SCHEMA_VERSION: i64 = 19;
+const SCHEMA_VERSION: i64 = 20;
 
 /// Minimum enrollment duration in ms (provisional, ADR-0018). Short clips gave unreliable
 /// voiceprints even for the same person, so exclude them from matching and enrollment.
@@ -520,6 +523,12 @@ fn migrate(conn: &Connection) -> Result<()> {
     // v19: minutes_files (ADR-0092, additive). Nothing was saved in a folder before.
     if version < 19 {
         conn.execute_batch(minutes_file::DDL)?;
+    }
+
+    // v20: recording_tags (additive), and minutes_files_owed anew. Older recordings have no tags.
+    if version < 20 {
+        conn.execute_batch(minutes_file::OWED_DDL)?;
+        conn.execute_batch(tag::DDL)?;
     }
 
     // Bump once at the end. On retries from before v2, backfill_fts clears the table first.

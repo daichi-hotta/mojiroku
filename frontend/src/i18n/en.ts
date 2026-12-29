@@ -157,6 +157,12 @@ const en: Dict = {
       (n === 0 ? "No transcription started." : `Transcription started for ${n === 1 ? "1 recording" : `${n} recordings`}.`) +
       (left > 0 ? ` ${left} left out.` : "") +
       (reason && ` First reason: ${reason}`),
+    saveChosen: "Save to folder",
+    savedChosen: (n: number, left: number) =>
+      `The minutes of ${n === 1 ? "1 recording are" : `${n} recordings are`} in the folder.` +
+      (left > 0 ? ` ${left} without minutes left out.` : ""),
+    saveLeft: (n: number, reason: string) =>
+      `The minutes of ${n === 1 ? "1 recording" : `${n} recordings`} could not be saved. First reason: ${reason}`,
   },
 
   setup: {
@@ -360,6 +366,16 @@ const en: Dict = {
   },
 
 
+  tags: {
+    label: "Tags",
+    add: "Add tags",
+    button: (names: string) => `Tags: ${names}`,
+    new: "New tag",
+    save: "Add",
+    more: (n: number) => `${n} more`,
+    left: (n: number, reason: string) =>
+      `Couldn't change the tags of ${n} ${n === 1 ? "recording" : "recordings"}. First reason: ${reason}`,
+  },
   participants: {
     label: "Participants",
     add: "Add a participant",
@@ -664,7 +680,7 @@ const en: Dict = {
     },
     folder: {
       name: "Folder",
-      desc: "Saves the minutes with the transcript as Markdown each time you make them. Obsidian can open the files.",
+      desc: "Saves the minutes with the transcript as Markdown each time you make them. Obsidian can open the files. Select earlier recordings in the history to save theirs.",
       choose: "Choose a folder",
       change: "Change",
       changeCta: "Change the folder for minutes",
@@ -1084,6 +1100,8 @@ const en: Dict = {
     "error.settings.dictionary_too_long": "Use up to 100 terms, each up to 50 characters",
     "error.minutes_folder.write": "The folder is missing or can't be written to",
     "error.note.too_long": "A note can have up to 20,000 characters",
+    "error.tag.too_many": "A recording can have up to 10 tags",
+    "error.tag.too_long": "A tag can have up to 30 characters",
     "error.participant.too_many": "Add up to 30 participants",
     "error.participant.too_long": "Use up to 50 characters for each name",
     "error.participant.email": "Enter a name, not an email address",

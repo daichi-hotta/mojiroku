@@ -154,6 +154,10 @@ const ja = {
       (n === 0 ? "文字起こしを始められませんでした。" : `${n}件の文字起こしを始めました。`) +
       (left > 0 ? `${left}件は除きました。` : "") +
       (reason && `最初の理由：${reason}`),
+    saveChosen: "フォルダに保存",
+    savedChosen: (n: number, left: number) =>
+      `${n}件の議事録をフォルダに保存しました。` + (left > 0 ? `議事録のない${left}件は除きました。` : ""),
+    saveLeft: (n: number, reason: string) => `${n}件の議事録を保存できませんでした。最初の理由：${reason}`,
   },
 
   // Initial model setup (#112).
@@ -354,6 +358,15 @@ const ja = {
   },
 
 
+  tags: {
+    label: "タグ",
+    add: "タグを付ける",
+    button: (names: string) => `タグ: ${names}`,
+    new: "新しいタグ",
+    save: "追加",
+    more: (n: number) => `ほか ${n} 個`,
+    left: (n: number, reason: string) => `${n}件の録音のタグを変えられませんでした。最初の理由：${reason}`,
+  },
   participants: {
     label: "参加者",
     add: "参加者を追加",
@@ -664,7 +677,7 @@ const ja = {
     },
     folder: {
       name: "フォルダ",
-      desc: "議事録を作るたびに、文字起こしと一緒に Markdown で保存します。Obsidian でも開けます。",
+      desc: "議事録を作るたびに、文字起こしと一緒に Markdown で保存します。Obsidian でも開けます。これまでの議事録は、履歴で録音を選んで保存できます。",
       choose: "フォルダを選ぶ",
       change: "変更",
       changeCta: "議事録を保存するフォルダを変更",
@@ -1090,6 +1103,8 @@ const ja = {
     "error.settings.dictionary_too_long": "用語は 100 個まで、1 つ 50 文字までです",
     "error.minutes_folder.write": "フォルダが見つからないか、書き込めません",
     "error.note.too_long": "メモは 20,000 文字までです",
+    "error.tag.too_many": "タグは 1 つの録音に 10 個まで付けられます",
+    "error.tag.too_long": "タグは 30 文字までです",
     "error.participant.too_many": "参加者は 30 人まで入れられます",
     "error.participant.too_long": "名前は 1 人 50 文字までです",
     "error.participant.email": "メールアドレスではなく名前を入れてください",

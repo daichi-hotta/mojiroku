@@ -1238,9 +1238,15 @@ impl SqliteStore {
                     }),
                     None => None,
                 },
+                tags: Vec::new(),
             })
         })?;
-        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+        let mut rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut tags = super::tag::all_tags(&conn)?;
+        for row in &mut rows {
+            row.tags = tags.remove(&row.recording.id).unwrap_or_default();
+        }
+        Ok(rows)
     }
 
     /// Load a recording with its transcript and summaries.

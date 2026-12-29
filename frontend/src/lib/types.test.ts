@@ -224,7 +224,7 @@ describe("segmentAt (#110)", () => {
 describe("recordingState (#109)", () => {
   const recording = { id: "r", source_type: "mic" as const, title: null, duration_ms: 1, sample_rate: 16000, created_at: "" };
   const row = (over: Partial<import("./types").RecordingRow>) => ({
-    recording, segment_count: 10, speaker_count: 0, summary_count: 0, latest_job: null, ...over,
+    recording, segment_count: 10, speaker_count: 0, summary_count: 0, latest_job: null, tags: [], ...over,
   });
   const job = (status: string) => ({ kind: "transcribe", status, error: null });
   it("puts processing and failure first", () => {

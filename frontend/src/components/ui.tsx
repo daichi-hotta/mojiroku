@@ -153,11 +153,14 @@ export function StatusBadge({
 // Selectable filter chip
 export function Chip({
   active = false,
+  pressed,
   onClick,
   className,
   children,
 }: {
   active?: boolean;
+  /** For a chip that is switched on and off by itself. */
+  pressed?: boolean;
   onClick?: () => void;
   className?: string;
   children: ReactNode;
@@ -165,6 +168,7 @@ export function Chip({
   return (
     <button
       onClick={onClick}
+      aria-pressed={pressed}
       className={cx(
         "rounded-full border px-3 py-1 text-[13px] transition-colors",
         active
@@ -541,15 +545,19 @@ export function Popover({
   children,
   align = "right",
   width = 312,
+  onOpenChange,
 }: {
   /** Render the trigger with current visibility. */
   trigger: (args: { open: boolean; toggle: () => void }) => ReactNode;
   children: ReactNode | ((close: () => void) => ReactNode);
   align?: "left" | "right";
   width?: number;
+  /** For a view that has an Escape of its own. */
+  onOpenChange?: (open: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => onOpenChange?.(open), [open, onOpenChange]);
 
   useEffect(() => {
     if (!open) return;

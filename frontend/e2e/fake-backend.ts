@@ -326,7 +326,7 @@ function dictations(): Dictation[] {
 }
 
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, owedFiles: new Set(urlFlag("owed") ? ["rec-1"] : []), noteReads: 0, noteSaves: 0, recordKeysTaken: urlFlag("recordkeystaken"), stopAgain: () => {} };
+  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, owedFiles: new Map<string, number>(urlFlag("owed") ? [["rec-1", 1]] : []), fileChanges: 1, fileSaves: 0, noteReads: 0, noteSaves: 0, recordKeysTaken: urlFlag("recordkeystaken"), stopAgain: () => {} };
   const participants = new Map<string, string[]>();
   const notes = new Map<string, string>(urlFlag("note") ? [["rec-1", "Ask for the price again\nhttps://example.com"]] : []);
   let joined = false;
@@ -383,8 +383,20 @@ export function createHandlers(): Record<string, Handler> {
     summary_count: d.summaries.length,
     // A recording sent to transcription shows as queued, like the real job queue does.
     latest_job: queued.has(d.recording.id) ? { kind: "transcribe", status: "pending", error: null } : null,
+    tags: tags.get(d.recording.id) ?? [],
   });
+  // `?minutes=2`: a second recording has minutes too.
+  if (urlFlag("minutes")) find("rec-2")!.summaries = [structuredClone(SUMMARY)];
   const queued = new Set<string>();
+  // `?tags=1`: two recordings share a tag, and one has another. `?tags=many`: 14 tags.
+  const tags = new Map<string, string[]>();
+  if (urlFlag("tags")) {
+    tags.set("rec-1", ["Client A", "Weekly"]);
+    tags.set("rec-2", ["Client A"]);
+    if (new URLSearchParams(location.search).get("tags") === "many")
+      tags.set("rec-3", Array.from({ length: 12 }, (_, i) => `Topic ${i + 10}`));
+  }
+  const allTags = () => [...tags.values()].flat();
   let translation: "none" | "running" | "done" | "stopped" = "none";
   // Speakers made by set_segment_new_speaker (they stand in for "no voiceprint" in the core).
   const madeHere = new Set<object>();
@@ -563,6 +575,26 @@ export function createHandlers(): Record<string, Handler> {
       if (!find(a.recordingId)) throw "error.recording.not_found";
       participants.set(String(a.recordingId), names);
       return names;
+    },
+    get_tags: (a) => tags.get(String(a.recordingId)) ?? [],
+    list_tags: () => {
+      const uses = (name: string) => allTags().filter((x) => x === name).length;
+      return [...new Set(allTags())].sort((x, y) => uses(y) - uses(x) || x.localeCompare(y));
+    },
+    // As in Rust. `?slowtag=1` answers only at the event e2e://tagged.
+    set_tag: (a) => {
+      const id = String(a.recordingId);
+      const name = String(a.tag).replace(/^[\s#＃]+/, "").trim();
+      const isIt = (x: string) => x.toLowerCase() === name.toLowerCase();
+      const now = tags.get(id) ?? [];
+      if (!a.on) tags.set(id, now.filter((x) => !isIt(x)));
+      else if (name && !now.some(isIt)) {
+        if (name.length > 30) throw "error.tag.too_long";
+        if (now.length >= 10) throw "error.tag.too_many";
+        tags.set(id, [...now, allTags().find(isIt) ?? name]);
+      }
+      const all = tags.get(id) ?? [];
+      return urlFlag("slowtag") ? new Promise((done) => void listen("e2e://tagged", () => done(all))) : all;
     },
     // The user's own note (Issue #644). `?note=1`: rec-1 has one. `?notefails=N` refuses the first N saves, `?nonote=1`
     // the first read.
@@ -962,6 +994,7 @@ export function createHandlers(): Record<string, Handler> {
       d.summaries = d.summaries.map((x) => ({ ...x, stale: true }));
       return null;
     },
+    // `?slowname=1` answers only at the event e2e://named.
     rename_speaker: (a) => {
       const d = find(a.recordingId);
       const s = d?.speakers.find((x) => x.id === a.speakerId);
@@ -976,6 +1009,7 @@ export function createHandlers(): Record<string, Handler> {
         }
       }
       if (s) s.display_name = name;
+      if (urlFlag("slowname")) return new Promise((done) => void listen("e2e://named", () => done(null)));
       return null;
     },
     list_speaker_library: () => db.library,
@@ -1144,14 +1178,21 @@ export function createHandlers(): Record<string, Handler> {
     // `?owed=1`: the minutes of the weekly sync did not get into the folder before. An update is owed as if every
     // recording had a file.
     owe_minutes_file: (a) => {
-      if (db.settings.minutes_folder) db.owedFiles.add(String(a.recordingId));
+      if (db.settings.minutes_folder) db.owedFiles.set(String(a.recordingId), ++db.fileChanges);
       return null;
     },
-    owed_minutes_files: () => [...db.owedFiles],
+    // `?owed=old`: its file is there, from a day in another time zone.
+    owed_minutes_files: () =>
+      [...db.owedFiles].map(([recording_id, revision]) => ({
+        recording_id,
+        revision,
+        date: new URLSearchParams(location.search).get("owed") === "old" ? "2026-01-02" : null,
+      })),
+    // `?between=N`: a job changes the recording during the first N saves.
     save_minutes_file: (a) => {
       if (db.settings.minutes_folder === "/Users/me/Notes" && new URLSearchParams(location.search).get("folder") === "gone") throw "error.minutes_folder.write: fake";
-      db.owedFiles.delete(String(a.recordingId));
-      return null;
+      if ((db.owedFiles.get(String(a.recordingId)) ?? 0) <= Number(a.revision)) db.owedFiles.delete(String(a.recordingId));
+      return !!db.settings.minutes_folder && db.fileSaves++ >= Number(new URLSearchParams(location.search).get("between") ?? 0);
     },
     // A meeting keeps its tracks, any other recording its file. `?noaudio=1`: all but the weekly sync lost their
     // audio. `?mixleft=1`: only the mix for playback is left of a meeting.

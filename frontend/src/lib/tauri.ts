@@ -557,6 +557,14 @@ export const getParticipants = (recordingId: string) =>
 export const setParticipants = (recordingId: string, names: string[]) =>
   invoke<string[]>("set_participants", { recordingId, names });
 
+/** The tags of a recording. */
+export const getTags = (recordingId: string) => invoke<string[]>("get_tags", { recordingId });
+/** Returns the tags as saved: a tag used elsewhere takes the spelling it has there. */
+/** Puts one tag on or takes it off. Returns all tags of the recording. */
+export const setTag = (recordingId: string, tag: string, on: boolean) => invoke<string[]>("set_tag", { recordingId, tag, on });
+/** Every tag in use, the most used first. */
+export const listTags = () => invoke<string[]>("list_tags");
+
 /** What the user wrote to a recording, empty without a note (Issue #644). */
 export const getRecordingNote = (recordingId: string) => invoke<string>("get_recording_note", { recordingId });
 
@@ -660,10 +668,16 @@ export const forgetMinutesFolder = () => invoke<void>("forget_minutes_folder");
 export const oweMinutesFile = (recordingId: string, newMinutes: boolean) =>
   invoke<void>("owe_minutes_file", { recordingId, newMinutes });
 /** The recordings whose file has to be written. */
-export const owedMinutesFiles = () => invoke<string[]>("owed_minutes_files");
-/** Brings the file of a recording up to date. `date`: YYYY-MM-DD, for the name of a new file. */
-export const saveMinutesFile = (recordingId: string, date: string, content: string) =>
-  invoke<void>("save_minutes_file", { recordingId, date, content });
+/** `revision`: the text read after this has every change up to it. `date`: the day in the name of its file. */
+export interface OwedMinutes {
+  recording_id: string;
+  revision: number;
+  date: string | null;
+}
+export const owedMinutesFiles = () => invoke<OwedMinutes[]>("owed_minutes_files");
+/** Brings the file of a recording up to date. `date`: YYYY-MM-DD, for the name of a new file. Whether the folder has it now. */
+export const saveMinutesFile = (recordingId: string, revision: number, date: string, content: string) =>
+  invoke<boolean>("save_minutes_file", { recordingId, revision, date, content });
 
 /** Whether macOS gives the app the saved keys that start and stop a recording. */
 export const recordShortcutWorks = () => invoke<boolean>("record_shortcut_works");

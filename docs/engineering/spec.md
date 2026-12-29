@@ -58,6 +58,7 @@ Recording (=Session, root)
   ├─ language_switches?  [{ at_ms, language(ja|en) }]   ← schema v13, NULL = no switch
   ├─ participants?   [name]                          ← schema v15, in the order entered
   ├─ note?           text                            ← schema v18, written by the user
+  ├─ tags?           [name]                          ← schema v20, in the order entered
   ├─ Transcript
   │    └─ Segment[]  { start, end, text, speaker_id }   ← links speech to a speaker
   ├─ Speaker[]       { id, label, display_name }
@@ -80,7 +81,9 @@ While a recording runs, the screen holds the note, and the commands that stop it
 
 ### Folder for minutes
 
-With a folder chosen in Settings, new or corrected minutes are saved there as Markdown with the transcript (ADR-0092). `choose_minutes_folder` asks for it, `forget_minutes_folder` gives it up, `owe_minutes_file` notes that a file has to be written, and `save_minutes_file` writes the file of one recording. `minutes_files` (schema v19) remembers the name and the hash of each file, so that a file changed by hand stays as it is. `minutes_files_owed` holds the recordings whose file is not written yet (`owed_minutes_files`).
+With a folder chosen in Settings, new or corrected minutes are saved there as Markdown with the transcript (ADR-0092), and so are those of recordings chosen in the history. `choose_minutes_folder` asks for it, `forget_minutes_folder` gives it up, `owe_minutes_file` notes that a file has to be written, and `save_minutes_file` writes the file of one recording. `minutes_files` (schema v19) remembers the name and the hash of each file, so that a file changed by hand stays as it is. `minutes_files_owed` (schema v20) holds the recordings whose file is not written yet, for each folder and with the number of the last change (`owed_minutes_files`).
+
+`recording_tags` (schema v20) keeps up to 10 tags of up to 30 characters for a recording, in the order entered. `set_tag` puts one on or takes it off, `list_tags` returns every tag in use, and a tag that differs only in width or capitals from one in use takes its spelling. A leading `#` is removed. The history filters by one tag at a time, and puts a tag on all chosen recordings or takes it off. Tags go into the front matter of the Markdown export and of the file in the folder, and to no AI, MCP client or other export.
 
 ### Action items
 

@@ -32,7 +32,7 @@ fn is_invisible(c: char) -> bool {
 }
 
 /// A name without invisible characters, on one line and without spaces around it.
-fn clean_name(name: &str) -> String {
+pub(super) fn clean_name(name: &str) -> String {
     let visible: String = name
         .chars()
         .filter(|c| !is_invisible(*c))

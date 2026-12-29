@@ -86,13 +86,19 @@ function yamlStr(s: string): string {
   return `"${s.replace(/["\\]/g, "\\$&").replace(/[\r\n]+/g, " ")}"`;
 }
 
-/**
- * Obsidian Markdown with YAML front matter.
- */
-export function obsidianMarkdown(detail: RecordingDetail, lang: Lang, custom?: CustomTemplate[] | null): string {
+/** Obsidian takes only letters, numbers, `_`, `-` and `/` in a tag, and no tag that is only a number. */
+function obsidianTags(tags: string[]): string[] {
+  const names = tags
+    .filter((tag) => /[\p{L}\p{N}]/u.test(tag))
+    .map((tag) => tag.replace(/[^\p{L}\p{M}\p{N}_/-]+/gu, "-"))
+    .map((tag) => (/^\p{N}+$/u.test(tag) ? `_${tag}` : tag));
+  return [...new Set(names)];
+}
+
+/** Obsidian Markdown with YAML front matter. */
+export function obsidianMarkdown(detail: RecordingDetail, lang: Lang, custom?: CustomTemplate[] | null, tags: string[] = [], date = localDay(detail.recording)): string {
   const r = detail.recording;
   const title = r.title?.trim() || dicts[lang].output.fallbackTitle;
-  const date = localDay(r);
   const durMin = Math.round(r.duration_ms / 60000);
   const speakers = speakingSpeakerNames(detail);
 
@@ -103,7 +109,7 @@ export function obsidianMarkdown(detail: RecordingDetail, lang: Lang, custom?: C
     `duration_min: ${durMin}`,
     `source: ${r.source_type}`,
     `speakers: [${speakers.map(yamlStr).join(", ")}]`,
-    "tags: [mojiroku, meeting]",
+    `tags: [${["mojiroku", "meeting", ...obsidianTags(tags).map(yamlStr)].join(", ")}]`,
     "---",
     "",
   ].join("\n");
