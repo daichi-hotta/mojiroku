@@ -103,7 +103,7 @@ const ja = {
 
   history: {
     title: "履歴",
-    searchPlaceholder: "タイトル、名前、話した内容、議事録で検索",
+    searchPlaceholder: "タイトル、名前、話した内容、議事録、メモで検索",
     clearSearch: "検索をクリア",
     filters: {
       all: "すべて",

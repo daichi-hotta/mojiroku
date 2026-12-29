@@ -68,14 +68,24 @@ test("when nothing was recorded, the note can still be copied", async ({ page, c
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("Ask for the price again");
 });
 
-test("a note that Stop could not save is on the page of the recording and is saved there", async ({ page }) => {
+test("a note that Stop could not save is saved again at once", async ({ page }) => {
   await startMeeting(page, "notefails=1");
   await box(page).fill("Ask for the price again");
   await page.getByRole("button", { name: "Stop & save" }).click();
-  await expect(page.getByText(/The note could not be saved/)).toBeVisible();
+  await expect.poll(() => saves(page)).toEqual([{ recordingId: "rec-2", content: "Ask for the price again" }]);
   await page.getByRole("main").getByRole("button", { name: "Note", exact: true }).click();
   await expect(box(page)).toHaveValue("Ask for the price again");
-  await expect.poll(() => saves(page)).toEqual([{ recordingId: "rec-2", content: "Ask for the price again" }]);
+  await expect(page.getByText(/The note could not be saved/)).toHaveCount(0);
+});
+
+test("a note that cannot be saved at all can be copied, and is on the page of the recording", async ({ page }) => {
+  await startMeeting(page, "notefails=2");
+  await box(page).fill("Ask for the price again");
+  await page.getByRole("button", { name: "Stop & save" }).click();
+  await expect(page.getByText(/The note could not be saved/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy the note" })).toBeVisible();
+  await page.getByRole("main").getByRole("button", { name: "Note", exact: true }).click();
+  await expect(box(page)).toHaveValue("Ask for the price again");
 });
 
 test("when copying the note fails, it can be copied again", async ({ page }) => {

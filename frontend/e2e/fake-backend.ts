@@ -344,10 +344,11 @@ export function createHandlers(): Record<string, Handler> {
       participants.delete(id);
     }
   };
+  const notesRefused = urlFlag("notefails") ? Number(new URLSearchParams(location.search).get("notefails")) : 0;
   const saveNoteOnStop = (note: unknown) => {
     if (!String(note ?? "").trim()) return {};
     // rec-2 has a page to go to.
-    if (urlFlag("notefails") && db.noteSaves++ === 0) return { recording_id: "rec-2", note_error: "fake: no space left" };
+    if (db.noteSaves++ < notesRefused) return { recording_id: "rec-2", note_error: "fake: no space left" };
     notes.set("rec-new", String(note));
     return {};
   };
@@ -547,14 +548,14 @@ export function createHandlers(): Record<string, Handler> {
       participants.set(String(a.recordingId), names);
       return names;
     },
-    // The user's own note (Issue #644). `?note=1`: rec-1 has one. `?notefails=1` refuses the first save, `?nonote=1`
+    // The user's own note (Issue #644). `?note=1`: rec-1 has one. `?notefails=N` refuses the first N saves, `?nonote=1`
     // the first read.
     get_recording_note: (a) => {
       if (urlFlag("nonote") && db.noteReads++ === 0) throw "fake: no note";
       return notes.get(String(a.recordingId)) ?? "";
     },
     set_recording_note: (a) => {
-      if (urlFlag("notefails") && db.noteSaves++ === 0) throw "fake: no space left";
+      if (db.noteSaves++ < notesRefused) throw "fake: no space left";
       const text = String(a.content);
       if ([...text].length > 20_000) throw "error.note.too_long";
       if (!find(a.recordingId)) throw "error.recording.not_found";
@@ -652,11 +653,21 @@ export function createHandlers(): Record<string, Handler> {
         const end = at + q.length;
         return [{ recording: d.recording, snippet: `…${text.slice(Math.max(0, at - 20), at)}[${text.slice(at, end)}]${text.slice(end, end + 20)}…` }];
       });
+      // Last, those found only by the user's note (Issue #644).
+      const rest = others.filter((d) => ![...named, ...read].some((h) => h.recording === d.recording));
+      const noted = rest.flatMap((d) => {
+        const text = (notes.get(d.recording.id) ?? "").replace(/\s+/g, " ").trim();
+        const at = text.toLowerCase().indexOf(q);
+        if (text === "" || at < 0) return [];
+        const end = at + q.length;
+        return [{ recording: d.recording, snippet: `${text.slice(0, at)}[${text.slice(at, end)}]${text.slice(end)}` }];
+      });
       return [
         ...said.map((d) => ({ recording: d.recording, snippet: d.transcript.segments[0]?.text ?? "" })),
         ...titled.map((d) => ({ recording: d.recording, snippet: d.recording.title ?? "" })),
         ...named,
         ...read,
+        ...noted,
       ];
     },
     // Like the core (Issue #342): the open to-dos of every summary, newest recording first.

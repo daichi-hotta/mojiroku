@@ -1,4 +1,4 @@
-//! Search history with FTS5 trigrams and a LIKE fallback, then the names and the summaries.
+//! Search history with FTS5 trigrams and a LIKE fallback, then the names, the summaries and the notes of the user.
 use super::participant::name_key;
 use super::*;
 use crate::summarize::is_template_line;
@@ -7,9 +7,9 @@ use crate::summarize::is_template_line;
 const SNIPPET_CONTEXT: usize = 20;
 
 impl SqliteStore {
-    /// Search titles, transcripts, names of people and summaries, returning each recording once.
-    /// Recordings found by a name follow those found by title or transcript, and those found only by
-    /// a summary come last. Both groups are newest first.
+    /// Search titles, transcripts, names of people, summaries and notes, returning each recording once.
+    /// Recordings found by a name follow those found by title or transcript. Then come those found only
+    /// by a summary, and those found only by the user's note at the end. These groups are newest first.
     pub fn search_recordings(&self, query: &str) -> Result<Vec<SearchHit>> {
         self.search(&[query], true)
     }
@@ -18,12 +18,13 @@ impl SqliteStore {
     /// ones where a name matches any term, and at the end those where only a summary does.
     ///
     /// For the MCP server, whose hits go to an AI provider. The names of the participants, which
-    /// can come from a calendar, stay on this computer: neither found nor shown here.
+    /// can come from a calendar, and the notes stay on this computer: neither found nor shown here.
     pub fn search_recordings_any(&self, terms: &[&str]) -> Result<Vec<SearchHit>> {
         self.search(terms, false)
     }
 
-    fn search(&self, terms: &[&str], participants: bool) -> Result<Vec<SearchHit>> {
+    /// With `private` also in what must not leave this computer: the participants and the notes.
+    fn search(&self, terms: &[&str], private: bool) -> Result<Vec<SearchHit>> {
         let terms: Vec<&str> = terms
             .iter()
             .map(|q| q.trim())
@@ -44,9 +45,14 @@ impl SqliteStore {
                     .filter(|h| found.insert(h.recording.id.clone())),
             );
         }
-        add_name_hits(&conn, &terms, participants, &mut hits)?;
+        add_name_hits(&conn, &terms, private, &mut hits)?;
         for q in &terms {
             add_summary_hits(&conn, q, &mut hits)?;
+        }
+        if private && table_exists(&conn, "recording_notes")? {
+            for q in &terms {
+                add_note_hits(&conn, q, &mut hits)?;
+            }
         }
         Ok(hits)
     }
@@ -213,6 +219,30 @@ fn add_summary_hits(conn: &Connection, q: &str, hits: &mut Vec<SearchHit>) -> Re
         let lines: Vec<String> = lines.map(plain_line).collect();
         if let Some(snippet) = snippet_around(&one_line(&lines.join(" ")), &q) {
             found.insert(recording.id.clone());
+            hits.push(SearchHit { recording, snippet });
+        }
+    }
+    Ok(())
+}
+
+/// Add the recordings that only the note of the user matches (Issue #644).
+fn add_note_hits(conn: &Connection, q: &str, hits: &mut Vec<SearchHit>) -> Result<()> {
+    let q: Vec<char> = one_line(q).chars().map(fold).collect();
+    let found: std::collections::HashSet<String> =
+        hits.iter().map(|h| h.recording.id.clone()).collect();
+    let mut stmt = conn.prepare(
+        "SELECT r.id, r.source_type, r.title, r.duration_ms, r.sample_rate, r.created_at, n.content
+         FROM recordings r
+         JOIN recording_notes n ON n.recording_id = r.id
+         ORDER BY r.created_at DESC, r.id DESC",
+    )?;
+    let mut rows = stmt.query([])?;
+    while let Some(r) = rows.next()? {
+        let recording = row_to_recording(r)?;
+        if found.contains(&recording.id) {
+            continue;
+        }
+        if let Some(snippet) = snippet_around(&one_line(&r.get::<_, String>(6)?), &q) {
             hits.push(SearchHit { recording, snippet });
         }
     }
@@ -526,6 +556,29 @@ mod tests {
     }
 
     #[test]
+    fn note_hits_come_last_newest_first_and_only_in_the_app() {
+        let s = store(&[
+            ("note1", "定例", 1),
+            ("minutes", "定例", 2),
+            ("note2", "定例", 3),
+        ]);
+        add(&s, "minutes", "minutes", "見積もりを送る");
+        for id in ["note1", "minutes", "note2"] {
+            s.set_note(id, "価格を聞く\n\nABC社の[見積もり]").unwrap();
+        }
+        for q in ["見積もり", "見積"] {
+            assert_eq!(ids(&s, q), ["minutes", "note2", "note1"], "{q}");
+        }
+        let hits = s.search_recordings("abc").unwrap();
+        assert_eq!(hits[0].snippet, "価格を聞く [ABC]社の［見積もり］");
+        assert_eq!(hits.len(), 3);
+        assert!(s.search_recordings_any(&["abc"]).unwrap().is_empty());
+        let hits = s.search_recordings_any(&["見積もり", "価格"]).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].snippet, "[見積もり]を送る");
+    }
+
+    #[test]
     fn a_database_of_an_older_version_is_searched_without_the_missing_names() {
         let path = tmp_db_path("search_v14");
         {
@@ -536,7 +589,8 @@ mod tests {
                 s.save_recording(&recording, &transcript(), &[]).unwrap();
             }
             people(&s, "r2", &[("相手1", Some("予算課の佐藤"))], &[]);
-            let old = "DROP TABLE recording_participants; PRAGMA user_version=14;";
+            let old = "DROP TABLE recording_participants; DROP TABLE recording_notes;
+                       PRAGMA user_version=14;";
             s.conn().execute_batch(old).unwrap();
         }
         let s = SqliteStore::open_readonly(&path).unwrap();
