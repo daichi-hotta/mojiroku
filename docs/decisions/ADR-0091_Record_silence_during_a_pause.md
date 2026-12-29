@@ -16,7 +16,7 @@ All of them count time from the first sample.
   which the sound of the microphone and of the computer goes. The sound of a pause reaches neither the disk nor the
   live captions.
 - **The clock goes on too.** The times in the transcript are those of the meeting, and playback has a silent part.
-- **A pause is easy to see**: a line on the page of the recording, and the sidebar and Home say 「一時停止中」. After
+- **A pause is easy to see**: a line on the page of the recording, and the sidebar on every page says 「一時停止中」. After
   ten minutes, and every ten minutes after that, a notification reminds of it, because a forgotten pause loses the
   rest of a meeting.
 

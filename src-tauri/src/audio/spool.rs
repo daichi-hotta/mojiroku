@@ -80,12 +80,22 @@ impl SharedPcm {
 
     /// Append from the audio callback without I/O.
     pub fn push(&self, samples: &[f32]) {
+        self.append(samples, true);
+    }
+
+    /// For sound that waited since it came, and was silenced then if it came in a pause.
+    #[cfg(any(windows, test))]
+    pub fn push_waited(&self, samples: &[f32]) {
+        self.append(samples, false);
+    }
+
+    fn append(&self, samples: &[f32], silence_a_pause: bool) {
         if samples.is_empty() {
             return;
         }
         let _ = self.first_push_at.set(std::time::Instant::now());
         let Ok(mut g) = self.inner.lock() else { return };
-        if self.is_paused() {
+        if silence_a_pause && self.is_paused() {
             let len = g.data.len() + samples.len();
             g.data.resize(len, 0.0);
             return;
@@ -235,9 +245,10 @@ mod tests {
         p.take_peak();
         p.push(&[0.9, 0.9, 0.9]);
         assert_eq!(p.take_peak(), 0.0);
+        p.push_waited(&[0.4]);
         p.set_paused(false);
         p.push(&[0.3]);
-        assert_eq!(p.take_flush_chunk(0), [0.1, 0.2, 0.0, 0.0, 0.0, 0.3]);
+        assert_eq!(p.take_flush_chunk(0), [0.1, 0.2, 0.0, 0.0, 0.0, 0.4, 0.3]);
     }
 
     #[test]
