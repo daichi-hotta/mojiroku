@@ -3,6 +3,7 @@
 
 use super::*;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::Ordering;
 
 pub(super) const DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS segment_translations (
@@ -29,6 +30,9 @@ pub struct UntranslatedLine {
     /// In transcript order. Empty for a text that the transcript has more than once, because all
     /// of these lines get the same translation.
     pub before: Vec<String>,
+    /// How many passages had been removed when the line was read.
+    #[serde(skip)]
+    pub(crate) removals: u64,
 }
 
 /// A line of the transcript and its translation into one language.
@@ -170,6 +174,7 @@ impl SqliteStore {
             untranslated.push(UntranslatedLine {
                 text: text.clone(),
                 before,
+                removals: self.removals.load(Ordering::SeqCst),
             });
         }
         Ok(untranslated)
@@ -177,8 +182,8 @@ impl SqliteStore {
 
     /// Saves the translation of `line`. Returns `false` and saves nothing when a correction or a
     /// new transcript arrived during the run and the text is gone, or is there more than once
-    /// although it was translated with the lines before it. Neither when one of those lines is gone: the
-    /// translation can say what it said (ADR-0095).
+    /// although it was translated with the lines before it. Neither when a passage was removed meanwhile and
+    /// one of those lines is gone: the translation can say what it said (ADR-0095).
     pub fn save_segment_translation(
         &self,
         recording_id: &str,
@@ -200,9 +205,11 @@ impl SqliteStore {
         if count == 0 || (count > 1 && !line.before.is_empty()) {
             return Ok(false);
         }
-        for before in &line.before {
-            if lines_with(before)? == 0 {
-                return Ok(false);
+        if line.removals != self.removals.load(Ordering::SeqCst) {
+            for before in &line.before {
+                if lines_with(before)? == 0 {
+                    return Ok(false);
+                }
             }
         }
         tx.execute(
@@ -280,6 +287,7 @@ mod tests {
         UntranslatedLine {
             text: text.into(),
             before: before.iter().map(|text| text.to_string()).collect(),
+            removals: 0,
         }
     }
 

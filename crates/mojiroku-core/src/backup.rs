@@ -778,7 +778,10 @@ mod tests {
                         file: file.clone(),
                         ms: 0..50,
                     };
-                    prepare(&[passage]).unwrap().apply().unwrap();
+                    prepare(&[passage])
+                        .unwrap()
+                        .apply(&Default::default())
+                        .unwrap();
                 }
                 true
             })

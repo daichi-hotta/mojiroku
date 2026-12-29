@@ -19,6 +19,9 @@ let listening = false;
 const listeners = new Set<() => void>();
 let nextId = 1;
 
+// Counts the removals of a passage per recording (ADR-0095).
+const forgotten = new Map<string, number>();
+
 const notify = () => listeners.forEach((l) => l());
 
 function update(recordingId: string, fn: (list: readonly AskEntry[]) => readonly AskEntry[]) {
@@ -83,6 +86,12 @@ function listenProgress() {
   });
 }
 
+/** After a passage was removed: the answers can quote it. The backend cancels a question that is running. */
+export function forgetAnswers(recordingId: string): void {
+  forgotten.set(recordingId, (forgotten.get(recordingId) ?? 0) + 1);
+  if (entries.has(recordingId)) update(recordingId, (list) => list.filter((e) => e.state === "running"));
+}
+
 /**
  * Reject blank questions or concurrent requests on this recording.
  */
@@ -90,6 +99,7 @@ export async function ask(recordingId: string, question: string): Promise<void> 
   const q = question.trim();
   if (!q || isAsking(recordingId)) return;
   const id = nextId++;
+  const before = forgotten.get(recordingId);
   listenProgress();
   stopped.delete(recordingId);
   progress.delete(recordingId);
@@ -100,6 +110,8 @@ export async function ask(recordingId: string, question: string): Promise<void> 
   };
   try {
     const answer = await askRecording(recordingId, q);
+    // It was on its way when a passage was removed, and can quote it.
+    if (forgotten.get(recordingId) !== before) throw "ask.cancelled";
     settle({ id, question: q, state: "answered", answer });
   } catch (e) {
     if (isAskCancelled(e)) {

@@ -655,6 +655,7 @@ const en: Dict = {
     noFormat: "The audio of this recording has a format that cannot be changed in part",
     chooseFirst: "Click the first line of what should go.",
     chooseLast: "Click the last line to remove more.",
+    chooseAnew: "Click another line to choose anew.",
     chosen: (range: string, n: number) => `${range} (${n === 1 ? "1 line" : `${n} lines`}).`,
     pick: "Choose for removal",
     remove: "Remove passage",
@@ -663,10 +664,11 @@ const en: Dict = {
       if (!hasAudio) return n === 1 ? "Remove 1 line?" : `Remove ${n} lines?`;
       return n === 1 ? "Remove 1 line and its audio?" : `Remove ${n} lines and their audio?`;
     },
-    confirmBody: ({ range, hasAudio, hasMinutes, allCaptions }: { range: string; hasAudio: boolean; hasMinutes: boolean; allCaptions: boolean }) =>
+    confirmBody: ({ range, hasAudio, hasMinutes, captionsGo }: { range: string; hasAudio: boolean; hasMinutes: boolean; captionsGo?: "all" | "some" }) =>
       (hasAudio ? `The audio of ${range} becomes silent. ` : `The transcript of ${range} is deleted. `) +
       "This cannot be undone. " +
-      (allCaptions ? "All live captions and live translations of this recording go too, because they were saved without times. " : "") +
+      (captionsGo === "all" ? "All live captions and live translations of this recording go too, because they were saved without times. " : "") +
+      (captionsGo === "some" ? "Live captions and live translations that were saved without times go too. " : "") +
       (hasMinutes ? "The minutes stay as they are, so make them again if they mention it. " : "") +
       "Your note, the title, exported files and backups keep what they have.",
     removed: (n: number, hasAudio: boolean) => {
@@ -1148,6 +1150,7 @@ const en: Dict = {
     "error.summary.empty": "The text is empty, so it was not saved.",
     "error.summary.busy": "Minutes or a summary are being made, so this was not saved. Save it again once they are done.",
     "error.passage.audio": "The audio could not be silenced. Try again",
+    "error.passage.half": "Only part of the audio is silent now, and the lines are still there. Try again",
     "error.passage.lines": "The audio is silent now, but the lines could not be deleted. Try again",
     "error.passage.format": "The audio of this recording has a format that cannot be changed in part",
     "error.segment.busy": "This recording is being processed. You can edit the line once the current processing ends",

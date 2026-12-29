@@ -1391,8 +1391,9 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
   const showTranslations = !!translationRows?.length;
   // The question before a removal has to say which of them go. A translation without its caption has no time.
   const captionIds = new Set(liveRows?.map((row) => row.caption_id));
-  const liveWithoutTimes =
-    !!liveRows?.some((row) => row.start_ms === null || row.end_ms === null) || !!translationRows?.some((row) => !captionIds.has(row.source_id));
+  const noTimes = liveRows?.filter((row) => row.start_ms === null || row.end_ms === null).length ?? 0;
+  const noCaption = !!translationRows?.some((row) => !captionIds.has(row.source_id));
+  const captionsGo = !noTimes && !noCaption ? undefined : noTimes === (liveRows?.length ?? 0) ? "all" : "some";
   const liveUnread = !isLive
     ? undefined
     : liveLoadFailed
@@ -2018,9 +2019,10 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
                 <PassageBar
                   recordingId={id}
                   passage={passage}
+                  complete={cut !== "empty" && cut.from !== cut.to}
                   hasAudio={hasAudioFile}
                   hasMinutes={summaries.length > 0}
-                  allCaptions={liveWithoutTimes}
+                  captionsGo={captionsGo}
                   locked={processing || starting || generating ? t.detail.needsJobDone : (editLock ?? liveUnread)}
                   onClose={closeCut}
                 />

@@ -3,19 +3,22 @@ import { useEffect, useState } from "react";
 import { Button, ConfirmDialog } from "@/components/ui";
 import { translateError, useI18n } from "@/i18n";
 import { useApp } from "@/lib/app";
+import { forgetAnswers } from "@/lib/asks";
 import { recordingChanged } from "@/lib/minutesFolder";
 import { removePassage } from "@/lib/tauri";
 import { formatTimestamp } from "@/lib/types";
 import { passageSettled, passageStarted, type Passage } from "./passage";
 
-export function PassageBar({ recordingId, passage, hasAudio, hasMinutes, allCaptions, locked, onClose }: {
+export function PassageBar({ recordingId, passage, complete, hasAudio, hasMinutes, captionsGo, locked, onClose }: {
   recordingId: string;
   /** Null until a line is chosen. */
   passage: Passage | null;
+  /** Both ends were clicked. */
+  complete: boolean;
   hasAudio: boolean;
   hasMinutes: boolean;
-  /** The live captions or translations do not say when they were spoken, so all of them go. */
-  allCaptions: boolean;
+  /** Live captions and translations that do not say when they were spoken go wherever the passage is. */
+  captionsGo?: "all" | "some";
   /** Why nothing can be removed now. */
   locked?: string;
   onClose: () => void;
@@ -49,6 +52,7 @@ export function PassageBar({ recordingId, passage, hasAudio, hasMinutes, allCapt
       toast(copy.removed(passage.lines.length, hasAudio), "success");
       // At once, also with the page open: the file in the folder has these lines too.
       recordingChanged(recordingId);
+      forgetAnswers(recordingId);
     } catch (e) {
       toast(translateError(e, t), "error");
     } finally {
@@ -70,7 +74,7 @@ export function PassageBar({ recordingId, passage, hasAudio, hasMinutes, allCapt
       <div className="min-w-0 flex-1 text-[12px] text-sub" aria-live="polite">
         {passage ? (
           <>
-            <span className="font-semibold text-ink tnum">{copy.chosen(range, passage.lines.length)}</span> {copy.chooseLast}
+            <span className="font-semibold text-ink tnum">{copy.chosen(range, passage.lines.length)}</span> {complete ? copy.chooseAnew : copy.chooseLast}
           </>
         ) : (
           copy.chooseFirst
@@ -85,7 +89,7 @@ export function PassageBar({ recordingId, passage, hasAudio, hasMinutes, allCapt
       <ConfirmDialog
         open={asking && !!passage}
         title={copy.confirmTitle(passage?.lines.length ?? 0, hasAudio)}
-        body={copy.confirmBody({ range, hasAudio, hasMinutes, allCaptions })}
+        body={copy.confirmBody({ range, hasAudio, hasMinutes, captionsGo })}
         confirmLabel={copy.remove}
         busy={busy}
         onConfirm={() => void remove()}

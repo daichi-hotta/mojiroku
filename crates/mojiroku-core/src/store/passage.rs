@@ -73,7 +73,6 @@ impl SqliteStore {
             .collect::<rusqlite::Result<_>>()?;
         let gone = all.iter().filter(|(_, _, gone, _)| *gone);
         spoke.extend(gone.filter_map(|(_, speaker, _, _)| speaker.clone()));
-        spoke.remove(crate::merge::SELF_SPEAKER_ID);
 
         let mut next = 0;
         for (idx, _, gone, _) in &all {
@@ -117,14 +116,30 @@ impl SqliteStore {
             params![recording_id],
         )?;
 
+        // Somebody can be heard without getting a line, because another voice was there longer. Nothing says when
+        // that was, so it counts as during the passage.
+        let without_a_line: Vec<String> = tx
+            .prepare(
+                "SELECT speaker_id FROM speaker_embeddings e WHERE recording_id = ?1
+                   AND NOT EXISTS (SELECT 1 FROM segments
+                                    WHERE recording_id = ?1 AND speaker_id = e.speaker_id)
+                   AND NOT EXISTS (SELECT 1 FROM speaker_corrections
+                                    WHERE recording_id = ?1 AND predicted = e.speaker_id)",
+            )?
+            .query_map(params![recording_id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        spoke.extend(without_a_line);
+        spoke.remove(crate::merge::SELF_SPEAKER_ID);
+
         // Somebody who spoke only then was not in what is left.
         let mut somebody_left = false;
         for speaker in spoke {
-            // A line that the user gave to them says nothing about where the voiceprint is from.
+            // A line that only the user gave to them says nothing about where the voiceprint is from.
             let heard: bool = tx.query_row(
                 "SELECT EXISTS (SELECT 1 FROM segments s WHERE s.recording_id = ?1 AND s.speaker_id = ?2
                    AND NOT EXISTS (SELECT 1 FROM speaker_corrections c
-                                    WHERE c.recording_id = ?1 AND c.idx = s.idx))",
+                                    WHERE c.recording_id = ?1 AND c.idx = s.idx
+                                      AND c.predicted IS NOT ?2))",
                 params![recording_id, speaker],
                 |r| r.get(0),
             )?;
@@ -418,6 +433,38 @@ mod tests {
     }
 
     #[test]
+    fn a_voiceprint_stays_with_a_line_that_was_heard_as_that_person_and_corrected_to_them() {
+        let s = store();
+        // Line 0 was given to S2, and a new detection hears S2 there too.
+        s.conn()
+            .execute_batch(
+                "UPDATE segments SET speaker_id = 'S2' WHERE idx = 0;
+                 DELETE FROM speaker_corrections;
+                 INSERT INTO speaker_corrections (recording_id, idx, predicted, corrected) VALUES ('r', 0, 'S2', 'S2');",
+            )
+            .unwrap();
+        s.remove_passage("r", 8_000..12_000, 1, || Ok(())).unwrap();
+        let left = "SELECT speaker_id FROM speaker_embeddings ORDER BY speaker_id";
+        assert!(column::<String>(&s, left).contains(&"S2".to_string()));
+    }
+
+    #[test]
+    fn a_voice_that_got_no_line_goes_too() {
+        let s = store();
+        s.conn()
+            .execute_batch(
+                "INSERT INTO speakers (recording_id, speaker_id, label) VALUES ('r', 'S9', 'S9');
+                 INSERT INTO speaker_embeddings VALUES ('r', 'S9', x'0000803f', 'm', 9);",
+            )
+            .unwrap();
+        s.remove_passage("r", 8_000..12_000, 1, || Ok(())).unwrap();
+        for table in ["speakers", "speaker_embeddings"] {
+            let left = column::<String>(&s, &format!("SELECT speaker_id FROM {table}"));
+            assert!(!left.contains(&"S9".to_string()), "{table}: {left:?}");
+        }
+    }
+
+    #[test]
     fn minutes_from_before_go_with_the_next_version() {
         let s = store();
         let minutes = |content: &str| Summary {
@@ -468,10 +515,17 @@ mod tests {
         let line = |before: &str| UntranslatedLine {
             text: "お大事に".into(),
             before: vec![before.into()],
+            removals: 0,
         };
-        let save = |before| s.save_segment_translation("r", "en", &line(before), "x");
-        assert!(!save("家族の病気の話").unwrap());
-        assert!(save("はい").unwrap());
+        let save = |line| s.save_segment_translation("r", "en", &line, "x");
+        assert!(!save(line("家族の病気の話")).unwrap());
+        assert!(save(line("はい")).unwrap());
+        // Without a removal since, the line before was only corrected.
+        let corrected = UntranslatedLine {
+            removals: 1,
+            ..line("家族の病気の話")
+        };
+        assert!(save(corrected).unwrap());
     }
 
     #[test]

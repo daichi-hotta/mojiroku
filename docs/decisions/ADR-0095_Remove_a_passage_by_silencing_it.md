@@ -23,19 +23,21 @@ somebody asked to have deleted. Until now only the whole recording or all of its
   made with the lines before them (ADR-0071), live captions of that time and those without a
   time, and people who spoke only then with their voiceprints, also when the user gave their lines to somebody else.
   A voiceprint stays only while a line is left that was heard as that person. The person stays in the list while a
-  line is theirs or can be given back to them. The
-  question says so when all live captions go because they have no times.
+  line is theirs or can be given back to them. Somebody who was heard but got no line goes too, because nothing says
+  when that was. Answers to questions about the recording can quote it, so they go, and a question that is being
+  answered is cancelled. The question before the removal says so when live captions go because they have no times.
 - **The database file is tidied up at once.** SQLite overwrites deleted words (`secure_delete`), the search index is
   merged, `VACUUM` drops what older versions freed without overwriting it, and the log is emptied. While another program
   reads the database, the log waits until the app starts again. `tidy_up_owed` (schema v21) remembers a tidy-up that
-  could not end, for example because the disk was full, and the next start does it.
+  could not end, for example because the disk was full, and the next start does it. A correction of the minutes by hand
+  leaves its tidy-up to the next start, or every correction would take seconds in a large history.
 - **The minutes, the title and the note stay**, and the minutes are marked out of date. Only the user can tell what in
   them comes from the passage. The question before the removal says so. Older versions of the minutes, which no screen
   shows, go at once. Minutes from before the removal (`summaries.before_removal`, schema v21) go when they are made
   again or corrected by hand, so there is no undo for that step.
 - **It cannot be undone.** A copy for an undo would keep what the user wants gone.
 - **The audio goes first, then the lines.** If the app ends in between, the lines are still there, and doing it again
-  finishes the work. The message says when only the lines are left to do.
+  finishes the work. The message says when only the lines, or a part of the audio, are left to do.
 - **Without audio only the lines go.** A user who deleted the audio before can still remove what was said.
 - **A copy that is being made is checked.** Each file has a count of how often it was silenced. The FLAC copy of a track
   and a backup compare it and do their work again. A backup also copies the database again when a passage was removed

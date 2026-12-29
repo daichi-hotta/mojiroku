@@ -46,8 +46,10 @@ test("the lines between two clicks go after a question", async ({ page }) => {
 test("a third click begins anew, and the times still play", async ({ page }) => {
   const main = await start(page);
   await choose(pick(page, "Let's start"));
+  await expect(main.getByText("Click the last line to remove more.")).toBeVisible();
   await choose(pick(page, "Then we ship"));
   await expect(main.getByText("(3 lines)")).toBeVisible();
+  await expect(main.getByText("Click another line to choose anew.")).toBeVisible();
   await choose(pick(page, "QA can run"));
   await expect(main.getByText("(1 line)")).toBeVisible();
   await main.getByRole("button", { name: /^Play from here/ }).first().click();
@@ -88,6 +90,46 @@ test("the player reads the audio again when only the lines could not go", async 
   await page.getByRole("dialog").getByRole("button", { name: "Remove passage" }).click();
   await expect(page.getByText("The audio is silent now, but the lines could not be deleted")).toBeVisible();
   await expect(page.locator("audio")).not.toHaveAttribute("src", before!);
+});
+
+test("a failure halfway says that a part of the audio is silent", async ({ page }) => {
+  const main = await start(page, "audio=1&cutfail=half");
+  await choose(pick(page, "QA can run"));
+  await main.getByRole("button", { name: "Remove passage" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove passage" }).click();
+  await expect(page.getByText("Only part of the audio is silent now")).toBeVisible();
+});
+
+test("one translation without a caption does not mean that all captions go", async ({ page }) => {
+  const main = await start(page, "audio=1&lonetranslation=1");
+  await choose(pick(page, "QA can run"));
+  await main.getByRole("button", { name: "Remove passage" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Live captions and live translations that were saved without times go too.")).toBeVisible();
+  await expect(dialog.getByText("All live captions")).toHaveCount(0);
+});
+
+test("answers that can quote the passage go", async ({ page }) => {
+  await page.goto("/?audio=1");
+  await page.getByRole("button", { name: "Weekly product sync 32 min" }).click();
+  const main = page.getByRole("main");
+  const drawer = page.getByRole("dialog");
+  const answer = drawer.getByText("QA runs the checklist on Thursday, and the beta ships on Friday.");
+  await main.getByRole("button", { name: "Ask", exact: true }).click();
+  await drawer.getByRole("textbox", { name: "Ask about this recording" }).fill("When do we ship?");
+  await page.keyboard.press("Enter");
+  await expect(answer).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await main.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Remove a passage" }).click();
+  await choose(pick(page, "QA can run"));
+  await main.getByRole("button", { name: "Remove passage" }).click();
+  await drawer.getByRole("button", { name: "Remove passage" }).click();
+  await expect(page.getByText("Removed 1 line and its audio.")).toBeVisible();
+  await main.getByRole("button", { name: "Ask", exact: true }).click();
+  await expect(drawer.getByRole("textbox", { name: "Ask about this recording" })).toBeVisible();
+  await expect(answer).toHaveCount(0);
 });
 
 test("the question says that captions without times all go", async ({ page }) => {

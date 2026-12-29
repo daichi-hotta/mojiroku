@@ -660,9 +660,13 @@ export function createHandlers(): Record<string, Handler> {
       const translations = translation === "done" ? segments.map((s) => ({ source_text: s.text, translation: text(s) })) : [];
       return { translations, untranslated: segments.length - translations.length, job };
     },
+    // ?lonetranslation: one of them has no caption.
     list_live_translations: (a) =>
       a.id === "rec-1"
-        ? [{ source_id: 1, source_text: "Let's start with the beta release plan.", target: "ja", translation: "では、ベータ版のリリース計画から始めましょう。" }]
+        ? [
+            { source_id: 1, source_text: "Let's start with the beta release plan.", target: "ja", translation: "では、ベータ版のリリース計画から始めましょう。" },
+            ...(urlFlag("lonetranslation") ? [{ source_id: 9, source_text: "See you.", target: "ja", translation: "ではまた。" }] : []),
+          ]
         : [],
     // ?draft: the untranscribed recording also has captions saved during a meeting, so its
     // detail screen shows them as a draft transcript.
@@ -950,10 +954,11 @@ export function createHandlers(): Record<string, Handler> {
       return changes.length;
     },
     // `?cutfail=1`: the audio cannot be written. `?cutfail=lines`: it is silent, but the lines stay.
+    // `?cutfail=half`: a part of it is silent.
     // `?slowcut=1` waits until the test emits e2e://cut.
     remove_passage: async (a) => {
       const fails = new URLSearchParams(location.search).get("cutfail");
-      if (fails) throw fails === "lines" ? "error.passage.lines: fake" : "error.passage.audio: fake";
+      if (fails) throw `error.passage.${fails === "1" ? "audio" : fails}: fake`;
       if (urlFlag("slowcut")) await new Promise<void>((done) => void listen("e2e://cut", () => done()));
       const d = find(a.recordingId);
       if (!d) throw "error.recording.not_found";

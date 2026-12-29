@@ -1,6 +1,7 @@
 //! Turn a passage of a recording into silence (ADR-0095). Nothing moves, so every time in the recording
 //! stays right.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
 use std::io::{BufReader, Seek, SeekFrom, Write};
@@ -92,8 +93,9 @@ fn prepare_all(passages: &[Passage]) -> Result<Prepared> {
 
 impl Prepared {
     /// Silence all files. After an error some may be silent already, and doing it again finishes the rest.
-    /// `Cancelled` when a file is gone or was silenced elsewhere since `prepare`.
-    pub fn apply(self) -> Result<()> {
+    /// `Cancelled` when a file is gone or was silenced elsewhere since `prepare`. `begun` is set as soon as the
+    /// sound of a file is changed for good.
+    pub fn apply(self, begun: &Cell<bool>) -> Result<()> {
         let files = self.wavs.iter().map(|(wav, _)| wav);
         let mut files = files.chain(self.flacs.iter().map(|part| &part.flac));
         let mut counts = all_changes();
@@ -104,12 +106,13 @@ impl Prepared {
         for (wav, frames) in &self.wavs {
             // Also when it fails halfway: a copy that is being made may hold the old samples.
             *counts.entry(wav.clone()).or_default() += 1;
-            silence_wav(wav, frames)?;
+            silence_wav(wav, frames, begun)?;
         }
         for part in &self.flacs {
             make_writable(&part.flac)?;
             *counts.entry(part.flac.clone()).or_default() += 1;
             std::fs::rename(&part.part, &part.flac).map_err(io)?;
+            begun.set(true);
         }
         Ok(())
     }
@@ -138,7 +141,7 @@ fn make_writable(path: &Path) -> Result<()> {
 }
 
 /// Write zeros over the samples in place, which takes no time and no space.
-fn silence_wav(path: &Path, frames: &Range<u64>) -> Result<()> {
+fn silence_wav(path: &Path, frames: &Range<u64>, begun: &Cell<bool>) -> Result<()> {
     let wav = |e: hound::Error| CoreError::Audio(format!("open wav: {e}"));
     let reader =
         hound::WavReader::new(BufReader::new(File::open(path).map_err(io)?)).map_err(wav)?;
@@ -158,6 +161,7 @@ fn silence_wav(path: &Path, frames: &Range<u64>) -> Result<()> {
     let mut left = end.saturating_sub(start) * bytes;
     while left > 0 {
         let now = left.min(zeros.len() as u64);
+        begun.set(true);
         file.write_all(&zeros[..now as usize]).map_err(io)?;
         left -= now;
     }
@@ -218,7 +222,7 @@ mod tests {
         let ms = 500..1250;
         prepare(&[passage(&wav, ms.clone()), passage(&flac, ms)])
             .unwrap()
-            .apply()
+            .apply(&Cell::default())
             .unwrap();
         let expected: Vec<usize> = (4_000..10_000).collect();
         assert_eq!(silent_frames(&wav), expected);
@@ -226,7 +230,7 @@ mod tests {
         // Past the end there is nothing to silence.
         prepare(&[passage(&wav, 1_900..9_000), passage(&flac, 1_900..9_000)])
             .unwrap()
-            .apply()
+            .apply(&Cell::default())
             .unwrap();
         assert_eq!(silent_frames(&wav).len(), 6_800);
         assert_eq!(silent_frames(&flac).len(), 6_800);
@@ -241,10 +245,13 @@ mod tests {
         let late = prepare(&[passage(&flac, 0..100)]).unwrap();
         prepare(&[passage(&wav, 0..1_000), passage(&flac, 0..1_000)])
             .unwrap()
-            .apply()
+            .apply(&Cell::default())
             .unwrap();
         assert!(matches!(copy.take_the_place(), Err(CoreError::Cancelled)));
-        assert!(matches!(late.apply(), Err(CoreError::Cancelled)));
+        assert!(matches!(
+            late.apply(&Cell::default()),
+            Err(CoreError::Cancelled)
+        ));
         assert_eq!(silent_frames(&wav).len(), 8_000);
         assert_eq!(silent_frames(&flac).len(), 8_000);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
@@ -265,7 +272,7 @@ mod tests {
         }
         let all = 1000..u64::from(u32::MAX);
         let passages = [passage(&wav, all.clone()), passage(&flac, all)];
-        prepare(&passages).unwrap().apply().unwrap();
+        prepare(&passages).unwrap().apply(&Cell::default()).unwrap();
         let after = std::fs::read(&wav).unwrap();
         assert_eq!(after.len(), bytes.len());
         let samples = at + 4 + RATE as usize * 4;
@@ -277,11 +284,25 @@ mod tests {
     }
 
     #[test]
+    fn a_failure_halfway_says_that_some_sound_is_gone() {
+        let (dir, wav, flac) = folder("half");
+        let prepared = prepare(&[passage(&wav, 0..100), passage(&flac, 0..100)]).unwrap();
+        // The new file cannot take the place of the old one, because it is gone.
+        std::fs::remove_file(&prepared.flacs[0].part).unwrap();
+        let begun = Cell::new(false);
+        assert!(matches!(prepared.apply(&begun), Err(CoreError::Io(_))));
+        assert!(begun.get());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_deleted_file_does_not_come_back() {
         let (dir, _, flac) = folder("deleted");
         let prepared = prepare(&[passage(&flac, 0..100)]).unwrap();
         std::fs::remove_file(&flac).unwrap();
-        assert!(prepared.apply().is_err());
+        let begun = Cell::new(false);
+        assert!(prepared.apply(&begun).is_err());
+        assert!(!begun.get());
         assert!(!flac.exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }

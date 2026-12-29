@@ -4,6 +4,7 @@ use super::history::{belongs_to_recording, is_recording_id};
 use super::*;
 use mojiroku_core::audio::silence::{self, Passage};
 use mojiroku_core::CoreError;
+use std::cell::Cell;
 use std::ops::Range;
 use std::path::Path;
 use tauri::State;
@@ -35,7 +36,7 @@ pub(crate) fn remove_passage(
     // Quitting waits, so that the lines go with the sound.
     let _quit_later = crate::saving::begin();
     let mut tries = 0;
-    let silent = std::cell::Cell::new(false);
+    let (begun, silent) = (Cell::new(false), Cell::new(false));
     loop {
         tries += 1;
         let ms = start_ms..end_ms.unwrap_or(THE_END_MS);
@@ -45,7 +46,7 @@ pub(crate) fn remove_passage(
                 // Again, because the preparation can take long.
                 minutes_free()?;
                 let _files = audio_storage::change_files();
-                prepared.apply()?;
+                prepared.apply(&begun)?;
                 silent.set(!passages.is_empty());
                 Ok(())
             })
@@ -53,12 +54,20 @@ pub(crate) fn remove_passage(
         match removed {
             // A track became a FLAC file meanwhile, or another passage was removed.
             Err(CoreError::Cancelled) if tries < 3 => {}
+            // Not every error means that nothing happened.
+            Err(e) if silent.get() => return Err(format!("error.passage.lines: {e}")),
+            Err(e) if begun.get() => return Err(format!("error.passage.half: {e}")),
             Err(e @ (CoreError::Cancelled | CoreError::Audio(_) | CoreError::Io(_))) => {
                 return Err(cannot_silence(e));
             }
-            // Not every error means that nothing happened.
-            Err(e) if silent.get() => return Err(format!("error.passage.lines: {e}")),
-            removed => return removed.map_err(core_err),
+            Err(e) => return Err(core_err(e)),
+            Ok(()) => {
+                // A question that is being answered has read the lines.
+                app.state::<super::ask::AskCancels>()
+                    .0
+                    .cancel(&recording_id);
+                return Ok(());
+            }
         }
     }
 }
