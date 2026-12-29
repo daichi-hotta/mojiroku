@@ -272,6 +272,7 @@ pub fn run() {
             commands::minutes_folder::owe_minutes_file,
             commands::minutes_folder::owed_minutes_files,
             commands::minutes_folder::save_minutes_file,
+            commands::passage::remove_passage,
             commands::settings::export_docx,
             dictation::dictation_status,
             dictation::request_dictation_access,

@@ -325,6 +325,20 @@ pub(super) fn refuse_while_busy(conn: &Connection, recording_id: &str) -> Result
     Ok(())
 }
 
+/// Let the search find the lines as they are now, joined in order as in `replace_transcript`.
+pub(super) fn index_lines(conn: &Connection, recording_id: &str) -> Result<()> {
+    let mut stmt =
+        conn.prepare("SELECT text FROM segments WHERE recording_id = ?1 ORDER BY idx")?;
+    let texts = stmt
+        .query_map(params![recording_id], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    conn.execute(
+        "UPDATE rec_fts SET body = ?2 WHERE recording_id = ?1",
+        params![recording_id, texts.join("\n")],
+    )?;
+    Ok(())
+}
+
 /// The text of a corrected line as it is saved: trimmed, with a space for line breaks.
 fn clean_line(text: &str) -> String {
     text.split(|c: char| {
@@ -671,19 +685,7 @@ impl SqliteStore {
         if changed == 0 {
             return Ok(0);
         }
-        // Join all turns in order as in replace_transcript.
-        let body = {
-            let mut stmt =
-                tx.prepare("SELECT text FROM segments WHERE recording_id = ?1 ORDER BY idx")?;
-            let texts = stmt
-                .query_map(params![recording_id], |r| r.get::<_, String>(0))?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            texts.join("\n")
-        };
-        tx.execute(
-            "UPDATE rec_fts SET body = ?2 WHERE recording_id = ?1",
-            params![recording_id, body],
-        )?;
+        index_lines(&tx, recording_id)?;
         tx.execute(MARK_EDITED, params![recording_id])?;
         tx.commit()?;
         Ok(changed)

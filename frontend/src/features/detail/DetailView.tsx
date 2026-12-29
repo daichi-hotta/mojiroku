@@ -87,6 +87,8 @@ import {
   SparklesIcon,
   XIcon,
 } from "@/components/icons";
+import { PassageBar } from "./PassageBar";
+import { passageBetween } from "./passage";
 import { DeleteAudioDialog, type AudioToDelete } from "@/features/audioStorage/DeleteAudioDialog";
 import { newTerms, replacedTerms } from "@/features/dictation/dictations";
 import { TermOffer } from "@/features/dictation/TermOffer";
@@ -178,6 +180,23 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
   // Keep sharing available for audio without a transcript.
   const hasAudioFile = !!audio && (audio.kinds.length > 0 || audio.notWav);
   const [audioToDelete, setAudioToDelete] = useState<AudioToDelete | null>(null);
+  // The lines at both ends of a passage to remove (ADR-0095). Null while none is being chosen.
+  const [cut, setCut] = useState<{ from: number; to: number } | "empty" | null>(null);
+  const closeCut = useCallback(() => setCut(null), []);
+  const pickLine = useCallback(
+    // A third click begins anew.
+    (seg: Segment) => setCut((c) => (c && c !== "empty" && c.from === c.to && c.from !== seg.idx ? { from: c.from, to: seg.idx } : { from: seg.idx, to: seg.idx })),
+    [],
+  );
+  const cutSegments = detail?.transcript.segments;
+  const cutDurationMs = detail?.recording.duration_ms ?? 0;
+  const passage = useMemo(
+    () => (cut && cut !== "empty" && cutSegments ? passageBetween(cutSegments, cut.from, cut.to, cutDurationMs) : null),
+    [cut, cutSegments, cutDurationMs],
+  );
+  const pickedLines = useMemo(() => new Set(passage?.lines.map((l) => l.idx)), [passage]);
+  // Counts the removals, after which the saved captions are read again.
+  const [cutsDone, setCutsDone] = useState(0);
   // Counts the reads, so that a late answer changes nothing for another recording.
   const audioRead = useRef(0);
   const readAudio = useCallback(() => {
@@ -617,6 +636,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
           setDetail(d);
           // Another transcript has other lines.
           setOutlinedIdx(undefined);
+          setCut(null);
           setJob(d.active_job ?? null);
         }
       })
@@ -807,6 +827,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
     setAudio(null);
     setAudioError(null);
     setAudioToDelete(null);
+    setCut(null);
     setJob(null);
     setJobProgress({ done: 0, total: null });
     // Reset local selection without changing the saved preference.
@@ -873,7 +894,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
     return () => {
       active = false;
     };
-  }, [id, isLive]);
+  }, [id, isLive, cutsDone]);
 
   // Replace summaries by template. Restore ongoing generation after the ID reset, and show one that was
   // started without this view (#603).
@@ -1381,6 +1402,20 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
       : []),
     ...(hasAudioFile && hasTranscript && !processing
       ? [{ label: t.audioStorage.delete, onSelect: () => void askDeleteAudio(), disabled: starting }]
+      : []),
+    ...(audio && hasTranscript && !processing
+      ? [
+          {
+            label: t.passage.start,
+            onSelect: () => {
+              setTab("transcript");
+              closeSearch();
+              setCut("empty");
+            },
+            disabled: audio.notWav || starting || generating !== null || !!editLock,
+            title: audio.notWav ? t.passage.noFormat : editLock,
+          },
+        ]
       : []),
     { label: t.common.delete, onSelect: () => setConfirmDel(true), danger: true },
   ];
@@ -1941,6 +1976,19 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
                   {offer?.at === "search" && termOffer("w-full border-t border-line pt-1.5")}
                 </div>
               )}
+              {cut && (
+                <PassageBar
+                  recordingId={id}
+                  passage={passage}
+                  hasMinutes={summaries.length > 0}
+                  locked={processing || starting || generating ? t.detail.needsJobDone : editLock}
+                  onSettled={() => {
+                    setCutsDone((n) => n + 1);
+                    reloadDetail();
+                  }}
+                  onClose={closeCut}
+                />
+              )}
               <TranscriptTranslationBar
                 translation={transcriptTranslation}
                 language={detail.transcript.language}
@@ -1952,14 +2000,14 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
                 speakers={detail.speakers}
                 translate={transcriptTranslation.target ? transcriptTranslation.translationOf : undefined}
                 // Handle recordings without speaker separation.
-                onSpeakerClick={speakers.length > 0 && !processing && !generating ? openFix : undefined}
+                onSpeakerClick={speakers.length > 0 && !processing && !generating && !cut ? openFix : undefined}
                 activeIdx={activeIdx}
                 onSeek={audioSrc ? seekToSegment : undefined}
                 query={searchOpen ? query : ""}
                 currentMatchIdx={currentMatchIdx ?? outlinedIdx}
                 // Lock text and speaker edits during processing or generation.
                 edit={
-                  !processing && !generating && !starting
+                  !processing && !generating && !starting && !cut
                     ? {
                         // No line is -1, so every line is locked while minutes are corrected.
                         idx: summaryEdit ? -1 : (lineEdit?.idx ?? null),
@@ -1972,6 +2020,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
                       }
                     : undefined
                 }
+                pick={cut ? { chosen: pickedLines, onPick: pickLine } : undefined}
                 below={offer && offer.at !== "search" ? { idx: offer.at, content: termOffer("mt-2") } : undefined}
               />
             </>

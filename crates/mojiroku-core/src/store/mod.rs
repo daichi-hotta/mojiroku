@@ -22,6 +22,7 @@ mod live_caption;
 mod minutes_file;
 mod note;
 pub(crate) mod participant;
+mod passage;
 mod recording;
 mod search;
 mod segment_translation;

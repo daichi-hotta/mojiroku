@@ -5,7 +5,6 @@ use std::path::Path;
 
 use super::*;
 use crate::backup::{cannot_read, cannot_write, copy_file};
-use crate::diarization::CARRY_DISPLAY_NAME_MIN_COS;
 
 /// Tables with a `recording_id` that a recording does not take along: work that was waiting on the other
 /// computer, and files in a folder of it. A backup does not hold them either: a job has a copy of the terms.
@@ -23,7 +22,7 @@ impl Backup {
     /// The recordings in it that `store` does not have.
     pub fn missing_from(&self, store: &SqliteStore) -> Result<Vec<String>> {
         let here = ids(&store.conn())?;
-        let mut missing = ids(&self.store.conn())?;
+        let mut missing = ids(&self.store.conn()).map_err(unreadable)?;
         missing.retain(|id| !here.contains(id));
         Ok(missing)
     }
@@ -85,7 +84,7 @@ impl SqliteStore {
             _ => return Err(CoreError::Db("error.backup.unreadable".into())),
         }
         Ok(Backup {
-            store: Self::init(conn)?,
+            store: Self::init(conn).map_err(unreadable)?,
             path: path.to_string_lossy().into_owned(),
             _dir: dir,
         })
@@ -95,12 +94,21 @@ impl SqliteStore {
     /// meanwhile stays as it is.
     pub fn restore(&self, backup: &Backup, recordings: &[String]) -> Result<()> {
         let mut conn = self.conn();
-        conn.execute("ATTACH ?1 AS backup", params![backup.path])?;
+        conn.execute("ATTACH ?1 AS backup", params![backup.path])
+            .map_err(|e| unreadable(e.into()))?;
         let done = restore_attached(&mut conn, recordings);
         let detached = conn.execute_batch("DETACH backup");
-        done?;
+        // SQLite's own words for a damaged file. The backup is the one that nobody has read to its end.
+        done.map_err(|e| match e {
+            CoreError::Db(e) if e.contains("malformed") => unreadable(CoreError::Db(e)),
+            e => CoreError::Db(format!("error.backup.write: {e}")),
+        })?;
         Ok(detached?)
     }
+}
+
+fn unreadable(e: CoreError) -> CoreError {
+    CoreError::Db(format!("error.backup.unreadable: {e}"))
 }
 
 /// The columns of a table, without a number that SQLite gives a row.
@@ -200,10 +208,12 @@ fn join_people(tx: &Connection, here: &[(String, String)]) -> Result<()> {
         let mut stmt = tx.prepare(
             "SELECT e.vector FROM main.speaker_matches m JOIN main.speaker_embeddings e
                ON e.recording_id = m.recording_id AND e.speaker_id = m.speaker_id
-             WHERE m.library_id = ?1",
+             WHERE m.library_id = ?1 AND e.duration_ms >= ?2",
         )?;
         let voices = stmt
-            .query_map(params![id], |r| Ok(blob_to_f32(&r.get::<_, Vec<u8>>(0)?)))?
+            .query_map(params![id, MIN_ENROLL_MS as i64], |r| {
+                Ok(blob_to_f32(&r.get::<_, Vec<u8>>(0)?))
+            })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok((!voices.is_empty()).then(|| l2_mean(&voices)))
     };
@@ -221,7 +231,9 @@ fn join_people(tx: &Connection, here: &[(String, String)]) -> Result<()> {
                 continue;
             };
             let alike = dot(&own, &theirs);
-            if alike >= CARRY_DISPLAY_NAME_MIN_COS && nearest.is_none_or(|(best, _)| alike > best) {
+            if f64::from(alike) >= AUTO_NAME_MIN_COSINE
+                && nearest.is_none_or(|(best, _)| alike > best)
+            {
                 nearest = Some((alike, known));
             }
         }
@@ -460,12 +472,17 @@ mod tests {
     fn a_person_of_both_computers_is_one_afterwards() {
         let dir = tempfile::tempdir().unwrap();
         // The voice of S1 in the recording is linked to this person.
-        let link = |s: &SqliteStore, recording: &str, person: &str, name: &str, voice: [f32; 2]| {
+        let link = |s: &SqliteStore,
+                    recording: &str,
+                    person: &str,
+                    name: &str,
+                    voice: [f32; 2],
+                    long: i64| {
             s.add_library_speaker(person, name).unwrap();
             s.conn()
                 .execute(
-                    "INSERT INTO speaker_embeddings VALUES (?1, 'S1', ?2, 'm', 9000)",
-                    params![recording, voice.map(f32::to_le_bytes).concat()],
+                    "INSERT INTO speaker_embeddings VALUES (?1, 'S1', ?2, 'm', ?3)",
+                    params![recording, voice.map(f32::to_le_bytes).concat(), long],
                 )
                 .unwrap();
             s.conn()
@@ -477,17 +494,18 @@ mod tests {
         };
         let old = SqliteStore::open(&dir.path().join("old.db")).unwrap();
         save(&old, A, "Budget", "text");
-        link(&old, A, "kim-old", "Kim", [1.0, 0.0]);
+        link(&old, A, "kim-old", "Kim", [1.0, 0.0], 20_000);
         let backup = backed_up(&old, dir.path());
-        for (voice, name, people, linked) in [
-            ([0.8, 0.6], "Kim", 1, "kim-new"),
-            // Another voice or another name is another person.
-            ([0.0, 1.0], "Kim", 2, "kim-old"),
-            ([1.0, 0.0], "Lee", 2, "kim-old"),
+        for (voice, long, name, people, linked) in [
+            ([0.8, 0.6], 20_000, "Kim", 1, "kim-new"),
+            // Another voice or another name is another person, and a short voice tells nothing.
+            ([0.6, 0.8], 20_000, "Kim", 2, "kim-old"),
+            ([1.0, 0.0], 20_000, "Lee", 2, "kim-old"),
+            ([1.0, 0.0], 19_999, "Kim", 2, "kim-old"),
         ] {
             let new = SqliteStore::open_in_memory().unwrap();
             save(&new, B, "Hiring", "text");
-            link(&new, B, "kim-new", name, voice);
+            link(&new, B, "kim-new", name, voice, long);
             new.restore(&backup, &[A.into()]).unwrap();
             assert_eq!(new.list_library_speakers().unwrap().len(), people);
             let to: String = new

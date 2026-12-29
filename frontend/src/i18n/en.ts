@@ -643,6 +643,22 @@ const en: Dict = {
     deleted: (size: string) => `Deleted the audio (${size})`,
   },
 
+  passage: {
+    start: "Remove a passage",
+    noFormat: "The audio of this recording has a format that cannot be changed in part",
+    chooseFirst: "Click the first line of what should go.",
+    chooseLast: "Click the last line to remove more.",
+    chosen: (range: string, n: number) => `${range} (${n === 1 ? "1 line" : `${n} lines`}).`,
+    pick: "Choose for removal",
+    remove: "Remove passage",
+    confirmTitle: (n: number) => (n === 1 ? "Remove 1 line and its audio?" : `Remove ${n} lines and their audio?`),
+    confirmBody: (range: string, hasMinutes: boolean) =>
+      `The audio of ${range} becomes silent. This cannot be undone. ` +
+      (hasMinutes ? "The minutes stay as they are, so make them again if they mention it. " : "") +
+      "Your note, exported files and backups keep what they have.",
+    removed: (n: number) => (n === 1 ? "Removed 1 line and its audio." : `Removed ${n} lines and their audio.`),
+  },
+
   backup: {
     title: "Backup",
     desc: "Copies recordings, transcripts, minutes and notes to a folder. The dictation history and the settings are not included.",
@@ -656,7 +672,7 @@ const en: Dict = {
     stop: "Stop",
     stopped: "Stopped. Nothing was copied.",
     made: (name: string) => `The backup is in the folder "${name}".`,
-    nothingMissing: "Everything in this backup is already here.",
+    nothingMissing: "Every recording in this backup is already in the app. Audio that was deleted on its own does not come back.",
     confirmTitle: (n: number) => (n === 1 ? "Restore 1 recording?" : `Restore ${n} recordings?`),
     confirmBody: (n: number, withoutAudio: number) =>
       "They are in the backup but not in the app. The recordings in the app stay as they are." +
@@ -1110,11 +1126,13 @@ const en: Dict = {
     "error.segment.not_found": "Could not find that line (try reopening the recording)",
     "error.segment.self_speaker": "Your own lines in a meeting stay with you",
     "error.segment.empty_text": "The line is empty",
-    "error.segment.changed": "The transcript has changed, so nothing was replaced.",
+    "error.segment.changed": "The transcript has changed, so nothing was done.",
     "error.action_item.changed": "The minutes were made again, so this was not saved.",
     "error.summary.changed": "Another change was saved first, so this was not saved.",
     "error.summary.empty": "The text is empty, so it was not saved.",
     "error.summary.busy": "Minutes or a summary are being made, so this was not saved. Save it again once they are done.",
+    "error.passage.audio": "The audio could not be silenced. Try again",
+    "error.passage.format": "The audio of this recording has a format that cannot be changed in part",
     "error.segment.busy": "This recording is being processed. You can edit the line once the current processing ends",
     "error.dictation.shortcut": "These keys could not be used. Choose others",
     "error.dictation.keys": "Choose a combination with ⌃, ⌥ or ⇧⌘, or a key such as F1",

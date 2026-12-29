@@ -102,7 +102,7 @@ test("a history opened during the return shows what came back", async ({ page })
 test("a backup with nothing new and another folder are said", async ({ page }) => {
   await settings(page, "backup=0");
   await page.getByRole("button", { name: "Restore" }).click();
-  await expect(page.getByText("Everything in this backup is already here.")).toBeVisible();
+  await expect(page.getByText("Every recording in this backup is already in the app.")).toBeVisible();
   await settings(page, "backup=no");
   await page.getByRole("button", { name: "Restore" }).click();
   await expect(page.getByText("This is no backup.")).toBeVisible();

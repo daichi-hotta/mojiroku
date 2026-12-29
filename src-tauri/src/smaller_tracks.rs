@@ -138,6 +138,8 @@ fn replace(store: &SqliteStore, id: &str, wav: &Path, free: u64) -> Result<Outco
         copy.take_the_place()
     });
     match replaced {
+        // A passage was silenced since the copy was made (ADR-0095).
+        Ok(Err(CoreError::Cancelled)) => Ok(Outcome::NotNow),
         Ok(replaced) => replaced.map(|_| Outcome::Replaced),
         Err(_) => Ok(Outcome::NotNow),
     }

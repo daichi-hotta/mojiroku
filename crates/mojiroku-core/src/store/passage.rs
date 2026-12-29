@@ -1,0 +1,273 @@
+//! Take a passage out of a recording (ADR-0095): its lines and everything else that says what was said then.
+//! The audio is silenced by the caller, and no time changes.
+use super::*;
+use std::ops::Range;
+
+impl SqliteStore {
+    /// Delete the lines that touch `ms`, after `silence` has silenced the audio. `lines` is how many the user
+    /// agreed to; with any other number nothing happens. The connection is held meanwhile, so no job reads
+    /// audio or lines that are about to go, and `silence` must not use the store. If something fails after
+    /// `silence`, the lines are still there and the same call finishes the work.
+    ///
+    /// The minutes and the note stay, because only the user can tell what in them is about the passage. The
+    /// minutes are marked out of date.
+    pub fn remove_passage(
+        &self,
+        recording_id: &str,
+        ms: Range<u64>,
+        lines: usize,
+        silence: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        super::recording::refuse_while_busy(&tx, recording_id)?;
+        let (start, end) = (ms.start as i64, ms.end as i64);
+        let all: Vec<(u32, Option<String>, bool)> = tx
+            .prepare(
+                // A line without a length counts as a moment.
+                "SELECT idx, speaker_id, start_ms < ?3 AND MAX(end_ms, start_ms + 1) > ?2
+                   FROM segments WHERE recording_id = ?1 ORDER BY idx",
+            )?
+            .query_map(params![recording_id, start, end], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let gone = all.iter().filter(|(_, _, gone)| *gone).count();
+        if gone == 0 || gone != lines {
+            return Err(CoreError::Db("error.segment.changed".into()));
+        }
+        silence()?;
+
+        let mut next = 0;
+        for (idx, _, gone) in &all {
+            if *gone {
+                for table in ["segments", "speaker_corrections"] {
+                    tx.execute(
+                        &format!("DELETE FROM {table} WHERE recording_id = ?1 AND idx = ?2"),
+                        params![recording_id, idx],
+                    )?;
+                }
+                continue;
+            }
+            // The number of a line is its place. It only gets smaller, so it is free already.
+            if *idx != next {
+                for table in ["segments", "speaker_corrections"] {
+                    tx.execute(
+                        &format!(
+                            "UPDATE {table} SET idx = ?3 WHERE recording_id = ?1 AND idx = ?2"
+                        ),
+                        params![recording_id, idx, next],
+                    )?;
+                }
+            }
+            next += 1;
+        }
+        super::segment_translation::prune(&tx, recording_id, None)?;
+
+        // A new transcript takes words from the captions (ADR-0077). Old ones do not say when they were
+        // spoken, so all of them go.
+        tx.execute(
+            "DELETE FROM live_captions WHERE recording_id = ?1
+               AND (start_ms IS NULL OR end_ms IS NULL
+                    OR (start_ms < ?3 AND MAX(end_ms, start_ms + 1) > ?2))",
+            params![recording_id, start, end],
+        )?;
+        tx.execute(
+            "DELETE FROM live_translations WHERE recording_id = ?1 AND NOT EXISTS
+               (SELECT 1 FROM live_captions c
+                 WHERE c.recording_id = ?1 AND c.caption_id = live_translations.source_id)",
+            params![recording_id],
+        )?;
+
+        // Somebody who spoke only then was not in what is left.
+        let mut somebody_left = false;
+        for speaker in all.iter().filter(|(_, _, gone)| *gone).map(|(_, s, _)| s) {
+            let Some(speaker) = speaker
+                .as_deref()
+                .filter(|s| *s != crate::merge::SELF_SPEAKER_ID)
+            else {
+                continue;
+            };
+            let speaks: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM segments WHERE recording_id = ?1 AND speaker_id = ?2)",
+                params![recording_id, speaker],
+                |r| r.get(0),
+            )?;
+            if speaks {
+                continue;
+            }
+            for table in ["speakers", "speaker_embeddings", "speaker_matches"] {
+                tx.execute(
+                    &format!("DELETE FROM {table} WHERE recording_id = ?1 AND speaker_id = ?2"),
+                    params![recording_id, speaker],
+                )?;
+            }
+            somebody_left = true;
+        }
+        if somebody_left {
+            // The number can go to somebody else now, so it no longer tells who is meant in the minutes.
+            tx.execute(
+                "UPDATE summaries SET stale = 1 WHERE recording_id = ?1",
+                params![recording_id],
+            )?;
+        } else {
+            tx.execute(super::recording::MARK_EDITED, params![recording_id])?;
+        }
+        super::recording::index_lines(&tx, recording_id)?;
+        tx.commit()?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Lines of four seconds: Kim, the user, Lee, Kim, the user.
+    fn store() -> SqliteStore {
+        let s = SqliteStore::open_in_memory().unwrap();
+        let rec = Recording {
+            id: "r".into(),
+            source_type: SourceType::Live,
+            title: None,
+            duration_ms: 20_000,
+            sample_rate: 48_000,
+            created_at: "2026-12-29T00:00:00Z".into(),
+        };
+        let lines = [
+            ("S1", "予算の話"),
+            ("self", "わかりました"),
+            ("S2", "家族の病気の話"),
+            ("S1", "お大事に"),
+            ("self", "採用の話"),
+        ];
+        let segments = (0..).zip(lines).map(|(i, (speaker, text))| Segment {
+            idx: i,
+            start_ms: u64::from(i) * 4_000,
+            end_ms: u64::from(i) * 4_000 + 4_000,
+            text: text.into(),
+            speaker_id: Some(speaker.into()),
+        });
+        let transcript = Transcript {
+            language: Some("ja".into()),
+            segments: segments.collect(),
+        };
+        let speakers = ["self", "S1", "S2"].map(|id| Speaker {
+            id: id.into(),
+            label: id.into(),
+            display_name: None,
+        });
+        s.save_recording(&rec, &transcript, &speakers).unwrap();
+        let minutes = Summary {
+            template_id: "minutes".into(),
+            content: "議事録".into(),
+            action_items: vec![],
+            stale: false,
+        };
+        s.save_summary("r", &minutes).unwrap();
+        s.conn()
+            .execute_batch(
+                "INSERT INTO speaker_embeddings VALUES ('r', 'S1', x'0000803f', 'm', 9), ('r', 'S2', x'0000803f', 'm', 9);
+                 INSERT INTO speaker_corrections (recording_id, idx, corrected) VALUES ('r', 0, 'S1'), ('r', 2, 'S2'), ('r', 4, 'self');
+                 INSERT INTO segment_translations VALUES ('r', 'en', '家族の病気の話', 'x'), ('r', 'en', '採用の話', 'y');
+                 INSERT INTO live_captions (recording_id, caption_id, text, committed, track, start_ms, end_ms)
+                   VALUES ('r', 0, 'a', 1, 'mic', 0, 8000), ('r', 2, 'b', 1, 'mic', 7000, 9000), ('r', 4, 'c', 1, 'mic', 16000, 17000);
+                 INSERT INTO live_translations VALUES ('r', 0, 0, 'a', 'en', 'a'), ('r', 1, 2, 'b', 'en', 'b');",
+            )
+            .unwrap();
+        s
+    }
+
+    fn column<T: rusqlite::types::FromSql>(s: &SqliteStore, sql: &str) -> Vec<T> {
+        let conn = s.conn();
+        let mut stmt = conn.prepare(sql).unwrap();
+        let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+        rows.collect::<rusqlite::Result<_>>().unwrap()
+    }
+
+    #[test]
+    fn nothing_that_was_said_then_is_left() {
+        let s = store();
+        s.remove_passage("r", 8_000..16_000, 2, || Ok(())).unwrap();
+        let detail = s.get_recording_detail("r").unwrap().unwrap();
+        let lines: Vec<_> = detail.transcript.segments.iter().collect();
+        assert_eq!(
+            lines
+                .iter()
+                .map(|l| (l.idx, l.start_ms, l.text.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                (0, 0, "予算の話"),
+                (1, 4_000, "わかりました"),
+                (2, 16_000, "採用の話")
+            ]
+        );
+        // Only S2 spoke nowhere else.
+        let ids: Vec<_> = detail.speakers.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["S1", "self"]);
+        assert_eq!(
+            column::<String>(&s, "SELECT speaker_id FROM speaker_embeddings"),
+            ["S1"]
+        );
+        assert_eq!(
+            column::<u32>(&s, "SELECT idx FROM speaker_corrections ORDER BY idx"),
+            [0, 2]
+        );
+        assert_eq!(
+            column::<String>(&s, "SELECT source_text FROM segment_translations"),
+            ["採用の話"]
+        );
+        // The caption that begins before the passage goes too, the one that ends with its start stays.
+        assert_eq!(
+            column::<u32>(&s, "SELECT caption_id FROM live_captions"),
+            [0, 4]
+        );
+        assert_eq!(
+            column::<u32>(&s, "SELECT source_id FROM live_translations"),
+            [0]
+        );
+        assert!(s.search_recordings("家族の病気").unwrap().is_empty());
+        assert_eq!(s.search_recordings("採用の話").unwrap().len(), 1);
+        assert_eq!(column::<u32>(&s, "SELECT stale FROM summaries"), [1]);
+        assert_eq!(detail.recording.duration_ms, 20_000);
+    }
+
+    #[test]
+    fn a_line_that_reaches_into_the_passage_counts() {
+        let s = store();
+        let wrong = s.remove_passage("r", 9_000..12_001, 1, || panic!("not silenced"));
+        assert!(wrong
+            .unwrap_err()
+            .to_string()
+            .contains("error.segment.changed"));
+        s.remove_passage("r", 9_000..12_001, 2, || Ok(())).unwrap();
+        // The speakers are the same people as before when nobody is gone.
+        let s = store();
+        s.remove_passage("r", 12_000..16_000, 1, || Ok(())).unwrap();
+        assert_eq!(column::<u32>(&s, "SELECT stale FROM summaries"), [2]);
+    }
+
+    #[test]
+    fn captions_without_times_all_go() {
+        let s = store();
+        s.conn()
+            .execute_batch("UPDATE live_captions SET track = NULL, start_ms = NULL, end_ms = NULL")
+            .unwrap();
+        s.remove_passage("r", 0..4_000, 1, || Ok(())).unwrap();
+        assert!(column::<u32>(&s, "SELECT caption_id FROM live_captions").is_empty());
+        assert!(column::<u32>(&s, "SELECT source_id FROM live_translations").is_empty());
+    }
+
+    #[test]
+    fn the_lines_stay_when_the_audio_cannot_be_silenced_or_a_job_runs() {
+        let s = store();
+        let failed = s.remove_passage("r", 0..4_000, 1, || Err(CoreError::Cancelled));
+        assert!(matches!(failed, Err(CoreError::Cancelled)));
+        s.conn()
+            .execute_batch("INSERT INTO jobs (id, recording_id, kind, status, params) VALUES ('j', 'r', 'transcribe', 'pending', '{}')")
+            .unwrap();
+        let busy = s.remove_passage("r", 0..4_000, 1, || panic!("not silenced"));
+        assert!(busy.unwrap_err().to_string().contains("error.segment.busy"));
+        assert_eq!(column::<u32>(&s, "SELECT idx FROM segments").len(), 5);
+    }
+}

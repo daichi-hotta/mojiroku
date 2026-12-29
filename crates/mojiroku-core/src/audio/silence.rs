@@ -1,0 +1,223 @@
+//! Turn a passage of a recording into silence (ADR-0095). Nothing moves, so every time in the recording
+//! stays right.
+
+use std::collections::HashMap;
+use std::fs::{File, OpenOptions};
+use std::io::{BufReader, Seek, SeekFrom, Write};
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex, MutexGuard};
+
+use super::flac;
+use crate::error::{CoreError, Result};
+
+fn all_changes() -> MutexGuard<'static, HashMap<PathBuf, u64>> {
+    static CHANGES: LazyLock<Mutex<HashMap<PathBuf, u64>>> = LazyLock::new(Mutex::default);
+    CHANGES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// How often this file was silenced since the start. A copy that was made before the last time is out of date.
+pub(crate) fn changes(file: &Path) -> u64 {
+    all_changes().get(file).copied().unwrap_or(0)
+}
+
+/// A file of a recording and the passage in the time of that file.
+pub struct Passage {
+    pub file: PathBuf,
+    pub ms: Range<u64>,
+}
+
+/// Files that are ready to be silenced. Dropped before that, nothing has changed.
+pub struct Prepared {
+    wavs: Vec<(PathBuf, Range<u64>)>,
+    flacs: Vec<Part>,
+}
+
+/// A FLAC file with the silence in it, beside the one whose place it takes.
+struct Part {
+    flac: PathBuf,
+    part: PathBuf,
+    /// `changes` before the first sample was read.
+    changes: u64,
+}
+
+impl Drop for Part {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.part);
+    }
+}
+
+/// Do the slow part: write each FLAC file anew. A WAV file is only looked at. Anything but 16-bit WAV and FLAC
+/// is an error.
+pub fn prepare(passages: &[Passage]) -> Result<Prepared> {
+    let mut prepared = Prepared {
+        wavs: Vec::new(),
+        flacs: Vec::new(),
+    };
+    for Passage { file, ms } in passages {
+        let rate = flac::Pcm16Reader::open(file)?.sample_rate;
+        // Whole frames outwards, so that nothing is left at the ends.
+        let frames = ms.start * u64::from(rate) / 1000..(ms.end * u64::from(rate)).div_ceil(1000);
+        if file.extension().is_some_and(|e| e == "wav") {
+            prepared.wavs.push((file.clone(), frames));
+            continue;
+        }
+        let part = Part {
+            flac: file.clone(),
+            part: file.with_extension("cut-part"),
+            changes: changes(file),
+        };
+        flac::encode(file, &part.part, &frames)?;
+        flac::same_samples(file, &part.part, &frames)?;
+        prepared.flacs.push(part);
+    }
+    Ok(prepared)
+}
+
+impl Prepared {
+    /// Silence all files. After an error some may be silent already, and doing it again finishes the rest.
+    /// `Cancelled` when a file is gone or was silenced elsewhere since `prepare`.
+    pub fn apply(self) -> Result<()> {
+        let files = self.wavs.iter().map(|(wav, _)| wav);
+        let mut files = files.chain(self.flacs.iter().map(|part| &part.flac));
+        let old = |part: &Part| part.changes != changes(&part.flac);
+        if files.any(|file| !file.is_file()) || self.flacs.iter().any(old) {
+            return Err(CoreError::Cancelled);
+        }
+        for (wav, frames) in &self.wavs {
+            // Before the first sample changes: a copy that is being made may hold it already.
+            *all_changes().entry(wav.clone()).or_default() += 1;
+            silence_wav(wav, frames)?;
+        }
+        for part in &self.flacs {
+            *all_changes().entry(part.flac.clone()).or_default() += 1;
+            std::fs::rename(&part.part, &part.flac).map_err(io)?;
+        }
+        Ok(())
+    }
+}
+
+fn io(e: std::io::Error) -> CoreError {
+    CoreError::Io(e.to_string())
+}
+
+/// Write zeros over the samples in place, which takes no time and no space.
+fn silence_wav(path: &Path, frames: &Range<u64>) -> Result<()> {
+    let wav = |e: hound::Error| CoreError::Audio(format!("open wav: {e}"));
+    let reader =
+        hound::WavReader::new(BufReader::new(File::open(path).map_err(io)?)).map_err(wav)?;
+    let bytes = u64::from(reader.spec().channels) * 2;
+    let length = u64::from(reader.duration());
+    // The header has been read, so the samples begin here.
+    let samples = reader.into_inner().stream_position().map_err(io)?;
+    let (start, end) = (frames.start.min(length), frames.end.min(length));
+    let mut file = OpenOptions::new().write(true).open(path).map_err(io)?;
+    file.seek(SeekFrom::Start(samples + start * bytes))
+        .map_err(io)?;
+    let zeros = [0; 1 << 16];
+    let mut left = end.saturating_sub(start) * bytes;
+    while left > 0 {
+        let now = left.min(zeros.len() as u64);
+        file.write_all(&zeros[..now as usize]).map_err(io)?;
+        left -= now;
+    }
+    file.sync_all().map_err(io)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RATE: u32 = 8_000;
+
+    /// Loud everywhere, so that every sample that is silent was made so. Stereo.
+    fn folder(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("mojiroku-cut-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name: &str| {
+            let spec = hound::WavSpec {
+                channels: 2,
+                sample_rate: RATE,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            };
+            let mut wav = hound::WavWriter::create(dir.join(name), spec).unwrap();
+            for i in 0..RATE as i32 * 4 {
+                wav.write_sample((100 + i % 999) as i16).unwrap();
+            }
+            wav.finalize().unwrap();
+            dir.join(name)
+        };
+        let (wav, other) = (write("a.wav"), write("b.wav"));
+        let flac = flac::copy_of(&other).unwrap().take_the_place().unwrap();
+        (dir, wav, flac)
+    }
+
+    fn passage(file: &Path, ms: Range<u64>) -> Passage {
+        Passage {
+            file: file.to_path_buf(),
+            ms,
+        }
+    }
+
+    fn silent_frames(file: &Path) -> Vec<usize> {
+        let mut reader = flac::Pcm16Reader::open(file).unwrap();
+        let samples = reader.read(usize::MAX >> 8).unwrap();
+        assert_eq!(samples.len(), RATE as usize * 4);
+        let frames = samples.chunks(2).enumerate();
+        frames
+            .filter(|(_, s)| **s == [0, 0])
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    #[test]
+    fn the_passage_is_silent_in_both_formats_and_nothing_else() {
+        let (dir, wav, flac) = folder("both");
+        let ms = 500..1250;
+        prepare(&[passage(&wav, ms.clone()), passage(&flac, ms)])
+            .unwrap()
+            .apply()
+            .unwrap();
+        let expected: Vec<usize> = (4_000..10_000).collect();
+        assert_eq!(silent_frames(&wav), expected);
+        assert_eq!(silent_frames(&flac), expected);
+        // Past the end there is nothing to silence.
+        prepare(&[passage(&wav, 1_900..9_000), passage(&flac, 1_900..9_000)])
+            .unwrap()
+            .apply()
+            .unwrap();
+        assert_eq!(silent_frames(&wav).len(), 6_800);
+        assert_eq!(silent_frames(&flac).len(), 6_800);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_copy_from_before_does_not_bring_the_passage_back() {
+        let (dir, wav, flac) = folder("copy");
+        let copy = flac::copy_of(&wav).unwrap();
+        let late = prepare(&[passage(&flac, 0..100)]).unwrap();
+        prepare(&[passage(&wav, 0..1_000), passage(&flac, 0..1_000)])
+            .unwrap()
+            .apply()
+            .unwrap();
+        assert!(matches!(copy.take_the_place(), Err(CoreError::Cancelled)));
+        assert!(matches!(late.apply(), Err(CoreError::Cancelled)));
+        assert_eq!(silent_frames(&wav).len(), 8_000);
+        assert_eq!(silent_frames(&flac).len(), 8_000);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_deleted_file_does_not_come_back() {
+        let (dir, _, flac) = folder("deleted");
+        let prepared = prepare(&[passage(&flac, 0..100)]).unwrap();
+        std::fs::remove_file(&flac).unwrap();
+        assert!(prepared.apply().is_err());
+        assert!(!flac.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

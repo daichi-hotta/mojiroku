@@ -3,6 +3,7 @@
 //! Use Symphonia for decoding, then downmix and resample.
 
 pub mod flac;
+pub mod silence;
 
 use std::fs::File;
 use std::path::Path;

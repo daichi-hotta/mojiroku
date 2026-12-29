@@ -85,6 +85,10 @@ With a folder chosen in Settings, new or corrected minutes are saved there as Ma
 
 `recording_tags` (schema v20) keeps up to 10 tags of up to 30 characters for a recording, in the order entered. `set_tag` puts one on or takes it off, `list_tags` returns every tag in use, and a tag that differs only in width or capitals from one in use takes its spelling. A leading `#` is removed. The history filters by one tag at a time, and puts a tag on all chosen recordings or takes it off. Tags go into the front matter of the Markdown export and of the file in the folder, and to no AI, MCP client or other export.
 
+### Remove a passage
+
+The user chooses the first and the last line in the transcript, and `remove_passage` takes out what is between them (ADR-0095). `frontend/src/features/detail/passage.ts` adds lines that overlap and reaches to the lines around. The command writes silence into every audio file of the recording, then deletes the lines, live captions and translations of that time, and people who spoke only then with their voiceprints. It takes the number of lines that the user saw, and refuses with `error.segment.changed` when it is another one. An audio file that is neither WAV nor FLAC is refused with `error.passage.format`.
+
 ### Backup
 
 `make_backup` asks for a place and makes the folder `mojiroku YYYY-MM-DD` there, with `mojiroku.db` and, if wanted, `recordings/` (ADR-0094). `open_backup` asks for such a folder and returns how many of its recordings are not in the app and how many of those have no audio in it, `restore_backup` adds those, and `close_backup` forgets it. `backup://progress` tells how many bytes are copied, and `stop_backup` stops the copy. One of them runs at a time.

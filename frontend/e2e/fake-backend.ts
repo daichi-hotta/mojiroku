@@ -940,6 +940,18 @@ export function createHandlers(): Record<string, Handler> {
       joined = true;
       return changes.length;
     },
+    // `?cutfail=1`: the audio cannot be written.
+    remove_passage: (a) => {
+      if (urlFlag("cutfail")) throw "error.passage.audio: fake";
+      const d = find(a.recordingId);
+      if (!d) throw "error.recording.not_found";
+      const stays = d.transcript.segments.filter((x) => x.start_ms >= Number(a.endMs) || Math.max(x.end_ms, x.start_ms + 1) <= Number(a.startMs));
+      if (d.transcript.segments.length - stays.length !== a.lines) throw "error.segment.changed";
+      d.transcript = { ...d.transcript, segments: stays.map((x, idx) => ({ ...x, idx })) };
+      d.summaries = d.summaries.map((x) => ({ ...x, stale: true }));
+      joined = true;
+      return null;
+    },
     // Like the core (Issue #336): refused when the to-do at that position has another text.
     // `?changedtodo=1` refuses every save, as if the minutes had been made again meanwhile.
     set_action_item_done: (a) => {

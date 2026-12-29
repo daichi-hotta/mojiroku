@@ -3639,6 +3639,18 @@
       "args": { "update_segment_texts": { "recordingId": "rec-1", "edits": [{ "idx": 0, "after": "Let's start with $& a. beta release plan." }, { "idx": 1, "before": "QA can run the checklist on Thursday." }, { "idx": 2, "after": "$& a.n we ship on Friday." }] } },
       "expect": ["text=Replaced in 3 lines", "main >> li p:has-text(\"QA can run $& a. checklist on Thursday.\")", "main >> role=button[name=\"Replace all\"][disabled=true]"]
     },
+    { "id": "detail.remove-passage", "screen": "detail", "action": "Take the chosen lines and their audio out of a recording; e2e/passage.e2e.ts checks the choosing",
+      "steps": [{ "click": "main >> role=button[name=\"More\"s]" }, { "click": "role=menuitem[name=\"Remove a passage\"]" }, { "click": "role=button[name=/^Choose for removal .*QA can run/]" }, { "click": "main >> role=button[name=\"Remove passage\"]" }, { "click": "role=dialog >> role=button[name=\"Remove passage\"]" }],
+      "commands": ["remove_passage", "get_recording"],
+      "args": { "remove_passage": { "recordingId": "rec-1", "startMs": 4200, "endMs": 9800, "lines": 1 } },
+      "expect": ["text=Removed 1 line and its audio."],
+      "absent": ["main >> li p:has-text(\"QA can run\")"]
+    },
+    { "id": "detail.remove-passage-cancel", "screen": "detail", "action": "Leave the choosing of a passage",
+      "steps": [{ "click": "main >> role=button[name=\"More\"s]" }, { "click": "role=menuitem[name=\"Remove a passage\"]" }, { "click": "role=button[name=/^Choose for removal .*QA can run/]" }, { "click": "main >> role=button[name=\"Cancel\"]" }],
+      "commands": [],
+      "absent": ["main >> role=button[name=\"Remove passage\"]"]
+    },
     { "id": "detail.replace-undo", "screen": "detail", "action": "Undo the replacing from the toast",
       "steps": [{ "click": "main >> role=button[name=\"Transcript\"s]" }, { "click": "main >> role=button[name=\"Find in transcript\"]" }, { "fill": "role=textbox[name=\"Find in transcript\"]", "value": "THE" }, { "click": "main >> role=button[name=\"Replace\"s]" }, { "fill": "role=textbox[name=\"Replace with\"]", "value": "$& a." }, { "click": "main >> role=button[name=\"Replace all\"]" }, { "click": "role=button[name=\"Undo\"s]" }],
       "commands": ["update_segment_texts"],
@@ -3662,7 +3674,7 @@
     { "id": "detail.replace-refused", "screen": "detail-changed-line", "action": "When a line was changed meanwhile, nothing is replaced and both fields keep their text",
       "steps": [{ "click": "main >> role=button[name=\"Transcript\"s]" }, { "click": "main >> role=button[name=\"Find in transcript\"]" }, { "fill": "role=textbox[name=\"Find in transcript\"]", "value": "THE" }, { "click": "main >> role=button[name=\"Replace\"s]" }, { "fill": "role=textbox[name=\"Replace with\"]", "value": "$& a." }, { "click": "main >> role=button[name=\"Replace all\"]" }],
       "commands": ["update_segment_texts"],
-      "expect": ["text=The transcript has changed, so nothing was replaced.", "main >> input[value=\"THE\"]", "main >> input[value=\"$& a.\"]", "main >> li p:has-text(\"QA can run the checklist on Thursday.\")"]
+      "expect": ["text=The transcript has changed, so nothing was done.", "main >> input[value=\"THE\"]", "main >> input[value=\"$& a.\"]", "main >> li p:has-text(\"QA can run the checklist on Thursday.\")"]
     },
     { "id": "detail.replace-locked-line", "screen": "detail", "action": "While a line is open for editing, nothing can be replaced and the button says why",
       "steps": [{ "click": "main >> role=button[name=\"Transcript\"s]" }, { "click": "main >> role=button[name=\"Find in transcript\"]" }, { "fill": "role=textbox[name=\"Find in transcript\"]", "value": "THE" }, { "click": "main >> role=button[name=\"Replace\"s]" }, { "fill": "role=textbox[name=\"Replace with\"]", "value": "a" }, { "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Edit this line\"]" }],

@@ -1,11 +1,12 @@
 //! A folder with a copy of the history and, if wanted, the audio, and recordings brought back from it
 //! (ADR-0094).
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
+use crate::audio::silence::changes;
 use crate::error::{CoreError, Result};
 use crate::store::{Backup, SqliteStore};
 
@@ -62,12 +63,14 @@ fn audio_of(folder: &Path, id: &str) -> io::Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-/// The bytes of audio of each recording. Read once, because a folder on a network disk is slow. A file that goes
-/// away meanwhile does not count.
-fn sizes(folder: &Path) -> io::Result<HashMap<String, u64>> {
-    let mut sizes = HashMap::new();
+/// The audio files of each recording with their sizes.
+type Files = HashMap<String, Vec<(PathBuf, u64)>>;
+
+/// Read once, because a folder on a network disk is slow. A file that goes away meanwhile is not there.
+fn files_in(folder: &Path) -> io::Result<Files> {
+    let mut files = Files::new();
     let entries = match fs::read_dir(folder) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(sizes),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(files),
         entries => entries?,
     };
     for entry in entries {
@@ -80,17 +83,37 @@ fn sizes(folder: &Path) -> io::Result<HashMap<String, u64>> {
             continue;
         }
         match entry.metadata() {
-            Ok(file) if file.is_file() => *sizes.entry(id.to_string()).or_default() += file.len(),
+            Ok(file) if file.is_file() => {
+                let its = files.entry(id.to_string()).or_default();
+                its.push((entry.path(), file.len()));
+            }
             Ok(_) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),
         }
     }
-    Ok(sizes)
+    Ok(files)
 }
 
-fn sum(sizes: &HashMap<String, u64>, ids: &[String]) -> u64 {
-    ids.iter().filter_map(|id| sizes.get(id)).sum()
+fn size_of(files: &Files, ids: &[String]) -> u64 {
+    let files = ids.iter().filter_map(|id| files.get(id)).flatten();
+    files.map(|(_, bytes)| bytes).sum()
+}
+
+/// Waits until the file is on the disk. macOS asks the drive itself for that, which some network disks refuse;
+/// closing the file has to do there.
+fn sync(file: &fs::File) -> io::Result<()> {
+    // EINVAL, ENOTTY, ENOTSUP, EOPNOTSUPP
+    const REFUSED: [i32; 4] = [22, 25, 45, 102];
+    match file.sync_all() {
+        Err(e)
+            if cfg!(target_os = "macos")
+                && e.raw_os_error().is_some_and(|n| REFUSED.contains(&n)) =>
+        {
+            Ok(())
+        }
+        done => done,
+    }
 }
 
 /// Copies what is left of `from`. `each` hears of every part and can end the work.
@@ -110,25 +133,32 @@ pub(crate) fn copy_file(
         to.write_all(&part[..n]).map_err(cannot_write)?;
         each(n as u64)?;
     }
-    to.sync_all().map_err(cannot_write)
+    sync(&to).map_err(cannot_write)
 }
 
 struct Copying<'a, 'b> {
     done: u64,
     total: u64,
     step: Step<'a>,
-    from: &'b Path,
     to: &'b Path,
 }
 
 impl Copying<'_, '_> {
     /// `hold` keeps the files from being changed, but only until they are open: whoever waits for it may hold
     /// the database. An open file can be read to its end after it was deleted or replaced.
-    fn recording<G>(&mut self, id: &str, hold: impl FnOnce() -> G) -> Result<()> {
+    /// Returns the files and how often each was silenced before.
+    fn recording<G>(
+        &mut self,
+        paths: impl FnOnce() -> io::Result<Vec<PathBuf>>,
+        hold: impl FnOnce() -> G,
+    ) -> Result<Vec<(PathBuf, u64)>> {
+        self.go_on()?;
         let mut files = Vec::new();
+        let mut copied = Vec::new();
         {
             let _files = hold();
-            for path in audio_of(self.from, id).map_err(cannot_read)? {
+            for path in paths().map_err(cannot_read)? {
+                copied.push((path.clone(), changes(&path)));
                 let file = fs::File::open(&path).map_err(cannot_read)?;
                 files.push((path, file));
             }
@@ -140,7 +170,7 @@ impl Copying<'_, '_> {
                 self.go_on()
             })?;
         }
-        Ok(())
+        Ok(copied)
     }
 
     fn go_on(&mut self) -> Result<()> {
@@ -188,18 +218,17 @@ pub fn make<G>(
         done: 0,
         total: 0,
         step,
-        from: audio.unwrap_or(&to),
         to: &to,
     };
     copying.go_on()?;
-    let mut copied = HashSet::new();
+    let mut copied = HashMap::new();
     if let Some(from) = audio {
         fs::create_dir(&to).map_err(cannot_write)?;
         let ids: Vec<String> = store.list_recordings()?.into_iter().map(|r| r.id).collect();
-        copying.total = sum(&sizes(from).map_err(cannot_read)?, &ids);
+        copying.total = size_of(&files_in(from).map_err(cannot_read)?, &ids);
         for id in ids {
-            copying.recording(&id, &hold)?;
-            copied.insert(id);
+            let files = copying.recording(|| audio_of(from, &id), &hold)?;
+            copied.insert(id, files);
         }
     }
     // The database after the audio: what the user deleted while the audio was copied is not in it.
@@ -215,18 +244,29 @@ pub fn make<G>(
         |_| copying.go_on(),
     )?;
     drop(here);
-    if audio.is_some() {
+    if let Some(from) = audio {
+        let now = files_in(from).map_err(cannot_read)?;
+        let forget = |id: &str| -> Result<()> {
+            for file in audio_of(&to, id).map_err(cannot_read)? {
+                fs::remove_file(file).map_err(cannot_write)?;
+            }
+            Ok(())
+        };
         for id in &ids {
-            // Recorded while the others were copied.
-            if !copied.remove(id) {
-                copying.recording(id, &hold)?;
+            match copied.remove(id) {
+                Some(files)
+                    if (files.is_empty() || now.contains_key(id))
+                        && files.iter().all(|(file, n)| changes(file) == *n) => {}
+                // Its audio was deleted meanwhile, a passage was taken out of it (ADR-0095), or it is new.
+                _ => {
+                    forget(id)?;
+                    copying.recording(|| audio_of(from, id), &hold)?;
+                }
             }
         }
         // Deleted meanwhile.
-        for id in copied {
-            for file in audio_of(&to, &id).map_err(cannot_read)? {
-                fs::remove_file(file).map_err(cannot_write)?;
-            }
+        for id in copied.keys() {
+            forget(id)?;
         }
     }
     copying.go_on()?;
@@ -236,7 +276,8 @@ pub fn make<G>(
 /// A backup that the user chose, and what it has that is not here.
 pub struct Found {
     backup: Backup,
-    audio: PathBuf,
+    /// As they were when it was chosen. If the disk is taken out before the return, they are missed.
+    audio: Files,
     /// The recordings that would come back.
     pub missing: Vec<String>,
     /// How many of them have no audio in the backup.
@@ -251,15 +292,11 @@ pub fn open(folder: &Path, store: &SqliteStore, scratch: &Path) -> Result<Found>
     if !db.is_file() || in_use {
         return Err(CoreError::Db("error.backup.unreadable".into()));
     }
+    let audio = files_in(&folder.join(AUDIO)).map_err(cannot_read)?;
     let backup = SqliteStore::open_backup(&db, scratch)?;
     let missing = backup.missing_from(store)?;
-    let audio = folder.join(AUDIO);
-    let has_audio = sizes(&audio).map_err(cannot_read)?;
     Ok(Found {
-        without_audio: missing
-            .iter()
-            .filter(|id| !has_audio.contains_key(*id))
-            .count(),
+        without_audio: missing.iter().filter(|id| !audio.contains_key(*id)).count(),
         missing,
         backup,
         audio,
@@ -273,13 +310,14 @@ pub fn restore(found: &Found, store: &SqliteStore, rec_dir: &Path, step: Step) -
     fs::create_dir_all(&incoming.0).map_err(cannot_write)?;
     let mut copying = Copying {
         done: 0,
-        total: sum(&sizes(&found.audio).map_err(cannot_read)?, &found.missing),
+        total: size_of(&found.audio, &found.missing),
         step,
-        from: &found.audio,
         to: &incoming.0,
     };
     for id in &found.missing {
-        copying.recording(id, || ())?;
+        let files = found.audio.get(id).into_iter().flatten();
+        let paths = files.map(|(path, _)| path.clone()).collect();
+        copying.recording(|| Ok(paths), || ())?;
     }
     copying.go_on()?;
     // The audio first: a recording without it would not get it with a second try.
@@ -537,6 +575,77 @@ mod tests {
         );
         let found = open(&folder, &App::new(&[]).store, app.dir.path()).unwrap();
         assert_eq!(found.missing, [C]);
+    }
+
+    #[test]
+    fn audio_deleted_on_its_own_during_the_copy_is_not_in_the_backup() {
+        let app = App::new(&[A, B]);
+        let mut last = false;
+        let folder = app
+            .make(&mut |done, total| {
+                if done == total && total > 0 && !last {
+                    last = true;
+                    for name in names(&app.at("audio")) {
+                        if name.starts_with(A) {
+                            fs::remove_file(app.at("audio").join(name)).unwrap();
+                        }
+                    }
+                }
+                true
+            })
+            .unwrap();
+        assert!(names(&folder.join(AUDIO)).iter().all(|n| n.starts_with(B)));
+        let found = open(&folder, &App::new(&[]).store, app.dir.path()).unwrap();
+        assert_eq!((found.missing.len(), found.without_audio), (2, 1));
+    }
+
+    #[test]
+    fn a_disk_taken_out_before_the_return_brings_nothing_back() {
+        let old = App::new(&[A]);
+        let folder = old.make(&mut |_, _| true).unwrap();
+        let new = App::new(&[]);
+        let found = open(&folder, &new.store, new.dir.path()).unwrap();
+        fs::remove_dir_all(&folder).unwrap();
+        let e = restore(&found, &new.store, &new.at("audio"), &mut |_, _| true).unwrap_err();
+        assert!(e.to_string().contains("error.backup.read"));
+        assert_eq!(new.count(), 0);
+    }
+
+    #[test]
+    fn a_passage_taken_out_during_the_copy_is_not_in_the_backup() {
+        use crate::audio::silence::{prepare, Passage};
+        let app = App::new(&[A, B]);
+        let file = app.at("audio").join(format!("{A}.wav"));
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 1000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut wav = hound::WavWriter::create(&file, spec).unwrap();
+        for _ in 0..100 {
+            wav.write_sample(7i16).unwrap();
+        }
+        wav.finalize().unwrap();
+        let mut n = 0;
+        let folder = app
+            .make(&mut |_, _| {
+                n += 1;
+                if n == 4 {
+                    let passage = Passage {
+                        file: file.clone(),
+                        ms: 0..50,
+                    };
+                    prepare(&[passage]).unwrap().apply().unwrap();
+                }
+                true
+            })
+            .unwrap();
+        assert_eq!(names(&folder.join(AUDIO)).len(), 4);
+        let copy = folder.join(AUDIO).join(format!("{A}.wav"));
+        assert_eq!(fs::read(&copy).unwrap(), fs::read(&file).unwrap());
+        let samples = hound::WavReader::open(&copy).unwrap().into_samples::<i16>();
+        assert_eq!(samples.filter(|s| *s.as_ref().unwrap() == 0).count(), 50);
     }
 
     #[test]

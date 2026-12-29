@@ -10,6 +10,7 @@ pub mod history;
 pub mod jobs;
 pub mod mcp;
 pub mod minutes_folder;
+pub mod passage;
 pub mod recording;
 pub mod settings;
 pub mod speaker;

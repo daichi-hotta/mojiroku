@@ -211,7 +211,19 @@ export const liveTranslationSupported = () => invoke<boolean>("live_translation_
 
 export const recordingAudioSrc = async (id: string): Promise<string | null> => {
   const path = await invoke<string | null>("recording_audio_src", { id });
-  return path ? convertFileSrc(path) : null;
+  const cut = cuts.get(id);
+  return path ? convertFileSrc(path) + (cut ? `?cut=${cut}` : "") : null;
+};
+/** How often a passage was taken out. Without another address the player would go on with the sound it has. */
+const cuts = new Map<string, number>();
+
+/** Silence the audio of these times and delete the lines in them, `lines` of them. It cannot be undone (ADR-0095). */
+export const removePassage = async (recordingId: string, startMs: number, endMs: number, lines: number): Promise<void> => {
+  try {
+    await invoke<void>("remove_passage", { recordingId, startMs, endMs, lines });
+  } finally {
+    cuts.set(recordingId, (cuts.get(recordingId) ?? 0) + 1);
+  }
 };
 
 /**

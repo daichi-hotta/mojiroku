@@ -1,0 +1,42 @@
+# ADR-0095: Remove a passage by silencing it
+
+- Date: 2026-12-29
+- Status: Accepted
+- Related: [ADR-0077](ADR-0077_Add_words_to_the_final_transcript_that_only_the_live_captions_have.md), [ADR-0090](ADR-0090_Keep_the_tracks_of_a_meeting_as_FLAC.md), [ADR-0091](ADR-0091_Record_silence_during_a_pause.md), [ADR-0094](ADR-0094_Copy_the_history_to_a_folder_and_bring_back_only_what_is_missing.md)
+
+## Context
+
+A recording often holds something that should not be kept: small talk before a meeting, a phone number, words that
+somebody asked to have deleted. Until now only the whole recording or all of its audio could go.
+
+## Decision
+
+- **The passage becomes silence, and nothing moves.** Lines, captions, topics and notes hold times. Cutting the audio
+  would mean moving all of them, and one that is forgotten would play the wrong place.
+- **All files of the recording are silenced**, each in its own time, because the tracks can begin at different moments.
+  A WAV file is written in place. A FLAC file is written anew and takes the place of the old one.
+- **The user chooses lines, not times.** The passage reaches to the end of the line before and to the start of the line
+  after, because words that were not understood may be in between. Lines that overlap go too: two people who talk at
+  once have one sound in the file for playback.
+- **What says the words goes with them:** the lines, their translations, live captions of that time and those without a
+  time, and people who spoke only then with their voiceprints.
+- **The minutes and the note stay**, and the minutes are marked out of date. Only the user can tell what in them comes
+  from the passage. The question before the removal says so.
+- **It cannot be undone.** A copy for an undo would keep what the user wants gone.
+- **The audio goes first, then the lines.** If the app ends in between, the lines are still there, and doing it again
+  finishes the work.
+- **A copy that is being made is checked.** Each file has a count of how often it was silenced. The FLAC copy of a track
+  and a backup compare it and do their work again.
+
+## Alternatives
+
+- Cutting the audio: see above. The time saved on the disk is small, because silence takes almost no space in FLAC.
+- Choosing times in the player: more exact, but slow, and the user would have to find the lines anyway.
+- Removing sentences from the minutes with an AI: it would miss some, and nobody would notice.
+
+## Consequences
+
+- The length of the recording stays, and the player is silent for that time.
+- Exported files and older backups still have the passage. The question says so.
+- An imported file that is stored as MP3 or M4A cannot be changed in part. The menu says why.
+- Blocks of a solid-state disk can keep old samples until the disk reuses them, as with every deleted file.
