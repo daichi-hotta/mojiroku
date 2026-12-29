@@ -673,3 +673,13 @@ export function EmptyState({
     </div>
   );
 }
+
+/** Blinks while sound is recorded. */
+export function RecordingDot({ paused, title }: { paused: boolean; title?: string }) {
+  return (
+    <span
+      title={title}
+      className={cx("h-2 w-2 rounded-full ring-[3px]", paused ? "bg-amber ring-amber/20" : "animate-mjpulse bg-live ring-live/20")}
+    />
+  );
+}

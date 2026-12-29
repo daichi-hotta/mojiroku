@@ -2024,6 +2024,33 @@
       "args": { "stop_meeting_recording": { "note": "Ask for the price again" } }
     },
     {
+      "id": "meeting.pause",
+      "screen": "meeting",
+      "action": "Pause a meeting",
+      "steps": [{ "click": "main >> role=button[name=\"Pause\"]" }],
+      "commands": ["pause_recording"],
+      "args": { "pause_recording": { "paused": true } },
+      "expect": ["main >> role=status >> text=Paused.", "role=navigation >> text=Paused"]
+    },
+    {
+      "id": "meeting.resume",
+      "screen": "meeting",
+      "action": "Go on with a paused meeting",
+      "steps": [{ "click": "main >> role=button[name=\"Pause\"]" }, { "click": "main >> role=button[name=\"Resume\"]" }],
+      "commands": ["pause_recording"],
+      "args": { "pause_recording": { "paused": false } },
+      "expect": ["main >> role=button[name=\"Pause\"]"]
+    },
+    {
+      "id": "recording.pause",
+      "screen": "recording",
+      "action": "Pause a microphone recording",
+      "steps": [{ "click": "main >> role=button[name=\"Pause\"]" }],
+      "commands": ["pause_recording"],
+      "args": { "pause_recording": { "paused": true } },
+      "expect": ["main >> role=status >> text=Paused."]
+    },
+    {
       "id": "meeting.participants-suggestion",
       "screen": "meeting",
       "action": "Take a person of the speaker library with the arrow key",

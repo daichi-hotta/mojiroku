@@ -340,6 +340,10 @@ const ja = {
   },
 
   recording: {
+    pause: "一時停止",
+    resume: "再開",
+    paused: "一時停止中",
+    pausedNote: "一時停止中です。再開するまで、音は録音にも文字起こしにも残りません。",
     title: "対面の録音",
     mic: "マイク",
     draftFooter: "ライブ表示は下書きです。保存すると作り直します。",

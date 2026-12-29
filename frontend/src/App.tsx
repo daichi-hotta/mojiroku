@@ -26,6 +26,7 @@ import {
   stopMicRecording,
   useJobUpdate,
   useCallOver,
+  pauseRecording,
   setTrayRecording,
   useMeetingStarting,
   useTrayRecord,
@@ -491,6 +492,20 @@ function App() {
     setMeeting(meetingRef.current);
   }, []);
 
+  const pauseMeeting = useCallback(async (paused: boolean) => {
+    if (meetingRef.current.status !== "capturing") return;
+    try {
+      await pauseRecording(paused);
+    } catch (e) {
+      toast(translateError(e, t), "error");
+      return;
+    }
+    // Stop can have been pressed in the meantime.
+    if (meetingRef.current.status !== "capturing") return;
+    meetingRef.current = { ...meetingRef.current, paused };
+    setMeeting(meetingRef.current);
+  }, [toast, t]);
+
   useEffect(() => {
     if (!resumeTranslation || meeting.status !== "capturing") return;
     setResumeTranslation(false);
@@ -601,7 +616,7 @@ function App() {
   return (
     <I18nCtx.Provider value={{ lang, t: dicts[lang], setLang }}>
     <AppCtx.Provider
-      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, startMic, silencedCount, withoutMic, setWithoutMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, setMeetingParticipants, setMeetingNote, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
+      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, startMic, silencedCount, withoutMic, setWithoutMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, setMeetingParticipants, setMeetingNote, pauseMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
     >
       {/* A dialog makes this part unreachable (components/ui.tsx). */}
       <div id="mj-app" className="flex h-screen w-screen overflow-hidden bg-bg text-body">

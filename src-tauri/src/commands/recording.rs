@@ -332,6 +332,65 @@ pub(crate) fn recording_levels(
     }
 }
 
+/// Remind of a pause this often. A forgotten one loses the rest of a meeting.
+const PAUSE_REMINDER: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// Leave out the sound of the running recording, or take it in again (ADR-0091).
+#[tauri::command]
+pub(crate) fn pause_recording(
+    app: AppHandle,
+    mic: State<'_, mic::MicState>,
+    sys: State<'_, system_audio::SystemAudioState>,
+    paused: bool,
+) -> Result<(), String> {
+    let tracks: Vec<_> = mic::live_handle(&mic)
+        .map(|(pcm, _, _)| pcm)
+        .into_iter()
+        .chain(system_audio::live_handle(&sys).map(|(pcm, _)| pcm))
+        .collect();
+    let Some(first) = tracks.first().cloned() else {
+        return Err("error.meeting.not_running".into());
+    };
+    let was_paused = first.is_paused();
+    for pcm in &tracks {
+        pcm.set_paused(paused);
+    }
+    if paused && !was_paused {
+        let pause = first.pause_number();
+        // Only while the recording goes on. After Stop nobody else holds its sound.
+        let pcm = std::sync::Arc::downgrade(&first);
+        drop((first, tracks));
+        tauri::async_runtime::spawn(async move {
+            loop {
+                tokio::time::sleep(PAUSE_REMINDER).await;
+                match pcm.upgrade() {
+                    Some(pcm) if pcm.is_paused() && pcm.pause_number() == pause => remind(&app),
+                    _ => return,
+                }
+            }
+        });
+    }
+    Ok(())
+}
+
+fn remind(app: &AppHandle) {
+    use tauri_plugin_notification::NotificationExt;
+    let language = load_settings(app).unwrap_or_default();
+    let (title, body) = if language.effective_language() == "en" {
+        (
+            "The recording is still paused",
+            "Nothing is being recorded. Resume it in mojiroku.",
+        )
+    } else {
+        (
+            "録音は一時停止したままです",
+            "いまの音は録音されていません。mojiroku で再開できます。",
+        )
+    };
+    // Shown only with permission.
+    let _ = app.notification().builder().title(title).body(body).show();
+}
+
 /// Stop mic capture and rename the finalized WAV.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]

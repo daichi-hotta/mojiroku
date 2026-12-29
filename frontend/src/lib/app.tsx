@@ -62,6 +62,8 @@ export interface MeetingState {
   title: string | null;
   /** Save audio without transcription on stop. */
   recordOnly?: boolean;
+  /** The clock goes on, but silence takes the place of the sound (ADR-0091). */
+  paused?: boolean;
   /** Capture system audio without opening the mic. */
   withoutMic?: boolean;
   /** Who takes part, saved on stop (#481). */
@@ -142,6 +144,7 @@ export interface AppApi {
   setMeetingRecordOnly: (recordOnly: boolean) => void;
   setMeetingParticipants: (participants: ParticipantList) => void;
   setMeetingNote: (note: string) => void;
+  pauseMeeting: (paused: boolean) => Promise<void>;
   /** Discard accidental recordings without saving. */
   discardMeeting: () => Promise<void>;
 }

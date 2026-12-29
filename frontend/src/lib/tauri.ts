@@ -77,6 +77,8 @@ export const transcribeFile = (path: string, diarize: boolean, recordOnly = fals
 
 /** Start mic capture on the default cpal device. */
 export const startMicRecording = () => invoke<void>("start_mic_recording");
+/** Leave out the sound of the running recording, or take it in again (ADR-0091). */
+export const pauseRecording = (paused: boolean) => invoke<void>("pause_recording", { paused });
 /** Discard mic recording (#113). */
 export const cancelMicRecording = () => invoke<void>("cancel_mic_recording");
 

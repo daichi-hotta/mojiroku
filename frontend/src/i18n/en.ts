@@ -346,6 +346,10 @@ const en: Dict = {
   },
 
   recording: {
+    pause: "Pause",
+    resume: "Resume",
+    paused: "Paused",
+    pausedNote: "Paused. Nothing is recorded or transcribed until you resume.",
     title: "In-person recording",
     mic: "Microphone",
     draftFooter: "The live view is a draft. Saving rebuilds it.",

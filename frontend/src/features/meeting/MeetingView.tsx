@@ -8,7 +8,7 @@ import { cx } from "@/lib/cx";
 import { translateError, useI18n } from "@/i18n";
 import { elapsedSeconds, formatTimestamp } from "@/lib/types";
 import { Button, ConfirmDialog, MoreMenu, Spinner } from "@/components/ui";
-import { LevelWave } from "@/components/composite";
+import { LevelWave, RecordingDot } from "@/components/composite";
 import { SILENCE_WARN_SEC, useRecordingLevels } from "@/lib/levels";
 import { TRANSLATION_MODEL_FILE, startModelDownload, useModelDownloads } from "@/lib/modelDownloads";
 import { NO_PARTICIPANTS } from "@/lib/participants";
@@ -16,7 +16,9 @@ import { getTranslationPanelOpen, setTranslationPanelOpen } from "@/lib/prefs";
 import {
   FileAudioIcon,
   MicIcon,
+  PauseIcon,
   PencilIcon,
+  PlayIcon,
   ShieldIcon,
   SpeakerIcon,
   StopIcon,
@@ -49,6 +51,7 @@ export function MeetingView() {
     setMeetingRecordOnly,
     setMeetingParticipants,
     setMeetingNote,
+    pauseMeeting,
     discardMeeting,
     liveSnapshot,
     translation,
@@ -64,6 +67,7 @@ export function MeetingView() {
   const { micOnly } = meeting;
   const capturing = meeting.status === "capturing";
   const stopping = meeting.status === "stopping";
+  const paused = capturing && !!meeting.paused;
   // Audio-only mode skips transcription on stop (#224).
   const recordOnly = meeting.recordOnly ?? false;
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -138,12 +142,14 @@ export function MeetingView() {
   const startedAt = meeting.startedAt;
   if (capturing && startedAt !== null && liveModels.ready === false) unavailableMeetings.add(startedAt);
   const liveUnavailable = capturing && startedAt !== null && unavailableMeetings.has(startedAt);
-  const levels = useRecordingLevels(capturing);
+  // A pause is silent on purpose.
+  const levels = useRecordingLevels(capturing && !paused);
   // Monitor system audio only when the mic is excluded (#349).
   const withoutMic = meeting.withoutMic ?? false;
   const silentFor = (track: "mic" | "system", sec: number) => (levels[track]?.silentSec ?? 0) >= sec;
   const silent =
     capturing &&
+    !paused &&
     (micOnly
       ? silentFor("mic", SILENCE_WARN_SEC)
       : (withoutMic || silentFor("mic", MEETING_SILENCE_WARN_SEC)) && silentFor("system", MEETING_SILENCE_WARN_SEC));
@@ -277,10 +283,21 @@ export function MeetingView() {
         </div>
 
         <span className="flex shrink-0 items-center gap-2">
-          <span className="h-2 w-2 animate-mjpulse rounded-full bg-live ring-[3px] ring-live/20" />
+          <RecordingDot paused={paused} />
           <span className="font-mono text-[13px] text-ink tnum">{formatTimestamp(elapsed * 1000)}</span>
         </span>
 
+        <Button
+          variant="secondary"
+          size="sm"
+          className="shrink-0 whitespace-nowrap"
+          icon={paused ? <PlayIcon size={14} /> : <PauseIcon size={14} />}
+          title={paused ? t.recording.resume : t.recording.pause}
+          onClick={() => void pauseMeeting(!paused)}
+          disabled={!capturing}
+        >
+          <span className="max-xl:sr-only">{paused ? t.recording.resume : t.recording.pause}</span>
+        </Button>
         <Button
           variant="destructive"
           size="sm"
@@ -342,6 +359,11 @@ export function MeetingView() {
         </div>
       )}
 
+      {paused && (
+        <p role="status" className="mx-5 mt-3 rounded-ctl border border-amber/30 bg-amber/10 px-3 py-2 text-[12px] text-amber">
+          {t.recording.pausedNote}
+        </p>
+      )}
       {(silent || levels.systemLost) && (
         <p role="alert" className="mx-5 mt-3 rounded-ctl border border-amber/30 bg-amber/10 px-3 py-2 text-[12px] text-amber">
           {levels.systemLost
@@ -392,7 +414,7 @@ export function MeetingView() {
                     <p className="text-center text-[13px] leading-relaxed text-muted">{t.setup.readyNextMeeting}</p>
                   )}
                 </div>
-              ) : (
+              ) : paused ? null : (
                 <div className="flex flex-col items-center gap-2.5 pt-16 text-center">
                   <span className="h-2 w-2 animate-mjpulse rounded-full bg-live" />
                   <span className="text-[13px] text-body">{t.meeting.live.empty}</span>

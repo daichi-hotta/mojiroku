@@ -13,6 +13,7 @@ import { isAddingFiles, isHomeOpen, setAddingFiles, useAddingFiles } from "@/lib
 import { useElapsed } from "@/lib/useElapsed";
 import { formatEventTime, formatTimestamp, type CalendarEvent } from "@/lib/types";
 import { Button, IconButton, Toggle } from "@/components/ui";
+import { RecordingDot } from "@/components/composite";
 import { CalendarIcon, DictationIcon, FileAudioIcon, MicIcon, VideoIcon, XIcon } from "@/components/icons";
 import { OpenTodos } from "./OpenTodos";
 
@@ -196,8 +197,8 @@ export function HomeView() {
               <span className="block text-[15px] font-bold text-ink">{t.home.online.title}</span>
               {recording ? (
                 <span className="mt-1 flex items-center gap-2 text-[12px] text-muted">
-                  <span className="h-2 w-2 animate-mjpulse rounded-full bg-live ring-[3px] ring-live/20" />
-                  {t.home.online.recording} · <span className="font-mono tnum">{elapsed}</span>
+                  <RecordingDot paused={!!meeting.paused} />
+                  {meeting.paused ? t.recording.paused : t.home.online.recording} · <span className="font-mono tnum">{elapsed}</span>
                 </span>
               ) : (
                 <span className="mt-1 block text-[12px] leading-relaxed text-muted">{t.home.online.desc}</span>
