@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Popover } from "@/components/ui";
 import { translateError, useI18n } from "@/i18n";
+import { onRestored } from "@/features/backup/backupWork";
 import { formatModelBytes } from "@/lib/modelStorage";
 import { listRecordingAudio, listRecordingRows } from "@/lib/tauri";
 import { formatDateShort, recordingTitle } from "@/lib/types";
@@ -38,6 +39,7 @@ export function AudioStorage({ visible }: { visible: boolean }) {
   useEffect(() => {
     if (visible) void reload();
   }, [visible, reload]);
+  useEffect(() => onRestored(() => void reload()), [reload]);
 
   const total = audio.reduce((sum, { bytes }) => sum + bytes, 0);
   return (

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useApp } from "@/lib/app";
+import { onRestored } from "@/features/backup/backupWork";
 import { onSummarySaved } from "@/lib/inflightSummaries";
 import { recordingChanged, saveToFolder } from "@/lib/minutesFolder";
 import { cx } from "@/lib/cx";
@@ -148,6 +149,7 @@ export function HistoryView() {
   });
 
   useEffect(() => onSummarySaved(() => void load(query)), [query, load]);
+  useEffect(() => onRestored(() => void load(query)), [query, load]);
 
   // Debounce searches by 250 ms.
   useEffect(() => {
@@ -334,7 +336,7 @@ export function HistoryView() {
     atWork = false;
     await reloadOpenViews();
     if (errors.length > 0) toast(t.history.saveLeft(errors.length, translateError(errors[0], t)), "error");
-    else toast(t.history.savedChosen(saved, chosenRows.length - saved - gone), "success");
+    else toast(t.history.savedChosen(saved, chosenRows.length - saved - gone, gone), saved > 0 ? "success" : "info");
   };
 
   // Nothing out of sight stays chosen or is deleted, not even when a search ends behind the question.

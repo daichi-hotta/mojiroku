@@ -66,6 +66,39 @@ test("recordings that are not here come back after a question", async ({ page })
   await expect(main.getByText("Brought back 1", { exact: true })).toBeVisible();
 });
 
+test("a backup without audio says so before the question", async ({ page }) => {
+  for (const [silent, text] of [
+    ["2", "This backup has no audio for them."],
+    ["1", "1 of them have no audio in the backup."],
+  ]) {
+    const main = await settings(page, `backup=2&silent=${silent}`);
+    await main.getByRole("button", { name: "Restore" }).click();
+    await expect(page.getByRole("dialog").getByText(text)).toBeVisible();
+  }
+});
+
+test("a backup that is read when the settings are left asks on return", async ({ page }) => {
+  const main = await settings(page, "backup=2&slowopen=1");
+  await main.getByRole("button", { name: "Restore" }).click();
+  await expect(main.getByText("Preparing…")).toBeVisible();
+  await expect(main.getByRole("button", { name: "Back up" })).toHaveCount(0);
+  await page.getByRole("navigation").getByRole("button", { name: "History" }).click();
+  await page.evaluate(() => window.__e2e!.emit("e2e://backup-read", null));
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("dialog").getByText("Restore 2 recordings?")).toBeVisible();
+});
+
+test("a history opened during the return shows what came back", async ({ page }) => {
+  const main = await settings(page, "backup=2&slowbackup=1");
+  await main.getByRole("button", { name: "Restore" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Restore" }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "History" }).click();
+  await expect(main.getByText("Weekly product sync").first()).toBeVisible();
+  await expect(main.getByText("Brought back 1", { exact: true })).toHaveCount(0);
+  await page.evaluate(() => window.__e2e!.emit("e2e://backup-copied", null));
+  await expect(main.getByText("Brought back 1", { exact: true })).toBeVisible();
+});
+
 test("a backup with nothing new and another folder are said", async ({ page }) => {
   await settings(page, "backup=0");
   await page.getByRole("button", { name: "Restore" }).click();

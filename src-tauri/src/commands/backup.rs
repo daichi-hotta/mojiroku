@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use tauri::State;
 use tauri_plugin_dialog::DialogExt;
 
-/// In the data folder, for the copy of a database that is read. Emptied at the start.
+/// In the data folder, for copies of a database that is read or written. Emptied at the start.
 pub(crate) const SCRATCH_DIR: &str = ".backup-read";
 const KEY: &str = "backup";
 
@@ -33,6 +33,21 @@ impl BackupState {
     pub(crate) fn stop(&self) -> bool {
         self.stop.cancel(KEY)
     }
+}
+
+fn scratch(app: &AppHandle) -> Result<PathBuf, String> {
+    let scratch = resolve_app_data_dir(app)?.join(SCRATCH_DIR);
+    std::fs::create_dir_all(&scratch).map_err(|e| format!("error.backup.write: {e}"))?;
+    Ok(scratch)
+}
+
+/// What the window asks the user about.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Missing {
+    recordings: usize,
+    /// Those of them whose audio is not in the backup.
+    without_audio: usize,
 }
 
 fn choose_folder(app: &AppHandle) -> Result<Option<PathBuf>, String> {
@@ -88,6 +103,7 @@ pub(crate) fn make_backup(
         audio.then_some(rec_dir.as_path()),
         &place,
         &name,
+        &scratch(&app)?,
         audio_storage::change_files,
         &mut step(&app, &ticket),
     )
@@ -102,17 +118,18 @@ pub(crate) fn open_backup(
     app: AppHandle,
     store: State<'_, SqliteStore>,
     state: State<'_, BackupState>,
-) -> Result<Option<usize>, String> {
+) -> Result<Option<Missing>, String> {
     let mut found = state.work()?;
     *found = None;
     let Some(folder) = choose_folder(&app)? else {
         return Ok(None);
     };
-    let scratch = resolve_app_data_dir(&app)?.join(SCRATCH_DIR);
-    std::fs::create_dir_all(&scratch).map_err(|e| format!("error.backup.write: {e}"))?;
-    let backup = backup::open(&folder, &store, &scratch).map_err(core_err)?;
-    let missing = backup.missing.len();
-    if missing > 0 {
+    let backup = backup::open(&folder, &store, &scratch(&app)?).map_err(core_err)?;
+    let missing = Missing {
+        recordings: backup.missing.len(),
+        without_audio: backup.without_audio,
+    };
+    if missing.recordings > 0 {
         *found = Some(backup);
     }
     Ok(Some(missing))

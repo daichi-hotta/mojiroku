@@ -87,7 +87,7 @@ With a folder chosen in Settings, new or corrected minutes are saved there as Ma
 
 ### Backup
 
-`make_backup` asks for a place and makes the folder `mojiroku YYYY-MM-DD` there, with `mojiroku.db` and, if wanted, `recordings/` (ADR-0094). `open_backup` asks for such a folder and returns how many of its recordings are not in the app, `restore_backup` adds those, and `close_backup` forgets it. `backup://progress` tells how many bytes are copied, and `stop_backup` stops the copy. One of them runs at a time.
+`make_backup` asks for a place and makes the folder `mojiroku YYYY-MM-DD` there, with `mojiroku.db` and, if wanted, `recordings/` (ADR-0094). `open_backup` asks for such a folder and returns how many of its recordings are not in the app and how many of those have no audio in it, `restore_backup` adds those, and `close_backup` forgets it. `backup://progress` tells how many bytes are copied, and `stop_backup` stops the copy. One of them runs at a time.
 
 ### Action items
 

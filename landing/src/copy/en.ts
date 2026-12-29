@@ -104,11 +104,11 @@ const en: Copy = {
       "Recordings, transcripts and notes are saved on your own computer.",
       "They are not sent anywhere unless you do it yourself or set it up.",
     ],
-    alt: "Recordings, transcripts and notes are saved on your computer and go to an outside service only when you send them yourself or save them in a synced folder.",
+    alt: "Recordings, transcripts and notes are saved on your computer and go to an outside service only when you send them yourself or save them or a backup in a synced folder.",
     local: { title: "Saved on your computer", items: ["Recordings", "Transcripts", "Notes"] },
     remote: {
       title: "Sent out only when you choose it",
-      items: ["Send to Notion or Slack", "Open in ChatGPT or Claude", "Make notes with your own API key", "Save notes in a synced folder"],
+      items: ["Send to Notion or Slack", "Open in ChatGPT or Claude", "Make notes with your own API key", "Save notes or a backup in a synced folder"],
     },
   },
 

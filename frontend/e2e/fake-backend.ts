@@ -1165,7 +1165,8 @@ export function createHandlers(): Record<string, Handler> {
     // Export and integrations
     export_text_file: () => true,
     export_docx: () => true,
-    // `?backup=N`: the chosen backup has N recordings that are not here. `?backup=no`: it is another folder.
+    // `?backup=N`: the chosen backup has N recordings that are not here, `?silent=N` of them without audio. `?backup=no`:
+    // it is another folder. `?slowopen=1` reads the backup until the test emits e2e://backup-read.
     // `?slowbackup=1` copies until the test emits e2e://backup-copied or the user stops it.
     make_backup: async () => {
       if (urlFlag("nofolder")) return null;
@@ -1178,12 +1179,16 @@ export function createHandlers(): Record<string, Handler> {
       }
       return "mojiroku 2026-12-30";
     },
-    open_backup: () => {
+    open_backup: async () => {
       const backup = new URLSearchParams(location.search).get("backup") ?? "0";
       if (backup === "no") throw "error.backup.unreadable";
-      return urlFlag("nofolder") ? null : Number(backup);
+      if (urlFlag("slowopen")) await new Promise<void>((done) => void listen("e2e://backup-read", () => done()));
+      const withoutAudio = Number(new URLSearchParams(location.search).get("silent") ?? 0);
+      return urlFlag("nofolder") ? null : { recordings: Number(backup), withoutAudio };
     },
-    restore_backup: () => {
+    // `?slowbackup=1` as above.
+    restore_backup: async () => {
+      if (urlFlag("slowbackup")) await new Promise<void>((done) => void listen("e2e://backup-copied", () => done()));
       const n = Number(new URLSearchParams(location.search).get("backup"));
       for (let i = 1; i <= n; i++) {
         const back = structuredClone(find("rec-2")!);

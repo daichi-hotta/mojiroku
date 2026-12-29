@@ -4,6 +4,8 @@
 use std::path::Path;
 
 use super::*;
+use crate::backup::{cannot_read, cannot_write, copy_file};
+use crate::diarization::CARRY_DISPLAY_NAME_MIN_COS;
 
 /// Tables with a `recording_id` that a recording does not take along: work that was waiting on the other
 /// computer, and files in a folder of it. A backup does not hold them either: a job has a copy of the terms.
@@ -40,8 +42,9 @@ fn ids(conn: &Connection) -> Result<Vec<String>> {
 }
 
 impl SqliteStore {
-    /// Writes everything into a new file. What the user deleted is not in it, also not in unused pages.
-    pub fn back_up(&self, to: &Path) -> Result<()> {
+    /// Writes everything into a new file. What the user deleted is not in it, also not in unused pages. Returns
+    /// the ids of the recordings in it.
+    pub fn back_up(&self, to: &Path) -> Result<Vec<String>> {
         let to_text = to
             .to_str()
             .ok_or_else(|| CoreError::Db("error.backup.write".into()))?;
@@ -52,19 +55,18 @@ impl SqliteStore {
         }
         // The search index drops the words of deleted recordings only when it is put in order.
         copy.execute_batch("INSERT INTO rec_fts(rec_fts) VALUES('optimize'); VACUUM;")?;
-        copy.close().map_err(|(_, e)| e.into())
+        let ids = ids(&copy)?;
+        copy.close().map_err(|(_, e)| e)?;
+        Ok(ids)
     }
 
     /// Makes a file from [`SqliteStore::back_up`] ready to be read. Works on a copy in `scratch`, because an
     /// older one has to be brought to the tables of today, and the disk may be read-only.
     pub fn open_backup(file: &Path, scratch: &Path) -> Result<Backup> {
-        let io = |e: std::io::Error| CoreError::Io(e.to_string());
-        let dir = tempfile::tempdir_in(scratch).map_err(io)?;
+        let from = std::fs::File::open(file).map_err(cannot_read)?;
+        let dir = tempfile::tempdir_in(scratch).map_err(cannot_write)?;
         let path = dir.path().join("backup.db");
-        // Not `fs::copy`: the copy of a read-only file would be read-only too.
-        let mut copy = std::fs::File::create(&path).map_err(io)?;
-        std::io::copy(&mut std::fs::File::open(file).map_err(io)?, &mut copy).map_err(io)?;
-        drop(copy);
+        copy_file(from, &path, |_| Ok(()))?;
         let conn = Connection::open(&path)?;
         let is_ours = |conn: &Connection| -> rusqlite::Result<(i64, bool)> {
             let version = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
@@ -147,6 +149,7 @@ fn restore_attached(conn: &mut Connection, recordings: &[String]) -> Result<()> 
          SELECT {all} FROM backup.recordings WHERE id IN (SELECT id FROM temp.restored)"
     ))?;
     // The people whom these recordings know. Somebody who is here keeps the name from here.
+    let here = people(&tx)?;
     let all = columns(&tx, "speaker_library")?;
     tx.execute_batch(&format!(
         "INSERT OR IGNORE INTO main.speaker_library ({all})
@@ -167,6 +170,7 @@ fn restore_attached(conn: &mut Connection, recordings: &[String]) -> Result<()> 
         ))?;
     }
     restore_summaries(&tx)?;
+    join_people(&tx, &here)?;
     // One spelling for a tag, as in `set_tag`.
     tx.execute_batch(
         "UPDATE main.recording_tags SET name = COALESCE(
@@ -177,6 +181,66 @@ fn restore_attached(conn: &mut Connection, recordings: &[String]) -> Result<()> 
          DELETE FROM temp.restored;",
     )?;
     Ok(tx.commit()?)
+}
+
+/// The ids and names in the speaker library.
+fn people(conn: &Connection) -> Result<Vec<(String, String)>> {
+    let mut stmt = conn.prepare("SELECT id, name FROM main.speaker_library ORDER BY created_at")?;
+    let people = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(people)
+}
+
+/// A person saved on two computers has two ids. With both in the library neither would be clearly the nearest
+/// voice, and nobody would be named any more. So one who came with a backup and has the name and the voice of
+/// somebody in `here` becomes that person.
+fn join_people(tx: &Connection, here: &[(String, String)]) -> Result<()> {
+    let voice = |id: &str| -> Result<Option<Vec<f32>>> {
+        let mut stmt = tx.prepare(
+            "SELECT e.vector FROM main.speaker_matches m JOIN main.speaker_embeddings e
+               ON e.recording_id = m.recording_id AND e.speaker_id = m.speaker_id
+             WHERE m.library_id = ?1",
+        )?;
+        let voices = stmt
+            .query_map(params![id], |r| Ok(blob_to_f32(&r.get::<_, Vec<u8>>(0)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok((!voices.is_empty()).then(|| l2_mean(&voices)))
+    };
+    for (id, name) in people(tx)? {
+        if here.iter().any(|(known, _)| *known == id) {
+            continue;
+        }
+        let Some(own) = voice(&id)? else { continue };
+        let mut nearest: Option<(f32, &str)> = None;
+        for (known, _) in here
+            .iter()
+            .filter(|(_, n)| person_key(n) == person_key(&name))
+        {
+            let Some(theirs) = voice(known)?.filter(|v| v.len() == own.len()) else {
+                continue;
+            };
+            let alike = dot(&own, &theirs);
+            if alike >= CARRY_DISPLAY_NAME_MIN_COS && nearest.is_none_or(|(best, _)| alike > best) {
+                nearest = Some((alike, known));
+            }
+        }
+        if let Some((_, known)) = nearest {
+            for table in ["speaker_matches", "speaker_rejections"] {
+                tx.execute(
+                    &format!(
+                        "UPDATE OR IGNORE main.{table} SET library_id = ?2 WHERE library_id = ?1"
+                    ),
+                    params![id, known],
+                )?;
+            }
+            tx.execute(
+                "DELETE FROM main.speaker_library WHERE id = ?1",
+                params![id],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// One by one, because the to-dos point to the number of their minutes, which is another one here.
@@ -390,6 +454,52 @@ mod tests {
         // A second time there is nothing to do, and it does not fail.
         s.restore(&backup, &missing).unwrap();
         assert_eq!(rows(&s, A), before.0);
+    }
+
+    #[test]
+    fn a_person_of_both_computers_is_one_afterwards() {
+        let dir = tempfile::tempdir().unwrap();
+        // The voice of S1 in the recording is linked to this person.
+        let link = |s: &SqliteStore, recording: &str, person: &str, name: &str, voice: [f32; 2]| {
+            s.add_library_speaker(person, name).unwrap();
+            s.conn()
+                .execute(
+                    "INSERT INTO speaker_embeddings VALUES (?1, 'S1', ?2, 'm', 9000)",
+                    params![recording, voice.map(f32::to_le_bytes).concat()],
+                )
+                .unwrap();
+            s.conn()
+                .execute(
+                    "INSERT INTO speaker_matches (recording_id, speaker_id, library_id, confidence) VALUES (?1, 'S1', ?2, 1.0)",
+                    params![recording, person],
+                )
+                .unwrap();
+        };
+        let old = SqliteStore::open(&dir.path().join("old.db")).unwrap();
+        save(&old, A, "Budget", "text");
+        link(&old, A, "kim-old", "Kim", [1.0, 0.0]);
+        let backup = backed_up(&old, dir.path());
+        for (voice, name, people, linked) in [
+            ([0.8, 0.6], "Kim", 1, "kim-new"),
+            // Another voice or another name is another person.
+            ([0.0, 1.0], "Kim", 2, "kim-old"),
+            ([1.0, 0.0], "Lee", 2, "kim-old"),
+        ] {
+            let new = SqliteStore::open_in_memory().unwrap();
+            save(&new, B, "Hiring", "text");
+            link(&new, B, "kim-new", name, voice);
+            new.restore(&backup, &[A.into()]).unwrap();
+            assert_eq!(new.list_library_speakers().unwrap().len(), people);
+            let to: String = new
+                .conn()
+                .query_row(
+                    "SELECT library_id FROM speaker_matches WHERE recording_id = ?1",
+                    params![A],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(to, linked, "{voice:?} {name}");
+        }
     }
 
     #[test]

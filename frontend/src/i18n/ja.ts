@@ -155,8 +155,10 @@ const ja = {
       (left > 0 ? `${left}件は除きました。` : "") +
       (reason && `最初の理由：${reason}`),
     saveChosen: "フォルダに保存",
-    savedChosen: (n: number, left: number) =>
-      `${n}件の議事録をフォルダに保存しました。` + (left > 0 ? `議事録のない${left}件は除きました。` : ""),
+    savedChosen: (n: number, left: number, gone: number) =>
+      (n > 0 ? `${n}件の議事録をフォルダに保存しました。` : "保存した議事録はありません。") +
+      (left > 0 ? `議事録のない${left}件は除きました。` : "") +
+      (gone > 0 ? `${gone}件は、すでに削除されていました。` : ""),
     saveLeft: (n: number, reason: string) => `${n}件の議事録を保存できませんでした。最初の理由：${reason}`,
   },
 
@@ -646,7 +648,7 @@ const ja = {
     make: "バックアップを作る",
     restore: "録音を戻す",
     withAudio: (size: string | null) => (size === null ? "音声も含める" : `音声も含める（${size}）`),
-    note: "フォルダを開ける人は、中身を読めます。iCloud Drive などで同期しているフォルダを選ぶと、そのサービスにもコピーが送られます。",
+    note: "話者を見分けるための声の特徴も含みます。フォルダを開ける人は、中身を読めます。iCloud Drive などで同期しているフォルダを選ぶと、そのサービスにもコピーが送られます。",
     choosePlace: "保存先を選ぶ",
     preparing: "準備しています…",
     copying: (percent: number) => `コピー中 ${percent}%`,
@@ -655,7 +657,9 @@ const ja = {
     made: (name: string) => `バックアップをフォルダ「${name}」に作りました。`,
     nothingMissing: "このバックアップの録音は、すべてアプリにあります。",
     confirmTitle: (n: number) => `${n}件の録音を戻しますか？`,
-    confirmBody: "バックアップにあって、アプリにない録音です。いまアプリにある録音は変わりません。",
+    confirmBody: (n: number, withoutAudio: number) =>
+      "バックアップにあって、アプリにない録音です。いまアプリにある録音は変わりません。" +
+      (withoutAudio === 0 ? "" : withoutAudio === n ? "このバックアップには、音声がありません。" : `このうち${withoutAudio}件は、バックアップに音声がありません。`),
     confirm: "戻す",
     restored: (n: number) => `${n}件の録音を戻しました。`,
   },

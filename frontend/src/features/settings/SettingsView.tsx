@@ -540,7 +540,6 @@ function ModelStorage({ downloads, visible }: { downloads: Record<string, ModelD
   const [models, setModels] = useState<StoredModel[] | null>(null);
   const [confirm, setConfirm] = useState<ModelRow | null>(null);
   // Reads the space of the audio again after recordings came back.
-  const [restored, setRestored] = useState(0);
   const [busy, setBusy] = useState(false);
   // Refresh after downloads finish.
   const doneKey = Object.values(downloads)
@@ -636,8 +635,8 @@ function ModelStorage({ downloads, visible }: { downloads: Record<string, ModelD
             </Popover>
           )}
         </div>
-        <AudioStorage key={restored} visible={visible} />
-        <BackupRow onRestored={() => setRestored((n) => n + 1)} />
+        <AudioStorage visible={visible} />
+        <BackupRow />
       </div>
       <ConfirmDialog
         open={confirm !== null}

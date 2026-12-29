@@ -5,9 +5,9 @@ import { translateError, useI18n } from "@/i18n";
 import { useApp } from "@/lib/app";
 import { formatModelBytes } from "@/lib/modelStorage";
 import { closeBackup, listRecordingAudio, makeBackup, openBackup, restoreBackup, stopBackup } from "@/lib/tauri";
-import { runBackupWork, useBackupWork } from "./backupWork";
+import { recordingsRestored, runBackupWork, setFoundBackup, useBackupWork, useFoundBackup } from "./backupWork";
 
-export function BackupRow({ onRestored }: { onRestored: () => void }) {
+export function BackupRow() {
   const { t } = useI18n();
   const { toast, refreshRecents } = useApp();
   const copy = t.backup;
@@ -15,8 +15,7 @@ export function BackupRow({ onRestored }: { onRestored: () => void }) {
   const [withAudio, setWithAudio] = useState(true);
   // Null: not known.
   const [audioBytes, setAudioBytes] = useState<number | null>(null);
-  // How many recordings the chosen backup has that are not here.
-  const [missing, setMissing] = useState(0);
+  const missing = useFoundBackup();
 
   const failed = (e: unknown) => {
     const isStop = String(e).startsWith("error.job.canceled");
@@ -31,22 +30,23 @@ export function BackupRow({ onRestored }: { onRestored: () => void }) {
         failed(e);
       }
     });
-  const choose = async () => {
-    try {
-      const found = await openBackup();
-      if (found === 0) toast(copy.nothingMissing, "info");
-      else setMissing(found ?? 0);
-    } catch (e) {
-      failed(e);
-    }
-  };
+  const choose = () =>
+    runBackupWork("open", async () => {
+      try {
+        const found = await openBackup();
+        if (found?.recordings === 0) toast(copy.nothingMissing, "info");
+        else setFoundBackup(found);
+      } catch (e) {
+        failed(e);
+      }
+    });
   const restore = () => {
-    setMissing(0);
+    setFoundBackup(null);
     void runBackupWork("restore", async () => {
       try {
         toast(copy.restored(await restoreBackup()), "success");
         refreshRecents();
-        onRestored();
+        recordingsRestored();
       } catch (e) {
         failed(e);
       }
@@ -65,9 +65,11 @@ export function BackupRow({ onRestored }: { onRestored: () => void }) {
           <div className="flex shrink-0 items-center gap-2 text-[12px] text-sub tnum">
             <Spinner size={13} />
             {percent === null ? copy.preparing : copy.copying(percent)}
-            <Button size="sm" variant="secondary" onClick={() => void stopBackup()}>
-              {copy.stop}
-            </Button>
+            {work.kind !== "open" && (
+              <Button size="sm" variant="secondary" onClick={() => void stopBackup()}>
+                {copy.stop}
+              </Button>
+            )}
           </div>
         ) : (
           <div className="flex shrink-0 items-center gap-2">
@@ -120,14 +122,14 @@ export function BackupRow({ onRestored }: { onRestored: () => void }) {
         )}
       </div>
       <ConfirmDialog
-        open={missing > 0}
-        title={copy.confirmTitle(missing)}
-        body={copy.confirmBody}
+        open={missing !== null}
+        title={copy.confirmTitle(missing?.recordings ?? 0)}
+        body={copy.confirmBody(missing?.recordings ?? 0, missing?.withoutAudio ?? 0)}
         confirmLabel={copy.confirm}
         tone="primary"
         onConfirm={restore}
         onCancel={() => {
-          setMissing(0);
+          setFoundBackup(null);
           void closeBackup();
         }}
       />
