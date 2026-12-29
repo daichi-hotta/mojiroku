@@ -376,6 +376,8 @@ const ja = {
     notSaved: "メモを保存できませんでした",
     readFailed: "メモを読めませんでした",
     full: "メモは 20,000 文字までです",
+    addTime: "時刻を入れる",
+    times: "メモに入れた時刻",
     copy: "メモをコピー",
     copied: "コピーしました",
     copyFailed: (e: string) => `コピーに失敗しました: ${e}`,

@@ -382,6 +382,8 @@ const en: Dict = {
     notSaved: "The note could not be saved",
     readFailed: "The note could not be read",
     full: "A note can have up to 20,000 characters",
+    addTime: "Add the time",
+    times: "Times in the note",
     copy: "Copy the note",
     copied: "Copied",
     copyFailed: (e: string) => `Copying failed: ${e}`,

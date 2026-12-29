@@ -30,6 +30,7 @@ import {
 } from "@/components/icons";
 
 import { MAX_NOTE_CHARS } from "@/lib/notes";
+import { AddTimeButton } from "@/components/AddTimeButton";
 import { ParticipantsField } from "@/components/ParticipantsField";
 import { Caption } from "./Caption";
 import { LiveTranslationPanel } from "./LiveTranslationPanel";
@@ -72,6 +73,7 @@ export function MeetingView() {
   const recordOnly = meeting.recordOnly ?? false;
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [noteOpen, setNoteOpen] = useState(!!meeting.note);
+  const noteRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Hide the panel for a full-width transcript.
   const [translationOpen, setTranslationOpen] = useState(getTranslationPanelOpen);
@@ -343,6 +345,7 @@ export function MeetingView() {
       {noteOpen && (
         <div className="shrink-0 border-b border-line px-5 py-2.5">
           <textarea
+            ref={noteRef}
             // Not when the screen opens again with a note.
             autoFocus={!meeting.note}
             aria-label={t.note.label}
@@ -353,9 +356,16 @@ export function MeetingView() {
             disabled={!capturing}
             className="block h-24 max-h-[40vh] min-h-16 w-full resize-y rounded-ctl border border-border-3 bg-surface px-3.5 py-2.5 text-[14px] leading-6 text-ink placeholder:text-faint disabled:opacity-60"
           />
-          {(meeting.note?.length ?? 0) >= MAX_NOTE_CHARS && (
-            <p role="status" className="mt-1.5 text-[12px] text-muted">{t.note.full}</p>
-          )}
+          <div className="mt-1.5 flex items-center gap-3">
+            <AddTimeButton
+              field={noteRef}
+              now={() => elapsedSeconds(meeting.startedAt, Date.now()) * 1000}
+              disabled={!capturing}
+            />
+            {(meeting.note?.length ?? 0) >= MAX_NOTE_CHARS && (
+              <p role="status" className="text-[12px] text-muted">{t.note.full}</p>
+            )}
+          </div>
         </div>
       )}
 

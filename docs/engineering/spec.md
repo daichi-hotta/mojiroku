@@ -76,7 +76,7 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 
 `recording_notes` (schema v18, #644) keeps what the user wrote by hand to a recording, up to 20,000 characters, as it was written. `get_recording_note` reads it (empty without one), `set_recording_note` replaces it, and a text of only white space removes it. Transcribing or telling speakers apart again keeps it; deleting the recording deletes it. The search in the history of the app finds its words, after all other hits. The note stays on this computer: no AI, no export and no MCP client reads it, and the search for MCP (`search_recordings_any`) neither finds nor shows it.
 
-While a recording runs, the screen holds the note, and the commands that stop it save it with the recording. A note that they could not save is still on the page of the recording, which saves while the user writes.
+While a recording runs, the screen holds the note, and the commands that stop it save it with the recording. A note that they could not save is still on the page of the recording, which saves while the user writes. 「時刻を入れる」 puts the moment of the recording at the start of a line, as `[12:34] `. The page of the recording shows a button for each such line that plays from there (`frontend/src/lib/noteTimes.ts`). The brackets keep a time of day apart, and the note stays plain text.
 
 ### Action items
 

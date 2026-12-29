@@ -138,3 +138,52 @@ test("a text over the limit is cut with a message, also during the meeting", asy
   await expect(box(page)).toHaveValue(/ab$/);
   await expect(page.getByText("A note can have up to 20,000 characters")).toBeVisible();
 });
+
+test("the time of the meeting goes before the line, or on a new one", async ({ page }) => {
+  await page.clock.install();
+  await startMeeting(page);
+  await box(page).fill("Price\nDate");
+  await page.clock.fastForward("01:05");
+  await page.getByRole("button", { name: "Add the time" }).click();
+  await expect(box(page)).toHaveValue(/^Price\n\[01:0[5-7]\] Date$/);
+  await expect(box(page)).toBeFocused();
+  await page.keyboard.type("!");
+  await expect(box(page)).toHaveValue(/Date!$/);
+  // This line has a time now, so the next one starts a new line.
+  await page.getByRole("button", { name: "Add the time" }).click();
+  await page.keyboard.type("Who?");
+  await expect(box(page)).toHaveValue(/Date!\n\[01:0[5-7]\] Who\?$/);
+  await page.getByRole("navigation").getByRole("button", { name: "History" }).click();
+  await page.getByRole("navigation").getByRole("button", { name: /^Meeting in progress/ }).click();
+  await expect(box(page)).toHaveValue(/Who\?$/);
+});
+
+test("Undo takes an added time back", async ({ page }) => {
+  await startMeeting(page);
+  await box(page).fill("Price");
+  await page.getByRole("button", { name: "Add the time" }).click();
+  await expect(box(page)).toHaveValue(/^\[00:0\d\] Price$/);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(box(page)).toHaveValue("Price");
+});
+
+test("a time in the note plays the recording from there", async ({ page }) => {
+  await openNote(page, "audio=1");
+  await box(page).fill("[00:14] Who drafts it?\n10:30 lunch\n[99:00] After the end");
+  const times = page.getByRole("list", { name: "Times in the note" }).getByRole("button");
+  await expect(times).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Add the time" })).toHaveCount(0);
+  await times.click();
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  // Now the player has a place, and its time can go into the note.
+  await box(page).press("ControlOrMeta+End");
+  await page.getByRole("button", { name: "Add the time" }).click();
+  await expect(box(page)).toHaveValue(/After the end\n\[00:\d\d\] $/);
+});
+
+test("without audio a time in the note is only text", async ({ page }) => {
+  await openNote(page);
+  await box(page).fill("[00:14] Who drafts it?");
+  await expect(page.getByRole("status").getByText("Saved")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Times in the note" })).toHaveCount(0);
+});
