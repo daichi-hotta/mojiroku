@@ -128,7 +128,7 @@ On macOS, keys chosen in Settings (`record_shortcut`, empty by default) start a 
 
 For lectures and webinars (#347), pass `withoutMic: true` to `start_meeting_recording`. System audio and live captions run without opening the mic. On stop, `source_type` is stored as `system` (`SourceType::System`), while a normal meeting with a muted mic stays `live`. The default title is "Mac audio" ("Mac の音声" in Japanese). Transcription and diarization run on the system track. Because `source_type` is free text, no migration is required; older readers treat `system` as `file`.
 
-「一時停止」 (Pause) leaves out the sound of the running recording until 「再開」 (Resume): `SharedPcm` stores silence in its place ([ADR-0091](../decisions/ADR-0091_Record_silence_during_a_pause.md)).
+「一時停止」 (Pause) leaves out the sound of the running recording until 「再開」 (Resume): the app stores silence in its place ([ADR-0091](../decisions/ADR-0091_Record_silence_during_a_pause.md)).
 
 While the job queue is empty and nothing is recorded, the app replaces `<id>-mic.wav` and `<id>-system.wav` by FLAC files with the same samples, one at a time (`smaller_tracks.rs`, [ADR-0090](../decisions/ADR-0090_Keep_the_tracks_of_a_meeting_as_FLAC.md)). Look a track up with `audio_storage::track`, which knows both names. The file for playback, `<id>.wav`, stays.
 
