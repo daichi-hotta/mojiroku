@@ -3,12 +3,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useApp } from "@/lib/app";
 import { onSummarySaved } from "@/lib/inflightSummaries";
-import { recordingChanged } from "@/lib/minutesFolder";
+import { recordingChanged, saveToFolder } from "@/lib/minutesFolder";
 import { cx } from "@/lib/cx";
 import { translateError, useI18n } from "@/i18n";
 import type { Dict } from "@/i18n/ja";
 import {
   deleteRecording,
+  getSettings,
   getTags,
   listRecordingRows,
   audioServes,
@@ -306,6 +307,24 @@ export function HistoryView() {
     toast(t.history.transcribeStarted(started, chosen.size - started, firstReason), firstReason || started === 0 ? "error" : "success");
   };
 
+  // Asked each time the choosing begins, because the settings are another page.
+  const [hasFolder, setHasFolder] = useState(false);
+  const choosing = chosen !== null;
+  useEffect(() => {
+    if (choosing) getSettings().then((s) => setHasFolder(!!s.minutes_folder), () => setHasFolder(false));
+  }, [choosing]);
+  const withMinutes = chosenRows.filter((row) => row.summary_count > 0);
+  const saveChosen = async () => {
+    if (atWork) return;
+    atWork = true;
+    setBusy(true);
+    const errors = await saveToFolder(withMinutes.map((row) => row.recording.id), lang);
+    atWork = false;
+    await reloadOpenViews();
+    if (errors.length > 0) toast(t.history.saveLeft(errors.length, translateError(errors[0], t)), "error");
+    else toast(t.history.savedChosen(withMinutes.length, chosenRows.length - withMinutes.length), "success");
+  };
+
   // Nothing out of sight stays chosen or is deleted, not even when a search ends behind the question.
   useEffect(() => {
     const shown = new Set(filtered.map((h) => h.recording.id));
@@ -404,6 +423,7 @@ export function HistoryView() {
           count={chosen.size}
           busy={busy}
           canTranscribe={startable.length > 0 && transcribing === null}
+          canSave={hasFolder ? withMinutes.length > 0 : null}
           allChosen={chosen.size === count}
           tags={commonTags}
           knownTags={tags}
@@ -411,6 +431,7 @@ export function HistoryView() {
           onTagsOpen={setTagsOpen}
           onSelectAll={() => setChosen(new Set(filtered.map((h) => h.recording.id)))}
           onTranscribe={() => void transcribeChosen()}
+          onSave={() => void saveChosen()}
           onDelete={() => setPending(filtered.filter((h) => chosen.has(h.recording.id)))}
           onDone={() => setChosen(null)}
         />

@@ -143,3 +143,36 @@ test("a file keeps its day", async ({ page }) => {
   await expect.poll(async () => (await files(page)).map((f) => f.date)).toEqual(["2026-01-02"]);
   expect((await files(page))[0].content).toContain("\ndate: 2026-01-02\n");
 });
+
+const choose = async (page: Page, flags: string) => {
+  await page.goto(`/?${flags}`);
+  await leave(page);
+  await page.getByRole("main").getByRole("button", { name: "Select", exact: true }).click();
+  return page.getByRole("main");
+};
+
+test("chosen recordings are saved to the folder, those without minutes are not", async ({ page }) => {
+  const main = await choose(page, "folder=1");
+  const save = main.getByRole("button", { name: "Save to folder" });
+  await main.getByRole("checkbox", { name: "Interview notes" }).check();
+  await expect(save).toBeDisabled();
+  await main.getByRole("button", { name: "Select all" }).click();
+  await save.click();
+  await expect(page.getByText("The minutes of 1 recording are in the folder. 2 without minutes left out.")).toBeVisible();
+  expect((await files(page)).map((f) => f.recordingId)).toEqual(["rec-1"]);
+  await expect(main.getByText("3 selected")).toBeVisible();
+});
+
+test("chosen recordings that cannot be saved are counted", async ({ page }) => {
+  const main = await choose(page, "folder=gone");
+  await main.getByRole("button", { name: "Select all" }).click();
+  await main.getByRole("button", { name: "Save to folder" }).click();
+  await expect(page.getByText("The minutes of 1 recording could not be saved. First reason: The folder is missing")).toBeVisible();
+});
+
+test("without a folder the history offers no saving", async ({ page }) => {
+  const main = await choose(page, "");
+  await main.getByRole("button", { name: "Select all" }).click();
+  await expect(main.getByRole("button", { name: "Tags" })).toBeEnabled();
+  await expect(main.getByRole("button", { name: "Save to folder" })).toHaveCount(0);
+});

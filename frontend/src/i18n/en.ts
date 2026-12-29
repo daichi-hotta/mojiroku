@@ -157,6 +157,12 @@ const en: Dict = {
       (n === 0 ? "No transcription started." : `Transcription started for ${n === 1 ? "1 recording" : `${n} recordings`}.`) +
       (left > 0 ? ` ${left} left out.` : "") +
       (reason && ` First reason: ${reason}`),
+    saveChosen: "Save to folder",
+    savedChosen: (n: number, left: number) =>
+      `The minutes of ${n === 1 ? "1 recording are" : `${n} recordings are`} in the folder.` +
+      (left > 0 ? ` ${left} without minutes left out.` : ""),
+    saveLeft: (n: number, reason: string) =>
+      `The minutes of ${n === 1 ? "1 recording" : `${n} recordings`} could not be saved. First reason: ${reason}`,
   },
 
   setup: {
@@ -674,7 +680,7 @@ const en: Dict = {
     },
     folder: {
       name: "Folder",
-      desc: "Saves the minutes with the transcript as Markdown each time you make them. Obsidian can open the files.",
+      desc: "Saves the minutes with the transcript as Markdown each time you make them. Obsidian can open the files. Select earlier recordings in the history to save theirs.",
       choose: "Choose a folder",
       change: "Change",
       changeCta: "Change the folder for minutes",

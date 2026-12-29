@@ -15,7 +15,7 @@ already makes a Markdown file with front matter, the minutes and the transcript.
   sets it. `set_settings` keeps the stored value, so the web view can never name a path, as with exports.
 - **New or corrected minutes write the file.** Leaving the page of a recording, a finished job and a new title bring a
   file up to date that is already there (`frontend/src/lib/minutesFolder.ts`). They never make one, so old recordings do
-  not fill the folder. Quitting does not leave the page, so the next start looks at the recording that was open.
+  not fill the folder. The user can choose recordings in the history and save their minutes too. Quitting does not leave the page, so the next start looks at the recording that was open.
 - **What has to be written is owed from the moment of the change** (`minutes_files_owed`, schema v20) until it is
   written, so quitting or a disk that is not connected loses nothing. The next start, the next save that works and the
   choice of another folder write it. New minutes go into the folder chosen by then, and giving up the folder drops

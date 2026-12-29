@@ -154,6 +154,10 @@ const ja = {
       (n === 0 ? "文字起こしを始められませんでした。" : `${n}件の文字起こしを始めました。`) +
       (left > 0 ? `${left}件は除きました。` : "") +
       (reason && `最初の理由：${reason}`),
+    saveChosen: "フォルダに保存",
+    savedChosen: (n: number, left: number) =>
+      `${n}件の議事録をフォルダに保存しました。` + (left > 0 ? `議事録のない${left}件は除きました。` : ""),
+    saveLeft: (n: number, reason: string) => `${n}件の議事録を保存できませんでした。最初の理由：${reason}`,
   },
 
   // Initial model setup (#112).
@@ -673,7 +677,7 @@ const ja = {
     },
     folder: {
       name: "フォルダ",
-      desc: "議事録を作るたびに、文字起こしと一緒に Markdown で保存します。Obsidian でも開けます。",
+      desc: "議事録を作るたびに、文字起こしと一緒に Markdown で保存します。Obsidian でも開けます。これまでの議事録は、履歴で録音を選んで保存できます。",
       choose: "フォルダを選ぶ",
       change: "変更",
       changeCta: "議事録を保存するフォルダを変更",

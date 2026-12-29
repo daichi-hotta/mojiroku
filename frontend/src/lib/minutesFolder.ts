@@ -62,6 +62,23 @@ async function save({ recording_id: id, revision, date }: OwedMinutes, appLang: 
   await saveMinutesFile(id, revision, day, obsidianMarkdown(detail, lang, custom, tags, day));
 }
 
+/** Writes the minutes of these recordings, also those from before the folder was chosen. The errors, if any. */
+export async function saveToFolder(ids: string[], lang: Locale): Promise<unknown[]> {
+  const errors: unknown[] = [];
+  await queue(async () => {
+    for (const id of ids) {
+      try {
+        await oweMinutesFile(id, true);
+        const own = (await owedMinutesFiles()).find((o) => o.recording_id === id);
+        if (own) await save(own, lang);
+      } catch (e) {
+        errors.push(e);
+      }
+    }
+  });
+  return errors;
+}
+
 /** Writes the file of `id`, and then what is still owed. Fails only for `id`: the user was told of the others. */
 async function saveOwed(lang: Locale, id?: string): Promise<void> {
   const owed = await owedMinutesFiles();
@@ -73,9 +90,7 @@ async function saveOwed(lang: Locale, id?: string): Promise<void> {
 
 /** Saves one after the other, so that an older text never comes last. */
 let last: Promise<unknown> = Promise.resolve();
-const queue = (work: () => Promise<unknown>) => {
-  last = last.then(work).catch(() => {});
-};
+const queue = (work: () => Promise<unknown>) => (last = last.then(work).catch(() => {}));
 
 /** Used once, by the app. */
 export function useMinutesFolder(lang: Locale, toast: AppApi["toast"]): void {
@@ -85,7 +100,7 @@ export function useMinutesFolder(lang: Locale, toast: AppApi["toast"]): void {
       // At once: the queue may be long, and the app may quit before the turn of this recording.
       const owed = oweMinutesFile(id, newMinutes);
       owed.catch(() => {}); // said below, when its turn comes
-      queue(async () => {
+      void queue(async () => {
         try {
           await owed;
           await saveOwed(lang, id);
@@ -94,7 +109,7 @@ export function useMinutesFolder(lang: Locale, toast: AppApi["toast"]): void {
         }
       });
     };
-    const chosen = () => queue(() => saveOwed(lang));
+    const chosen = () => void queue(() => saveOwed(lang));
     listeners.add(changed);
     folderListeners.add(chosen);
     const stop = onSummarySaved((id) => changed(id, true));
@@ -107,8 +122,8 @@ export function useMinutesFolder(lang: Locale, toast: AppApi["toast"]): void {
   useEffect(() => {
     const open = localStorage.getItem(OPEN_KEY);
     localStorage.removeItem(OPEN_KEY);
-    if (open) queue(() => oweMinutesFile(open, false));
-    queue(() => saveOwed(lang));
+    if (open) void queue(() => oweMinutesFile(open, false));
+    void queue(() => saveOwed(lang));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // A title, speakers or a new transcript, made in the background.

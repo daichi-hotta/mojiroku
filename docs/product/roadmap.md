@@ -27,7 +27,7 @@ Most of the original beta and Studio redesign scope has shipped or merged to `de
 | Cross-meeting Q&A (local RAG) | Planned | Requires a feasibility spike and ADR before implementation. |
 | Recording from the menu bar | On `develop` | The icon starts a meeting recording, and stops and saves a running one (#630). |
 | Global shortcut for recording | On `develop` | Keys chosen in Settings start and stop a recording from any app, on macOS. They need no permission. |
-| Minutes in a folder | On `develop` | New minutes are saved as Markdown in a folder that the user chooses ([ADR-0092](../decisions/ADR-0092_Keep_minutes_in_a_folder_of_the_user.md)). If a service syncs that folder, it sends them on. |
+| Minutes in a folder | On `develop` | New minutes are saved as Markdown in a folder that the user chooses, and earlier ones on request ([ADR-0092](../decisions/ADR-0092_Keep_minutes_in_a_folder_of_the_user.md)). If a service syncs that folder, it sends them on. |
 | Tags | On `develop` | Recordings carry tags, and the history shows only those with a chosen one. |
 | Windows support | On `develop` | Recording, transcription and minutes work ([ADR-0084](../decisions/ADR-0084_Build_mojiroku_for_Windows_without_dictation_first.md)). It goes out through the Microsoft Store ([ADR-0087](../decisions/ADR-0087_Offer_mojiroku_for_Windows_in_the_Microsoft_Store.md), #194). |
 
