@@ -113,6 +113,7 @@ import { splitFlowSection, splitTodoSection, topicAt, topicPieces, type FlowTopi
 import { getDiarizePref, setDiarizePref } from "@/lib/prefs";
 import { dropLineDraft, keepLineDraft, lineDraft } from "@/lib/lineDrafts";
 import { dropSummaryDraft, keepSummaryDraft, summaryDraft } from "@/lib/summaryDrafts";
+import { useUnsavedText } from "@/lib/unsavedText";
 import { findSummary } from "@/lib/templates";
 
 function TabButton({
@@ -279,6 +280,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
   }, [searchOpen]);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const matches = searchOpen && detail ? linesWith(detail.transcript.segments, query) : [];
+  useUnsavedText(!!replacement?.trim() && matches.length > 0);
   // The match after a corrected line takes its place.
   const matchPos = Math.max(0, matches.findIndex((idx) => idx >= (shownMatch ?? 0)));
   const currentMatchIdx = matches[matchPos] ?? null;
@@ -433,6 +435,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
   const [deleting, setDeleting] = useState(false);
   // Edit title inline.
   const [editingTitle, setEditingTitle] = useState(false);
+  useUnsavedText(editingTitle);
   const [titleValue, setTitleValue] = useState("");
   const [generatingTitle, setGeneratingTitle] = useState(false);
   const [confirmCloudTitle, setConfirmCloudTitle] = useState(false);
@@ -1225,7 +1228,9 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
         );
         setLineEdit((cur) => {
           const edit = edits.find((e) => e.idx === cur?.idx);
-          return cur && edit && normalizeSegmentText(edit.before) === cur.draft ? { ...cur, draft: normalizeSegmentText(edit.after) } : cur;
+          if (!cur || !edit) return cur;
+          const after = normalizeSegmentText(edit.after);
+          return { ...cur, before: after, draft: normalizeSegmentText(edit.before) === cur.draft ? after : cur.draft };
         });
         setRenames((n) => n + 1);
       }),

@@ -385,6 +385,7 @@ const ja = {
     draftFooter: "ライブ表示は下書きです。保存すると作り直します。",
     silentWarning: "マイクの音を拾えていません。マイクがミュートされていないか、入力装置が正しいか確認してください。",
     discarded: "録音を破棄しました",
+    started: "録音を始めました",
     saved: "録音を保存しました",
     stopAndSaveOnly: "停止して音声だけ保存",
   },

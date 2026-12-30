@@ -7,6 +7,7 @@ import { useI18n } from "@/i18n";
 import { ask, askAbout, clampQuestion, clearStoppedAsk, meetingsKey, useAskProgress, useAsks, useStoppedAsk, type AskedSet } from "@/lib/asks";
 import { shownSummaryModel } from "@/lib/summaryModel";
 import { cancelAsk, getSettings, summaryModelInfo } from "@/lib/tauri";
+import { useUnsavedText } from "@/lib/unsavedText";
 import { AskThread } from "./AskThread";
 
 export type AskAbout =
@@ -36,6 +37,8 @@ export function AskDrawer({
   const recordingId = "meetings" in about ? meetingsKey(about.meetings) : about.recordingId;
   const entries = useAsks(recordingId);
   const [input, setInput] = useState("");
+  // Also while the drawer is closed: the question is there again when it opens.
+  useUnsavedText(input.trim() !== "");
   const progress = useAskProgress(recordingId);
   const stopped = useStoppedAsk(recordingId);
   const scrollRef = useRef<HTMLDivElement>(null);

@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { useI18n } from "@/i18n";
 import { XIcon } from "@/components/icons";
 import { Button, Chip } from "@/components/ui";
+import { useUnsavedText } from "@/lib/unsavedText";
 
 const key = (tag: string) => tag.normalize("NFKC").toLowerCase();
 
@@ -27,6 +28,7 @@ export function TagPicker({
 }) {
   const { t } = useI18n();
   const [draft, setDraft] = useState("");
+  useUnsavedText(draft.trim() !== "");
   const input = useRef<HTMLInputElement>(null);
   const add = async () => {
     // The next one may be in the field when this one is saved.

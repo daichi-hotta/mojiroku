@@ -20,6 +20,7 @@ import {
 } from "@/lib/tauri";
 import { useModelDownloads, startModelDownload, TRANSLATION_MODEL_FILE, LIVE_MODEL_FILE, VAD_MODEL_FILE, NEMOTRON_MODEL_FILE, SEGMENTATION_MODEL_FILE, type ModelDownload } from "@/lib/modelDownloads";
 import { shownSummaryModel } from "@/lib/summaryModel";
+import { useUnsavedText } from "@/lib/unsavedText";
 import { useSettingsPatch } from "@/lib/useSettingsPatch";
 import { deleteStoredModel, formatModelBytes, groupModelRows, listStoredModels, type ModelRow, type StoredModel } from "@/lib/modelStorage";
 import { Button, ConfirmDialog, Popover, StatusBadge, Toggle } from "@/components/ui";
@@ -266,6 +267,7 @@ function ModelsSection({ visible }: { visible: boolean }) {
 
   // Clear plaintext API keys from state after saving.
   const [apiKey, setApiKey] = useState("");
+  useUnsavedText(apiKey.trim() !== "");
   const [keySaved, setKeySaved] = useState(false);
   const [keyBusy, setKeyBusy] = useState(false);
   const provider = cfg?.provider ?? "anthropic";

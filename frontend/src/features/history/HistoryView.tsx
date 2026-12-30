@@ -26,6 +26,7 @@ import type { Route } from "@/lib/app";
 import type { Recording, RecordingRow, SearchHit } from "@/lib/types";
 import { forgetRecording, lastAsked, type AskedSet } from "@/lib/asks";
 import { localDay } from "@/lib/share";
+import { useUnsavedText } from "@/lib/unsavedText";
 import { AskDrawer } from "@/features/detail/AskDrawer";
 import { canStartTranscription, formatDateWeekday, formatDurationHuman, formatMonth, monthOf, recordingState, recordingTitle, startOf } from "@/lib/types";
 import { Button, Chip, ConfirmDialog, MoreMenu, Spinner } from "@/components/ui";
@@ -321,6 +322,9 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
       return !!row && canStartTranscription(row);
     });
   }, [items, filter, rowsById, tag, month, person, kept]);
+
+  // A search or a filter can hide the title that is being edited.
+  useUnsavedText(filtered.some(({ recording: r }) => r.id === editing && editValue !== (r.title ?? "")));
 
   const count = filtered.length;
 

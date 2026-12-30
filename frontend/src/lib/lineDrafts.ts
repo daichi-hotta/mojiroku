@@ -1,6 +1,9 @@
 // Keep the text of a transcript line that is being corrected when its recording is left, for example because a
 // recording was started or stopped from the menu bar (#630).
 
+import { onLinesReplaced } from "@/lib/find";
+import { normalizeSegmentText } from "@/lib/types";
+
 export interface LineDraft {
   idx: number;
   /** The saved text the correction started from. */
@@ -9,6 +12,14 @@ export interface LineDraft {
 }
 
 const drafts = new Map<string, LineDraft>();
+
+// "Replace all" and its Undo change the saved text under a correction, also when the recording is not on the screen.
+onLinesReplaced((recordingId, edits) => {
+  const kept = drafts.get(recordingId);
+  const edit = edits.find((e) => e.idx === kept?.idx);
+  // A correction of an earlier transcript stays out of date.
+  if (kept && edit && normalizeSegmentText(edit.before) === normalizeSegmentText(kept.before)) keepLineDraft(recordingId, { ...kept, before: normalizeSegmentText(edit.after) });
+});
 
 /** Remember the typed text of a recording. Text that changes nothing is forgotten. */
 export function keepLineDraft(recordingId: string, { idx, before, draft }: LineDraft): void {

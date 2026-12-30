@@ -4,6 +4,7 @@ import { onRestored } from "@/features/backup/backupWork";
 import { useApp } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
 import { speakerInk } from "@/lib/types";
+import { useUnsavedText } from "@/lib/unsavedText";
 import { ConfirmDialog, MoreMenu, Spinner } from "@/components/ui";
 import { CheckIcon, PencilIcon, TrashIcon, UsersIcon, XIcon } from "@/components/icons";
 import {
@@ -31,6 +32,7 @@ export function SpeakersView() {
   const [library, setLibrary] = useState<LibrarySpeaker[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<string | null>(null);
+  useUnsavedText(editing !== null);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState<LibrarySpeaker | null>(null);

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AutoMinutes, type AutoMinutesDeps } from "@/lib/autoMinutes";
 import { inflightSummary, isEditing, startSummary, subscribeInflight } from "@/lib/inflightSummaries";
+import { isRemoving, watchRemoving } from "@/features/detail/passage";
 import { shownSummaryModel } from "@/lib/summaryModel";
 import {
   cancelSummarize,
@@ -14,7 +15,8 @@ import {
 } from "@/lib/tauri";
 
 const deps: Omit<AutoMinutesDeps, "recordingNow" | "onDone" | "onFailed"> = {
-  isEditing,
+  // Minutes would stop a passage from being removed, also after its page was left.
+  isEditing: (id) => isEditing(id) || isRemoving(id),
   inflight: inflightSummary,
   getSettings,
   getRecording,
@@ -53,4 +55,5 @@ export function useAutoMinutes(
   });
   useEffect(() => auto.update(), [auto, recording]);
   useEffect(() => subscribeInflight(() => auto.update()), [auto]);
+  useEffect(() => watchRemoving(() => auto.update()), [auto]);
 }
