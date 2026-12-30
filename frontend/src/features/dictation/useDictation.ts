@@ -6,7 +6,7 @@ import type { Settings } from "@/lib/types";
 export type DictationPatch = Partial<
   Pick<
     Settings,
-    "dictation_enabled" | "dictation_shortcut" | "dictation_sounds" | "dictation_history" | "dictation_history_told"
+    "dictation_enabled" | "dictation_shortcut" | "dictation_sounds" | "dictation_history" | "dictation_line_breaks" | "dictation_history_told"
   >
 >;
 

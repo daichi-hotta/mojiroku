@@ -344,6 +344,8 @@ export interface Settings {
   dictation_sounds: boolean;
   /** Keep the dictated text, and its audio for three days (ADR-0072). */
   dictation_history: boolean;
+  /** Type a new line where the user says "new line". */
+  dictation_line_breaks: boolean;
   /** The user has been told that dictations are kept. */
   dictation_history_told: boolean;
 }

@@ -943,6 +943,8 @@ const ja = {
       rightAlt: "右 Alt",
       otherKeys: "ほかのキー…",
       sounds: "開始と終了の音を鳴らす",
+      lineBreaks: "「改行」と言ったら行を変える",
+      lineBreaksDesc: "前後に少し間をあけて言ってください。英語では「new line」、1行あけるときは「new paragraph」です。ターミナルでは、改行でコマンドが実行されることがあります。",
       history: "履歴を残す",
       historyDesc: "文章は消すまで、音声は3日残ります。パスワードの入力中は残しません。",
       deleteAll: "履歴をすべて消す…",

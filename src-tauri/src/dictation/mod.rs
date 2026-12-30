@@ -42,7 +42,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
-use mojiroku_core::dictation::{spoken_text, tidy_text};
+use mojiroku_core::dictation::{break_lines, line_break_terms, spoken_text, tidy_text};
 use mojiroku_core::lang::Lang;
 use mojiroku_core::models::live_transcription_models_ready;
 use tauri::{AppHandle, Emitter, Manager};
@@ -575,7 +575,8 @@ fn dictate(
     // Only a press that is no shortcut and not too short waits for the permit, and so stops a
     // translation. Dropping `dictating` without a word means it was neither.
     let (dictating, dictation) = mpsc::channel::<()>();
-    let (audio, terms) = (microphone.reader(), settings.dictionary);
+    let breaks_lines = settings.dictation_line_breaks;
+    let (audio, terms) = (microphone.reader(), terms(settings, lang));
     // Whether the user typed a password at any time between the press and the end.
     let mut has_password = starts_with_password.is_some_and(|answer| answer.join().unwrap_or(true));
     let keeps_history = has_history && !has_password;
@@ -668,7 +669,7 @@ fn dictate(
     if spoken.is_empty() {
         return Err(Problem::NothingHeard);
     }
-    let text = tidy_text(&spoken, lang);
+    let text = typed_text(&spoken, lang, breaks_lines);
     has_password |= keeps_history && is_password_field();
     let Pasted {
         is_typed,
@@ -709,6 +710,26 @@ fn dictate(
         return Err(Problem::Administrator);
     }
     Err(problem)
+}
+
+/// What Whisper gets as terms.
+fn terms(settings: Settings, lang: Lang) -> Vec<String> {
+    let mut terms = settings.dictionary;
+    if settings.dictation_line_breaks {
+        // At the top, because only as many as fit are used.
+        let own = line_break_terms(lang).iter().map(|term| term.to_string());
+        terms.splice(0..0, own);
+    }
+    terms
+}
+
+fn typed_text(spoken: &str, lang: Lang, breaks_lines: bool) -> String {
+    let text = tidy_text(spoken, lang);
+    if breaks_lines {
+        break_lines(&text, lang)
+    } else {
+        text
+    }
 }
 
 /// The folder of the models and the permit for heavy work, if a dictation can start now.

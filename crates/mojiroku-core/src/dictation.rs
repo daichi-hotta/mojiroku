@@ -258,18 +258,10 @@ pub fn tidy_text(spoken: &str, lang: Lang) -> String {
                     false => before,
                 });
                 let starts_sentence = start == 0 || said[start].new_sentence;
-                let mut letters = word.chars();
-                match letters.next() {
-                    // "iPhone" keeps its small letter.
-                    Some(first)
-                        if said[start].capital
-                            && starts_sentence
-                            && !letters.as_str().contains(char::is_uppercase) =>
-                    {
-                        text.extend(first.to_uppercase());
-                        text.push_str(letters.as_str());
-                    }
-                    _ => text.push_str(word),
+                if said[start].capital && starts_sentence {
+                    text.push_str(&with_capital(word));
+                } else {
+                    text.push_str(word);
                 }
             }
         }
@@ -287,6 +279,81 @@ pub fn tidy_text(spoken: &str, lang: Lang) -> String {
         ending
     });
     text.trim().to_owned()
+}
+
+/// What a user says for a new line, as tokens, and what is typed for it. Whisper writes the homophone 「開業」
+/// for 「改行」, also now and then with [`line_break_terms`].
+const LINE_BREAKS_JA: &[(&[&str], &str)] = &[(&["改", "行"], "\n"), (&["開", "業"], "\n")];
+const LINE_BREAKS_EN: &[(&[&str], &str)] = &[
+    (&["new", "line"], "\n"),
+    (&["newline"], "\n"),
+    (&["new", "paragraph"], "\n\n"),
+];
+
+/// The terms that Whisper needs to write the words of [`break_lines`] as they are meant.
+pub fn line_break_terms(lang: Lang) -> &'static [&'static str] {
+    match lang {
+        Lang::Ja => &["改行"],
+        Lang::En => &[],
+    }
+}
+
+/// The text of [`tidy_text`] with a new line where the user said 「改行」, "new line" or "new paragraph" with a
+/// pause on both sides. In 「改行してください」 it is a word like any other.
+pub fn break_lines(text: &str, lang: Lang) -> String {
+    let said = tokens(text);
+    let breaks = match lang {
+        Lang::Ja => LINE_BREAKS_JA,
+        Lang::En => LINE_BREAKS_EN,
+    };
+    let break_at = |i: usize| {
+        breaks.iter().find_map(|(words, typed)| {
+            let end = i + words.len();
+            let same = end <= said.len()
+                && (i..end).all(|j| said[j].text == words[j - i] && (j == i || !said[j].pause));
+            let alone = said[i].pause && !said[i].quoted && said.get(end).is_none_or(|t| t.pause);
+            (same && alone).then_some((end, *typed))
+        })
+    };
+    let mut out = String::new();
+    let (mut i, mut from, mut starts_line) = (0, 0, false);
+    while i < said.len() {
+        if let Some((end, typed)) = break_at(i) {
+            let before = text[from..said[i].start].trim_end();
+            // "Hi John," keeps its comma, 「田中様、」 only has one for the pause.
+            out.push_str(match lang {
+                Lang::Ja => before.trim_end_matches(['、', ',']),
+                Lang::En => before,
+            });
+            out.push_str(typed);
+            let rest = text[said[end - 1].end..]
+                .trim_start_matches(|c: char| c.is_whitespace() || "、。，．,.!?！？".contains(c));
+            from = text.len() - rest.len();
+            (i, starts_line) = (end, true);
+            continue;
+        }
+        if starts_line && lang == Lang::En {
+            out.push_str(&text[from..said[i].start]);
+            let word = &text[said[i].start..said[i].end];
+            out.push_str(&with_capital(word));
+            from = said[i].end;
+        }
+        starts_line = false;
+        i += 1;
+    }
+    out.push_str(&text[from..]);
+    out
+}
+
+/// "iPhone" keeps its small letter.
+fn with_capital(word: &str) -> String {
+    let mut letters = word.chars();
+    match letters.next() {
+        Some(first) if !letters.as_str().contains(char::is_uppercase) => {
+            first.to_uppercase().chain(letters).collect()
+        }
+        _ => word.to_owned(),
+    }
 }
 
 /// What stands between two words after the fillers between them are gone. `before` and `after` are
@@ -1165,6 +1232,55 @@ mod tests {
     fn stay(lang: Lang, cases: &[&str]) {
         for spoken in cases {
             assert_eq!(tidy_text(spoken, lang), *spoken);
+        }
+    }
+
+    #[test]
+    fn a_line_ends_where_the_user_says_so() {
+        for (lang, said, typed) in [
+            // As Whisper wrote them from a synthetic voice.
+            (
+                Lang::Ja,
+                "田中様、改行。お世話になっております。改行。来週の件です。",
+                "田中様\nお世話になっております。\n来週の件です。",
+            ),
+            (
+                Lang::Ja,
+                "ありがとうございます。改行。改行。それでは。",
+                "ありがとうございます。\n\nそれでは。",
+            ),
+            (
+                Lang::Ja,
+                "電車で行きます。開業。少し遅れます。",
+                "電車で行きます。\n少し遅れます。",
+            ),
+            (Lang::Ja, "改行。「はい」です。改行", "\n「はい」です。\n"),
+            (
+                Lang::En,
+                "Hi John, new line, thanks for the slides.",
+                "Hi John,\nThanks for the slides.",
+            ),
+            (
+                Lang::En,
+                "See you. New paragraph. Newline. iPhone sales, new line.",
+                "See you.\n\n\niPhone sales,\n",
+            ),
+        ] {
+            assert_eq!(break_lines(&tidy_text(said, lang), lang), typed);
+        }
+        for (lang, said) in [
+            (Lang::Ja, "この段落の後で改行してください。"),
+            (Lang::Ja, "改行の位置がおかしいです。"),
+            (Lang::Ja, "新しい店が来月開業します。場所は駅前です。"),
+            (Lang::Ja, "ボタンの名前は「改行」です。"),
+            (
+                Lang::En,
+                "We opened a new line of products. It is new, line by line.",
+            ),
+            (Lang::En, "The key is called \"New line\"."),
+            (Lang::En, "it is late.   ok"),
+        ] {
+            assert_eq!(break_lines(said, lang), said);
         }
     }
 
