@@ -111,7 +111,6 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
   const [askOpen, setAskOpen] = useState(false);
   // Edit one title inline.
   const [editing, setEditing] = useState<string | null>(null);
-  useUnsavedText(editing !== null);
   const [editValue, setEditValue] = useState("");
   const [savingRename, setSavingRename] = useState(false);
   const reqId = useRef(0);
@@ -323,6 +322,9 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
       return !!row && canStartTranscription(row);
     });
   }, [items, filter, rowsById, tag, month, person, kept]);
+
+  // A search or a filter can hide the title that is being edited.
+  useUnsavedText(filtered.some(({ recording: r }) => r.id === editing && editValue !== (r.title ?? "")));
 
   const count = filtered.length;
 

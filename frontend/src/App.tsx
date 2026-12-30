@@ -126,7 +126,10 @@ function App() {
   const meetingRef = useRef(meeting);
   meetingRef.current = meeting;
   // The ref at once, so that a late answer of an earlier call does not bring the recording back.
+  // Takes the message with "Open" away that a recording has started.
+  const dropStarted = useRef(() => {});
   const endMeeting = useCallback(() => {
+    dropStarted.current();
     meetingRef.current = { status: "idle", startedAt: null, title: null };
     setMeeting(meetingRef.current);
   }, []);
@@ -479,7 +482,7 @@ function App() {
       const open = () => navigate({ view: "meeting" });
       if (!hasUnsavedText()) return open();
       const action = { label: t.job.open, onClick: open };
-      if (result === "started") toast(t.recording.started, "success", action);
+      if (result === "started") dropStarted.current = toast(t.recording.started, "success", action);
       else toast(t.meeting.permission.title, "error", action);
     });
   });
@@ -490,7 +493,11 @@ function App() {
     setTrayRecording(!idle, !!meeting.paused, enabled).catch(() => {});
   }, [meeting.status, meeting.paused, meetingStarting]);
 
-  const getMeeting = useCallback(() => meetingRef.current, []);
+  const recordingNow = useCallback(() => {
+    const { status, micOnly } = meetingRef.current;
+    if (status !== "idle") return micOnly ? "mic" : "meeting";
+    return startingRef.current ? "meeting" : null;
+  }, []);
 
   const setMeetingRecordOnly = useCallback((recordOnly: boolean) => {
     if (meetingRef.current.status !== "capturing") return;
@@ -636,7 +643,7 @@ function App() {
   return (
     <I18nCtx.Provider value={{ lang, t: dicts[lang], setLang }}>
     <AppCtx.Provider
-      value={{ route, navigate, toast, refreshRecents, meeting, getMeeting, meetingStarting, startMic, silencedCount, withoutMic, setWithoutMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, setMeetingParticipants, setMeetingNote, pauseMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
+      value={{ route, navigate, toast, refreshRecents, meeting, recordingNow, meetingStarting, startMic, silencedCount, withoutMic, setWithoutMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, setMeetingParticipants, setMeetingNote, pauseMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
     >
       {/* A dialog makes this part unreachable (components/ui.tsx). */}
       <div id="mj-app" className="flex h-screen w-screen overflow-hidden bg-bg text-body">

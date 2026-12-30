@@ -36,7 +36,7 @@ const FAILURES_SHOWN = 3;
 const fileName = (p: string) => p.split(/[\\/]/).pop() || p;
 
 export function HomeView() {
-  const { navigate, toast, refreshRecents, meeting, getMeeting, meetingStarting, startMic, startMeeting, withoutMic, setWithoutMic } = useApp();
+  const { navigate, toast, refreshRecents, meeting, recordingNow, meetingStarting, startMic, startMeeting, withoutMic, setWithoutMic } = useApp();
   const { t, lang } = useI18n();
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   useEffect(() => {
@@ -81,9 +81,9 @@ export function HomeView() {
   const runFiles = useCallback(
     async (paths: string[], skipped = false) => {
       // No import during a recording. It can have started with its keys while the file dialog was open.
-      const now = getMeeting();
-      if (now.status !== "idle") {
-        toast(now.micOnly ? t.home.micBusy : t.home.meetingBusy, "info");
+      const now = recordingNow();
+      if (now) {
+        toast(now === "mic" ? t.home.micBusy : t.home.meetingBusy, "info");
         return;
       }
       if (isAddingFiles()) return;
@@ -109,7 +109,7 @@ export function HomeView() {
       if (failed.length > FAILURES_SHOWN) toast(t.home.moreFilesFailed(failed.length - FAILURES_SHOWN), "error");
       if (skipped) toast(t.home.otherFilesSkipped, "info");
       if (added.length === 0) return;
-      if (!several && getMeeting().status === "idle") {
+      if (!several && !recordingNow()) {
         navigate({ view: "detail", id: added[0] });
         return;
       }
@@ -117,7 +117,7 @@ export function HomeView() {
       // Copying several files takes a while. Whoever left Home meanwhile stays where they are.
       if (isHomeOpen()) navigate({ view: "history" });
     },
-    [navigate, toast, refreshRecents, getMeeting, t],
+    [navigate, toast, refreshRecents, recordingNow, t],
   );
 
   const pickFile = useCallback(async () => {

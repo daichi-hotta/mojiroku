@@ -37,7 +37,8 @@ export function AskDrawer({
   const recordingId = "meetings" in about ? meetingsKey(about.meetings) : about.recordingId;
   const entries = useAsks(recordingId);
   const [input, setInput] = useState("");
-  useUnsavedText(open && input.trim() !== "");
+  // Also while the drawer is closed: the question is there again when it opens.
+  useUnsavedText(input.trim() !== "");
   const progress = useAskProgress(recordingId);
   const stopped = useStoppedAsk(recordingId);
   const scrollRef = useRef<HTMLDivElement>(null);

@@ -109,8 +109,8 @@ export interface AppApi {
   refreshRecents: () => void;
   /** The running recording. */
   meeting: MeetingState;
-  /** The same as it is now, for work that goes on after its page was left. */
-  getMeeting: () => MeetingState;
+  /** What records or starts to at this moment, for work that goes on after its page was left. */
+  recordingNow: () => "mic" | "meeting" | null;
   /**
    * Record only the microphone and open the recording. Without a title, the calendar event in
    * progress names it. False if it did not start; the reason is shown.

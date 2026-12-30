@@ -280,6 +280,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
   }, [searchOpen]);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const matches = searchOpen && detail ? linesWith(detail.transcript.segments, query) : [];
+  useUnsavedText(!!replacement?.trim() && matches.length > 0);
   // The match after a corrected line takes its place.
   const matchPos = Math.max(0, matches.findIndex((idx) => idx >= (shownMatch ?? 0)));
   const currentMatchIdx = matches[matchPos] ?? null;

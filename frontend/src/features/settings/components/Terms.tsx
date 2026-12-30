@@ -56,7 +56,9 @@ export function Terms({ visible }: { visible: boolean }) {
   // The settings could not be read. Whatever replaces them does not have the terms on the screen.
   const unread = useRef(false);
   const [draft, setDraft] = useState("");
-  useUnsavedText(draft.trim() !== "");
+  // The row whose field differs from its term. It is saved when the field is left.
+  const [changed, setChanged] = useState<number | null>(null);
+  useUnsavedText(draft.trim() !== "" || rows.some((r) => r.id === changed));
   const [error, setError] = useState<unknown>(null);
   // Terms that had no room beside those of a backup.
   const [left, setLeft] = useState<string[]>([]);
@@ -195,12 +197,19 @@ export function Terms({ visible }: { visible: boolean }) {
                 maxLength={50}
                 aria-label={tt.edit(term)}
                 className={FIELD}
-                onBlur={(e) => edit(i, e.currentTarget)}
+                onChange={(e) => setChanged(e.currentTarget.value === term ? null : id)}
+                onBlur={(e) => {
+                  edit(i, e.currentTarget);
+                  setChanged(null);
+                }}
                 onKeyDown={(e) => {
                   const k = key(e);
                   if (k) e.preventDefault();
                   if (k === "save") e.currentTarget.blur();
-                  else if (k === "cancel") e.currentTarget.value = term;
+                  else if (k === "cancel") {
+                    e.currentTarget.value = term;
+                    setChanged(null);
+                  }
                 }}
               />
               <Button size="sm" variant="danger" aria-label={`${t.common.delete} ${term}`}
