@@ -336,8 +336,16 @@ impl Person {
         is_family_name.then_some((common, Match::Guess))
     }
 
-    /// The name or a word of it.
+    /// The name or a word of it, but not when it only says whose: "Sam's manager".
     fn in_words(&self, text: &[String], at: usize) -> Option<(usize, Match)> {
+        let mut after = text[at..].iter().skip_while(|w| self.words.contains(w));
+        if after.next().is_some_and(|word| word == "s") {
+            return None;
+        }
+        self.words_at(text, at)
+    }
+
+    fn words_at(&self, text: &[String], at: usize) -> Option<(usize, Match)> {
         let next = text.get(at + 1).map_or("", |word| word);
         if self.shown == EVERYONE && LEADERS.contains(&next) {
             return None;
@@ -520,6 +528,8 @@ mod tests {
                 ("R&D", &[]),
                 ("全員（田中以外）", &[]),
                 ("Everyone except Kim", &[]),
+                ("Kim’s assistant", &[]),
+                ("John Smith's team and Kim", &["Kim"]),
                 ("デザインチームの田中さん", &["田中一郎"]),
                 ("Kim (Design team)", &["Kim"]),
                 ("Both Kim and 佐々木", &["Kim", "佐々木"]),
