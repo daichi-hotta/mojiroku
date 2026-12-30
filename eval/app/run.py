@@ -346,9 +346,10 @@ class Run:
         self.step("Meeting transcript", f"{len(segments)} segments, CER {result['rate']:.3f}"
                   f" (limit {args.max_cer_ja}), speakers {sorted(map(str, speakers))}")
         (self.work / "meeting-transcript.txt").write_text(hypothesis + "\n", encoding="utf-8")
-        again = (self.work / "app.log").read_text(encoding="utf-8", errors="replace").count(SET_UP_AGAIN)
+        log = (self.work / "app.log").read_text(encoding="utf-8", errors="replace")
+        again = [line[line.index(SET_UP_AGAIN):] for line in log.splitlines() if SET_UP_AGAIN in line]
         self.step("Sound after the player's pause",
-                  f"capture set up again {again} times; system track {self.system_track(recording_id)}")
+                  f"capture set up again {len(again)} times; system track {self.system_track(recording_id)}; {again}")
         if result["rate"] > args.max_cer_ja:
             self.fail(f"meeting CER {result['rate']:.3f} is over {args.max_cer_ja}")
         if not speakers - {None}:

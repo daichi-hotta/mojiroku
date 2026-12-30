@@ -83,8 +83,9 @@ const TAIL: Duration = Duration::from_millis(150);
 /// How often to look for a password field. On Windows the app in front has to answer that.
 const LOOK_FOR_PASSWORD: Duration = Duration::from_millis(if cfg!(windows) { 500 } else { 0 });
 /// A translation (ADR-0062) or automatic minutes (ADR-0089) give way within about a second. The first run of a
-/// model (`first_use.rs`) finishes loading Whisper before, which takes up to 10 seconds after an update.
-const OTHERS_GIVE_WAY: Duration = Duration::from_secs(15);
+/// model (`first_use.rs`) finishes loading Whisper before, which took 9 seconds on an M3. The wait ends early when
+/// other work gets the turn, so this is only for a holder that hangs.
+const OTHERS_GIVE_WAY: Duration = Duration::from_secs(60);
 /// How often the recording checks whether it has to end without the key.
 const LOOK_AROUND: Duration = Duration::from_millis(100);
 

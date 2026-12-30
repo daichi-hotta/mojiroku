@@ -174,7 +174,7 @@ impl Owners {
         let is_named = |p: &&Person| p.key == key && p.recordings.contains(recording);
         if let Some(person) = self.0.iter().find(is_named) {
             // 「田中」 or 「田中（営業）」 here can be the 「田中さん」 or the 「田中 一郎」 of another recording.
-            let bare = around_brackets(&text).map_or(text.clone(), |(outside, _)| outside);
+            let bare = without_brackets(&text);
             let (bare_chars, bare_words) = (Text::new(&bare), latin_words(&bare));
             let can_be = |p: &Person| {
                 let (in_chars, in_words) = p.places(&bare_chars, &bare_words);
@@ -196,30 +196,6 @@ impl Owners {
                 people: Vec::new(),
                 is_clear: false,
             };
-        }
-        // 「営業」 in 「鈴木（営業）」 only describes them, also where somebody is saved as 「田中 営業」. So beside
-        // somebody only complete names of this recording count in the brackets.
-        if let Some((outside, inside)) = around_brackets(&text) {
-            let mut people = self.find(&outside, recording).people;
-            if people.iter().any(|name| name != EVERYONE) {
-                let (chars, words) = (Text::new(&inside), latin_words(&inside));
-                let is_whole =
-                    |found: Option<(usize, Match)>| found.is_some_and(|f| f.1 == Match::All);
-                let is_inside = |p: &&Person| {
-                    (p.shown == SELF && p.is_word || p.recordings.contains(recording))
-                        && ((0..chars.chars.len()).any(|at| is_whole(p.in_chars(&chars, at)))
-                            || (0..words.len()).any(|at| is_whole(p.in_words(&words, at))))
-                };
-                for person in self.0.iter().filter(is_inside) {
-                    if !people.contains(&person.shown) {
-                        people.push(person.shown.clone());
-                    }
-                }
-                return Owner {
-                    people,
-                    is_clear: false,
-                };
-            }
         }
         let in_chars = |p: &Person, at| p.in_chars(&chars, at);
         // 「サム・スミス」 can be one name, or two. 「佐藤・田中」 is always two.
@@ -512,22 +488,21 @@ fn latin_words(text: &str) -> Vec<String> {
     words.filter(|w| !w.is_empty()).map(String::from).collect()
 }
 
-/// What is outside of the brackets and what is in them, if there are any.
-fn around_brackets(text: &str) -> Option<(String, String)> {
-    let (mut outside, mut inside, mut depth) = (String::new(), String::new(), 0);
+/// `text` without what is in brackets.
+fn without_brackets(text: &str) -> String {
+    let (mut outside, mut depth) = (String::new(), 0);
     for c in text.chars() {
         match c {
             '(' | '[' | '【' => depth += 1,
             ')' | ']' | '】' => {
                 depth = i32::max(depth - 1, 0);
                 outside.push(' ');
-                inside.push(' ');
             }
             _ if depth == 0 => outside.push(c),
-            _ => inside.push(c),
+            _ => {}
         }
     }
-    text.contains(['(', '[', '【']).then_some((outside, inside))
+    outside
 }
 
 /// Which of the [`latin_words`] have nothing but a space, or a mark inside of names, before them.
@@ -761,7 +736,7 @@ mod tests {
     }
 
     #[test]
-    fn brackets_and_dots_do_not_make_two_people_of_one() {
+    fn brackets_are_searched_and_a_dot_can_be_inside_of_a_name() {
         let speakers = [
             ("r1", "S1", "サム・ジョーンズ"),
             ("r1", "S2", "リー・スミス"),
@@ -771,9 +746,10 @@ mod tests {
         check(
             &speakers,
             &[
-                ("鈴木（営業）", &["鈴木"]),
+                // One too many is better than the owner missing.
+                ("鈴木（営業）", &["鈴木", "田中 営業"]),
                 ("デザインチーム（鈴木、田中）", &["鈴木", "田中 営業"]),
-                ("鈴木（営業）、サム", &["鈴木", "サム・ジョーンズ"]),
+                ("鈴木（東京）、サム", &["鈴木", "サム・ジョーンズ"]),
             ],
         );
         let own =
@@ -792,6 +768,7 @@ mod tests {
             ("r1", "S1", "鈴木"),
             ("r1", "S2", "佐藤"),
             ("r1", "S3", "田中"),
+            ("r1", "S4", "高橋 花子"),
             ("r2", "S1", "山田 営業"),
         ];
         check(
@@ -801,7 +778,9 @@ mod tests {
                 ("田中チーム（鈴木、佐藤）", &["田中", "鈴木", "佐藤"]),
                 ("田中グループ（鈴木さん、佐藤）", &["田中", "鈴木", "佐藤"]),
                 ("田中 (with me)", &["田中", "self"]),
-                ("鈴木（営業）", &["鈴木"]),
+                ("田中チーム（花子）", &["田中", "高橋 花子"]),
+                ("田中 (self-review)", &["田中"]),
+                ("鈴木（東京）", &["鈴木"]),
             ],
         );
     }

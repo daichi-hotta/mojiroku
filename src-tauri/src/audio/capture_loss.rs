@@ -28,6 +28,9 @@ const MAX_GAP_SECS: f64 = 60.0;
 /// Go on filling gaps this long after the repair: blocks may still be on their way.
 const SETTLE_SECS: f64 = 1.0;
 
+/// The log says how loud the sound was in this time before a loss.
+const LOGGED_SECS: f64 = 0.02;
+
 /// Watch the samples for lost sound.
 struct LossDetector {
     rate: f64,
@@ -36,9 +39,9 @@ struct LossDetector {
     last_report: Option<u64>,
     /// Whether there was any sound since the last report.
     heard: bool,
-    /// Exact zeros up to now, and the sample before them.
+    /// Exact zeros up to now, and the `LOGGED_SECS` before them.
     zeros: u64,
-    before_zeros: f32,
+    recent: VecDeque<f32>,
     /// Where the holes of the last second ended.
     holes: VecDeque<u64>,
 }
@@ -51,9 +54,22 @@ impl LossDetector {
             last_report: None,
             heard: false,
             zeros: 0,
-            before_zeros: 0.0,
+            recent: VecDeque::new(),
             holes: VecDeque::new(),
         }
+    }
+
+    /// The last sample before the zeros.
+    fn before_zeros(&self) -> f32 {
+        self.recent.back().copied().unwrap_or_default()
+    }
+
+    /// Keep a sample that is not zero, and the zeros before it.
+    fn keep(&mut self, sample: f32) {
+        let size = (LOGGED_SECS * self.rate) as usize;
+        let zeros = std::iter::repeat_n(0.0, size.min(self.zeros as usize));
+        self.recent.extend(zeros.chain([sample]));
+        self.recent.drain(..self.recent.len().saturating_sub(size));
     }
 
     /// Take the next samples. True when the sound seems lost.
@@ -65,13 +81,13 @@ impl LossDetector {
                 continue;
             }
             if HOLE_SAMPLES.contains(&self.zeros)
-                && self.before_zeros.abs().max(sample.abs()) > CUT_LEVEL
+                && self.before_zeros().abs().max(sample.abs()) > CUT_LEVEL
             {
                 self.holes.push_back(self.position);
             }
             self.heard = true;
+            self.keep(sample);
             self.zeros = 0;
-            self.before_zeros = sample;
         }
         let second_ago = self.position.saturating_sub(self.rate as u64);
         while self.holes.front().is_some_and(|&end| end < second_ago) {
@@ -79,7 +95,7 @@ impl LossDetector {
         }
 
         let silent = self.zeros as f64 / self.rate;
-        let after = if self.before_zeros.abs() > CUT_LEVEL {
+        let after = if self.before_zeros().abs() > CUT_LEVEL {
             AFTER_CUT_SECS
         } else {
             AFTER_FADE_SECS
@@ -123,6 +139,16 @@ impl CaptureWatch {
             repairing: false,
             settling: 0,
         }
+    }
+
+    /// The loudest sample in the last 0.1, 1, 5 and 20 ms before the zeros, for the log.
+    #[cfg(target_os = "macos")]
+    pub fn before_zeros(&self) -> [f32; 4] {
+        [0.0001, 0.001, 0.005, LOGGED_SECS].map(|secs| {
+            let samples = self.loss.recent.iter().rev();
+            let last = samples.take((secs * self.loss.rate) as usize);
+            last.fold(0.0, |loudest: f32, sample| loudest.max(sample.abs()))
+        })
     }
 
     /// Call this before the capture is set up again.
