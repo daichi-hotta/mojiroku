@@ -218,7 +218,7 @@ export const ja: PrivacyPolicyCopy = {
       {
         host: "選んだフォルダの同期サービス（iCloud Drive など）",
         when: "議事録を保存するフォルダやバックアップの保存先として、同期サービスの対象になっているフォルダを選んだとき",
-        what: "そのフォルダに保存した議事録のファイル（タイトル、日付、長さ、録音の種類、タグ、話者名、議事録・要約、文字起こし）。バックアップの場合は、録音に関するデータベースの内容すべて（メモ、参加者の名前、声の特徴量を含む）と、含めることを選んだ音声。mojiroku はフォルダに保存するのみで、外部への送信は同期サービス側が行います",
+        what: "そのフォルダに保存した議事録のファイル（タイトル、日付、長さ、録音の種類、タグ、話者名、議事録・要約、文字起こし）。バックアップの場合は、録音に関するデータベースの内容すべて（メモ、参加者の名前、声の特徴量を含む）、設定の「用語」と要約テンプレート、含めることを選んだ音声。mojiroku はフォルダに保存するのみで、外部への送信は同期サービス側が行います",
         trigger: "設定でフォルダを選んだとき（以降は議事録を作るたび、または内容が変わったときに自動）と、履歴で録音を選んでフォルダに保存したとき。バックアップは作るたび",
       },
       {
@@ -392,7 +392,7 @@ export const ja: PrivacyPolicyCopy = {
         ],
       },
       "**未成年の利用**：13歳未満の方の利用は想定しておらず、意図的に情報を取得することはありません。",
-      "**国外への移転**：本ポリシーに記載した通信先（Cloudflare・GitHub・Google・Anthropic・OpenAI・Hugging Face・Slack・Notion）と、Windows 版を配布する Microsoft はいずれも日本国外の事業者であり、それぞれの国の制度と各社のポリシーに従って取り扱われます。ほかの AI アプリを接続した場合の提供元と、議事録を保存するフォルダの同期サービスについては、それぞれのポリシーをご確認ください。",
+      "**国外への移転**：本ポリシーに記載した通信先（Cloudflare・GitHub・Google・Anthropic・OpenAI・Hugging Face・Slack・Notion）と、Windows 版を配布する Microsoft はいずれも日本国外の事業者であり、それぞれの国の制度と各社のポリシーに従って取り扱われます。ほかの AI アプリを接続した場合の提供元と、議事録を保存するフォルダやバックアップの保存先の同期サービスについては、それぞれのポリシーをご確認ください。",
       "**準拠法**：本ポリシーは日本法に従って解釈されます。",
     ],
   },
@@ -409,7 +409,7 @@ export const ja: PrivacyPolicyCopy = {
       "**音声入力**：バージョン 0.15.0 から使えます（初期設定はオフ）。キーを1つだけ押して使う設定では、そのキーに気づくために、オンにしている間、キーボードの入力の通知を Windows から受け取ります。使うのは、設定したキーと Ctrl・Alt・Shift・Windows キーが押されているかどうか、そしてほかのキーやマウスのボタン、ホイールが操作された時刻だけです。どのキーを押したかは保存も送信もしません。文章の挿入には Windows のクリップボードを使用します。履歴の扱いは Mac 版と同じです。パスワードの入力欄かどうかは、使用中のアプリが Windows のアクセシビリティ機能に伝える情報で判断します。パスワードの入力欄だと分かったときと、アプリから答えが得られないときは、履歴に保存しません。ただし、パスワードの入力欄であることを伝えないアプリでは見分けられず、履歴に残ることがあります。",
       "**フィードバックフォーム**：アプリと Windows のバージョンが URL パラメータとして事前入力されます。",
       "**Microsoft Store 経由で届く情報**：アプリ自体からクラッシュレポートを送信する仕組みはありませんが、Microsoft Store の管理画面（Partner Center）を通じて、ダウンロード数や、アプリが異常終了した回数・日時・機種・Windows のバージョンなどの統計・障害情報を確認できる場合があります。また、Windows の設定でオプションの診断データの送信をオンにしていると、アプリが異常終了したときに、Windows がメモリの内容を Microsoft へ送信することがあります。その中には、アプリが扱っていた情報の一部が含まれる可能性があります。これは、データを端末内にのみ保存し外部へ送信しないという本ページの説明の例外です。Windows Insider Program のプレビュー版 Windows では、この内容を含む解析用のファイル（CAB ファイル）が Microsoft から当方に提供されることもありますが、当方はダウンロードしません。Microsoft によるデータの取り扱いは、Microsoft のプライバシーに関する声明に従います。",
-      "**すべて削除する場合**：議事録を保存するフォルダを選んでいた場合は、設定でその場所を確認し、保存されたファイルを削除してください（以前に選んだフォルダにもファイルが残っています）。アプリ内で各連携を解除し API キーを削除したあと、アプリをアンインストールしてください。AI モデルはアンインストール時に削除されますが、録音や議事録は残るため、上記の保存先フォルダーも手動で削除してください。アプリから削除できなかったトークンや API キーがある場合は、Windows の「資格情報マネージャー」を開き、「Windows 資格情報」から、名前に `com.daichihotta.mojiroku` を含む項目を削除してください。",
+      "**すべて削除する場合**：議事録を保存するフォルダを選んでいた場合は、設定でその場所を確認し、保存されたファイルを削除してください（以前に選んだフォルダにもファイルが残っています）。アプリ内で各連携を解除し API キーを削除したあと、アプリをアンインストールしてください。AI モデルはアンインストール時に削除されますが、録音や議事録は残るため、上記の保存先フォルダーも手動で削除してください。アプリから削除できなかったトークンや API キーがある場合は、Windows の「資格情報マネージャー」を開き、「Windows 資格情報」から、名前に `com.daichihotta.mojiroku` を含む項目を削除してください。バックアップを作った場合は、保存先にある「mojiroku」と日付が付いたフォルダも削除してください。バックアップの保存先はアプリに記録されません。",
     ],
   },
   website: {
@@ -565,7 +565,7 @@ export const en: PrivacyPolicyCopy = {
       {
         host: "The service that syncs a folder you choose (such as iCloud Drive)",
         when: "When you choose a folder for minutes, or a place for a backup, that such a service syncs",
-        what: "The files with the minutes saved there: the title, the date, the length, the kind of recording, the tags, speaker names, minutes and summaries, and the transcript. For a backup, everything the database holds about your recordings, including notes, the names of participants and the voice embeddings, and the audio if you include it. mojiroku only saves them in the folder; the service sends them on",
+        what: "The files with the minutes saved there: the title, the date, the length, the kind of recording, the tags, speaker names, minutes and summaries, and the transcript. For a backup, everything the database holds about your recordings, including notes, the names of participants and the voice embeddings, the terms and the summary templates from Settings, and the audio if you include it. mojiroku only saves them in the folder; the service sends them on",
         trigger: "Once you choose the folder; from then on automatically, whenever minutes are made or their content changes, and each time you save selected recordings to the folder from the history. For a backup, each time you make one",
       },
       {
@@ -741,7 +741,7 @@ export const en: PrivacyPolicyCopy = {
         ],
       },
       "**Minors**: mojiroku is not intended for children under 13, and we do not knowingly collect their information.",
-      "**Transfers outside Japan**: every destination listed in this policy (Cloudflare, GitHub, Google, Anthropic, OpenAI, Hugging Face, Slack, Notion), and Microsoft, which distributes the Windows version, is a company outside Japan, and handles data under the laws of its country and its own policy. If you connect another AI app, see the policy of that app for its provider. For the service that syncs a folder you chose for minutes, see the policy of that service.",
+      "**Transfers outside Japan**: every destination listed in this policy (Cloudflare, GitHub, Google, Anthropic, OpenAI, Hugging Face, Slack, Notion), and Microsoft, which distributes the Windows version, is a company outside Japan, and handles data under the laws of its country and its own policy. If you connect another AI app, see the policy of that app for its provider. For the service that syncs a folder you chose for minutes or for a backup, see the policy of that service.",
       "**Governing law**: this policy is interpreted under the laws of Japan.",
     ],
   },
@@ -758,7 +758,7 @@ export const en: PrivacyPolicyCopy = {
       "**Dictation** is available from version 0.15.0 (off by default). If you dictate with one key alone, Windows tells the app about keyboard input while dictation is on, so that it notices that key. The app uses only whether the key you chose and the Ctrl, Alt, Shift and Windows keys are down, and when another key, a mouse button or the wheel was used. It neither saves nor sends which keys you press. The text is put in through the Windows clipboard. The history works as on the Mac. Whether a password field is in use is judged by what the app in front tells the accessibility features of Windows. If it is a password field, or if the app gives no answer, nothing is saved in the history. An app that does not say that its field is for a password cannot be recognized, and the text may then stay in the history.",
       "**Feedback form**: the versions of the app and of Windows are pre-filled as URL parameters.",
       "**What reaches us through the Microsoft Store**: the app itself has no mechanism to send crash reports. In the Store's developer dashboard (Partner Center), however, we may see statistics and failure reports, such as the number of downloads, and how often and when the app crashed, on which device model and which version of Windows. If optional diagnostic data is turned on in the Windows settings, Windows may also send the contents of memory to Microsoft when the app crashes, and these may include part of the information the app was handling. This is an exception to the statements on this page that data is stored only on your device and sent to no server. On preview versions of Windows from the Windows Insider Program, Microsoft may offer us a file for analysis with these contents (a CAB file). We do not download it. How Microsoft handles data is governed by the Microsoft Privacy Statement.",
-      "**To remove everything**: if you chose a folder for minutes, look it up in Settings and delete the files saved there, and those in folders you chose before. Disconnect each integration and delete your API keys in the app, then uninstall it. The AI models are removed with it, but recordings and minutes stay, so delete the folder named above as well. If a token or API key could not be deleted in the app, open Credential Manager in Windows and, under Windows Credentials, delete the entries whose name contains `com.daichihotta.mojiroku`.",
+      "**To remove everything**: if you chose a folder for minutes, look it up in Settings and delete the files saved there, and those in folders you chose before. Disconnect each integration and delete your API keys in the app, then uninstall it. The AI models are removed with it, but recordings and minutes stay, so delete the folder named above as well. If a token or API key could not be deleted in the app, open Credential Manager in Windows and, under Windows Credentials, delete the entries whose name contains `com.daichihotta.mojiroku`. If you made backups, delete those folders too: their names are “mojiroku” and a date. The app does not remember where you put them.",
     ],
   },
   website: {
