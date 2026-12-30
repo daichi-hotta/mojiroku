@@ -1179,8 +1179,10 @@ impl SqliteStore {
         let mut named = Vec::new();
         if table_exists(&conn, "speakers")? {
             let mut speakers = conn.prepare(
-                "SELECT recording_id, speaker_id, display_name FROM speakers
-                 WHERE display_name IS NOT NULL",
+                "SELECT p.recording_id, p.speaker_id, p.display_name FROM speakers p
+                 JOIN recordings r ON r.id = p.recording_id
+                 WHERE p.display_name IS NOT NULL
+                 ORDER BY r.created_at DESC, r.id DESC, p.speaker_id",
             )?;
             let row = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get(2)?));
             named = speakers

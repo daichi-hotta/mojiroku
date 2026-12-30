@@ -31,7 +31,7 @@ const checklist = (items: OpenActionItem[], lang: Lang) =>
   items
     .map((a) => {
       const from = [a.assignee, a.due, titleOf(a, lang)].filter(Boolean).join(" · ");
-      return `- [ ] ${a.text.replace(/\s+/g, " ")} (${from})`;
+      return `- [ ] ${`${a.text} (${from})`.replace(/\s+/g, " ")}`;
     })
     .join("\n");
 
@@ -53,6 +53,7 @@ export function OpenTodos({
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [showAll, setShowAll] = useState(false);
   const [chosenOwner, setChosenOwner] = useState(getTodoOwner);
+  const [showUnsure, setShowUnsure] = useState(false);
   const load = () =>
     source()
       .then(setItems)
@@ -104,7 +105,10 @@ export function OpenTodos({
   const spelling = new Map(names.reverse().map((name) => [personKey(name), name]));
   const owners = [...spelling.values()].sort((a, b) => a.localeCompare(b, lang));
   const owner = heading === undefined && chosenOwner !== null ? (spelling.get(personKey(chosenOwner)) ?? null) : null;
-  const listed = owner === null ? items : items.filter((a) => a.people.some((name) => name === "everyone" || personKey(name) === personKey(owner)));
+  // Where the minutes name nobody who is known, it can still be the chosen person, for example under an old name.
+  const unsure = owner === null ? [] : items.filter((a) => a.people.length === 0);
+  const ofOwner = (a: OpenActionItem) => a.people.some((name) => name === "everyone" || personKey(name) === personKey(owner ?? ""));
+  const listed = owner === null ? items : [...items.filter(ofOwner), ...(showUnsure ? unsure : [])];
   const shown = showAll ? listed : listed.slice(0, FIRST_ROWS);
   const open = listed.filter((a) => !done.has(keyOf(a)));
   const count = !error && <span className="font-normal text-muted tnum">{open.length}</span>;
@@ -123,6 +127,7 @@ export function OpenTodos({
             onChange={(e) => {
               setChosenOwner(e.target.value || null);
               setTodoOwner(e.target.value || null);
+              setShowUnsure(false);
             }}
             className={cx(
               "max-w-[180px] appearance-none truncate rounded-full border py-1 pl-3 pr-7 text-[12px] transition-colors",
@@ -201,6 +206,17 @@ export function OpenTodos({
             </li>
           )}
         </ul>
+      )}
+      {!error && !showUnsure && unsure.length > 0 && (
+        <button
+          onClick={() => {
+            setShowUnsure(true);
+            setShowAll(true);
+          }}
+          className="mt-2 px-1 text-[12px] text-sub hover:text-ink"
+        >
+          {t.home.todosUnsure(unsure.length)}
+        </button>
       )}
     </section>
   );

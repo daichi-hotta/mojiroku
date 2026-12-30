@@ -90,6 +90,7 @@ const en: Dict = {
     todosOfAll: "Everyone",
     todosOfMe: "Me",
     noTodosOfOne: "This person has no open to-dos.",
+    todosUnsure: (n: number) => `Show ${n} more without a clear owner`,
     copyTodos: "Copy the to-dos",
     todosCopied: "Copied the to-dos",
     recordOnly: {

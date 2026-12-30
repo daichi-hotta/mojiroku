@@ -85,6 +85,7 @@ const ja = {
     todosOfAll: "全員",
     todosOfMe: "自分",
     noTodosOfOne: "この人の未完了のやることはありません。",
+    todosUnsure: (n: number) => `担当者がはっきりしない ${n} 件も表示`,
     copyTodos: "やることをコピー",
     todosCopied: "やることをコピーしました",
     recordOnly: {

@@ -1,7 +1,7 @@
 //! Whom the owner of a to-do means. Minutes write it as free text: 「田中部長とさとう」, "Kim and/or the R&D
 //! team". No rule can part that into people, so nothing is parted: the user and everybody whom the user gave
-//! a name are looked for in it. Text that can mean two of them is found for both, because a to-do too many
-//! can be seen in the list, and a missing one cannot.
+//! a name are looked for in it. Text that can mean two of them is found for both. Whoever is not found here is
+//! not lost: Home offers the to-dos without anybody below the list of each person.
 use crate::merge::SELF_SPEAKER_ID;
 use crate::store::participant::{name_key, person_key};
 use std::collections::HashSet;
@@ -11,14 +11,18 @@ const SELF_WORDS: [&str; 3] = ["自分", "Me", SELF];
 const SELF: &str = "self";
 
 /// What the minutes call all of them, and what [`Owners::people`] does.
-const EVERYONE_WORDS: [&str; 14] = [
+const EVERYONE_WORDS: [&str; 21] = [
     "全員",
     "全メンバー",
     "皆",
     "みんな",
-    "みな",
+    "みなさん",
+    "みなさま",
     "各自",
+    "一同",
     "参加者",
+    "出席者",
+    "全社員",
     "メンバー",
     "チーム",
     "Everyone",
@@ -26,8 +30,37 @@ const EVERYONE_WORDS: [&str; 14] = [
     "All",
     "Team",
     "Members",
+    "Participants",
+    "Attendees",
+    "Both",
 ];
 const EVERYONE: &str = "everyone";
+
+/// What can stand after a name without being a part of it. [`HONORIFICS`] can also be saved with the name.
+const TITLES: [&str; 17] = [
+    "部長",
+    "課長",
+    "係長",
+    "社長",
+    "会長",
+    "専務",
+    "常務",
+    "主任",
+    "教授",
+    "先生",
+    "殿",
+    "君",
+    "マネージャー",
+    "マネジャー",
+    "リーダー",
+    "ディレクター",
+    "エンジニア",
+];
+const HONORIFICS: [&str; 6] = ["さん", "さま", "様", "氏", "くん", "ちゃん"];
+/// What can go on in hiragana after a name in hiragana: 「さくらとレオ」, but not 「まりこ」 for 「まり」.
+const PARTICLES: [&str; 5] = ["と", "や", "が", "の", "は"];
+/// Words in a name that others have too.
+const LATIN_TITLES: [&str; 6] = ["dr", "mr", "mrs", "ms", "prof", "san"];
 
 /// The people who can own a to-do.
 pub(crate) struct Owners(Vec<Person>);
@@ -83,6 +116,11 @@ impl Owners {
     /// Everybody whom `owner` can mean in the minutes of `recording`, each once: the user as `self`, a team as
     /// `everyone`, others by name.
     pub(crate) fn people(&self, owner: &str, recording: &str) -> Vec<String> {
+        let key = person_key(owner);
+        let is_named = |p: &&Person| p.key == key && p.recordings.contains(recording);
+        if let Some(person) = self.0.iter().find(is_named) {
+            return vec![person.shown.clone()];
+        }
         let text = name_key(owner);
         let chars: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
         let words = latin_words(&text);
@@ -93,7 +131,9 @@ impl Owners {
         found
     }
 
-    /// The longest name at each place, and of names as long as each other those of the same recording.
+    /// The longest name at each place, and of names as long as each other those of the same recording. A longer
+    /// one from another recording does not hide somebody of this one: with "Sam" and "Lee" here, "Sam, Lee" is
+    /// not only the "Sam Lee" of last week.
     /// `matched` gives the length of the name at a place, and whether it is all of it.
     fn find(
         &self,
@@ -114,9 +154,17 @@ impl Owners {
                 })
                 .collect();
             let best = ranked.iter().map(|(rank, _)| *rank).max();
-            let names = ranked.iter().filter(|(rank, _)| Some(*rank) == best);
+            let best_here = ranked.iter().map(|(rank, _)| *rank);
+            let best_here = best_here.filter(|(_, _, is_all_here)| *is_all_here).max();
+            let names = ranked
+                .iter()
+                .filter(|(rank, _)| Some(*rank) == best || Some(*rank) == best_here);
             found.extend(names.map(|(_, name)| (*name).clone()));
-            at += best.map_or(1, |(length, ..)| length);
+            at += match (best, best_here) {
+                (Some((_, false, _)), Some((length, ..))) => length,
+                (Some((length, ..)), _) => length,
+                (None, _) => 1,
+            };
         }
         found
     }
@@ -124,7 +172,21 @@ impl Owners {
 
 impl Person {
     fn new(name: &str, shown: &str) -> Self {
+        // 「さくら（営業）」 and 「さとうさん」 are in the minutes without the addition too.
         let text = name_key(name);
+        let bare = text
+            .split(['(', '[', '【'])
+            .next()
+            .unwrap_or_default()
+            .trim();
+        let bare = HONORIFICS.iter().fold(bare, |n, h| {
+            n.strip_suffix(h).filter(|n| !n.is_empty()).unwrap_or(n)
+        });
+        let text = if bare.is_empty() || shown == EVERYONE {
+            &text
+        } else {
+            bare
+        };
         let is_japanese = |part: &Vec<char>| part.iter().any(|c| is_japanese(*c));
         let chars = |part: &str| part.chars().collect::<Vec<char>>();
         let parts = text.split(|c: char| c.is_whitespace() || c == '・');
@@ -135,7 +197,7 @@ impl Person {
                 .filter(is_japanese)
                 .unwrap_or_default(),
             parts: parts.map(chars).filter(is_japanese).collect(),
-            words: latin_words(&text),
+            words: latin_words(text),
             recordings: HashSet::new(),
         }
     }
@@ -147,7 +209,7 @@ impl Person {
             return None;
         }
         let has =
-            |name: &[char]| text[at..].starts_with(name) && stands_alone(text, at, name.len());
+            |name: &[char]| text[at..].starts_with(name) && self.stands_alone(text, at, name.len());
         if has(&self.whole) {
             return Some((self.whole.len(), true));
         }
@@ -156,7 +218,8 @@ impl Person {
         }
         let both = self.whole.iter().zip(&text[at..]);
         let common = both.take_while(|(a, b)| a == b && is_kanji(**a)).count();
-        let is_family_name = self.parts.len() == 1 && common > 0 && stands_alone(text, at, common);
+        let is_family_name =
+            self.parts.len() == 1 && common > 0 && self.stands_alone(text, at, common);
         is_family_name.then_some((common, false))
     }
 
@@ -166,20 +229,41 @@ impl Person {
             return Some((self.words.len(), self.whole.is_empty()));
         }
         // Not the "J" of "J. Smith".
-        let is_word = self.words.contains(&text[at]) && text[at].chars().count() > 1;
+        let word = &text[at];
+        let is_word = self.words.contains(word)
+            && word.chars().count() > 1
+            && !LATIN_TITLES.contains(&word.as_str());
         is_word.then_some((1, false))
     }
-}
 
-/// Whether the name at `at` is not a piece of another one: 「林」 in 「小林」 or 「林田」, 「キム」 in 「キムラ」. A
-/// longer name in kanji can have a title beside it: 「佐藤部長」.
-fn stands_alone(text: &[char], at: usize, length: usize) -> bool {
-    let before = at.checked_sub(1).map(|i| text[i]);
-    let after = text.get(at + length).copied();
-    let goes_on = |c: char, beside: Option<char>| {
-        beside.is_some_and(|b| is_katakana(c) && is_katakana(b) || length == 1 && is_kanji(b))
-    };
-    !goes_on(text[at], before) && !goes_on(text[at + length - 1], after)
+    /// Whether the name at `at` is not a piece of another one: 「林」 in 「小林」 or 「林田」, 「久保」 in 「大久保」,
+    /// 「キム」 in 「キムラ」. A longer name in kanji can have any word after it: 「佐藤本部長」. A team can have any
+    /// word before it: 「デザインチーム」.
+    fn stands_alone(&self, text: &[char], at: usize, length: usize) -> bool {
+        let is_begun = at.checked_sub(1).is_some_and(|i| {
+            let (before, first) = (text[i], text[at]);
+            is_kanji(before) && is_kanji(first) || is_katakana(before) && is_katakana(first)
+        });
+        if is_begun && self.shown != EVERYONE {
+            return false;
+        }
+        let rest: String = text[at + length..].iter().collect();
+        let mut titles = TITLES.iter().chain(&HONORIFICS);
+        let Some(after) = rest
+            .chars()
+            .next()
+            .filter(|_| !titles.any(|t| rest.starts_with(t)))
+        else {
+            return true;
+        };
+        let last = text[at + length - 1];
+        let goes_on = is_katakana(last) && is_katakana(after)
+            || length == 1 && is_kanji(after)
+            || is_hiragana(last)
+                && is_hiragana(after)
+                && !PARTICLES.iter().any(|p| rest.starts_with(p));
+        !goes_on
+    }
 }
 
 fn latin_words(text: &str) -> Vec<String> {
@@ -188,7 +272,11 @@ fn latin_words(text: &str) -> Vec<String> {
 }
 
 fn is_japanese(c: char) -> bool {
-    is_kanji(c) || is_katakana(c) || ('ぁ'..='ゖ').contains(&c)
+    is_kanji(c) || is_katakana(c) || is_hiragana(c)
+}
+
+fn is_hiragana(c: char) -> bool {
+    ('ぁ'..='ゖ').contains(&c)
 }
 
 fn is_kanji(c: char) -> bool {
@@ -230,7 +318,13 @@ mod tests {
                 ("全員", &["everyone"]),
                 ("参加者全員", &["everyone"]),
                 ("皆さん", &["everyone"]),
+                ("皆様", &["everyone"]),
+                ("みなさん", &["everyone"]),
                 ("皆川さん", &[]),
+                ("みなみさん", &[]),
+                ("デザインチーム", &["everyone"]),
+                ("プロジェクトメンバー", &["everyone"]),
+                ("Participants", &["everyone"]),
                 ("各自", &["everyone"]),
                 ("The whole team", &["everyone"]),
                 ("Allen", &[]),
@@ -271,7 +365,10 @@ mod tests {
                 ("Kimberly", &[]),
                 ("スミス・田中", &["J・スミス", "田中一郎"]),
                 ("ゴールドスミス", &[]),
+                ("スミスマネージャー", &["J・スミス"]),
                 ("林さん", &["林 太郎"]),
+                ("林部長", &["林 太郎"]),
+                ("林様", &["林 太郎"]),
                 ("小林", &[]),
                 ("林田", &[]),
                 ("佐々木", &["佐々木"]),
@@ -306,6 +403,21 @@ mod tests {
                 ("自分", &["self"]),
             ],
         );
+        // A longer name from elsewhere does not hide the people of this recording.
+        let speakers = [
+            ("r1", "S1", "Sam"),
+            ("r1", "S2", "Lee"),
+            ("r1", "S3", "田中"),
+            ("r2", "S1", "Sam Lee"),
+            ("r2", "S2", "田中さん"),
+        ];
+        check(
+            &speakers,
+            &[
+                ("Sam, Lee", &["Sam Lee", "Sam", "Lee"]),
+                ("田中さん", &["田中"]),
+            ],
+        );
         // One person in two spellings.
         let speakers = [("r2", "S1", "佐藤花子"), ("r1", "S1", "佐藤 花子")];
         check(
@@ -318,5 +430,33 @@ mod tests {
             ("r1", "S1", "佐藤一郎"),
         ];
         check(&speakers, &[("佐藤さん", &["self", "佐藤一郎"])]);
+    }
+
+    #[test]
+    fn additions_to_a_name_mean_nobody() {
+        let speakers = [
+            ("r1", "S1", "Dr. Kim"),
+            ("r1", "S2", "Ann (Sales)"),
+            ("r1", "S3", "さとうさん"),
+            ("r1", "S4", "佐藤 花子（営業）"),
+            ("r1", "S5", "久保"),
+            ("r1", "S6", "まり"),
+            ("r1", "S7", "みな"),
+        ];
+        check(
+            &speakers,
+            &[
+                ("Dr. Lee", &[]),
+                ("Dr. Kim", &["Dr. Kim"]),
+                ("Sales team", &["everyone"]),
+                ("Ann", &["Ann (Sales)"]),
+                ("さとう", &["さとうさん"]),
+                ("花子", &["佐藤 花子（営業）"]),
+                ("大久保さん", &[]),
+                ("久保さん", &["久保"]),
+                ("まりこさん", &[]),
+                ("まりとみな", &["まり", "みな"]),
+            ],
+        );
     }
 }

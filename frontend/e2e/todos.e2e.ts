@@ -17,7 +17,13 @@ test("the chosen person stays, and only open to-dos are copied", async ({ page }
   await owner.selectOption("Me");
   expect(await copied()).toBe("- [ ] Follow-up 1 (Me, SAM · Interview notes)\n- [ ] Follow-up 3 (Everyone · Interview notes)");
 
+  // The minutes do not say whose the others are.
+  await main.getByRole("button", { name: "Show 4 more without a clear owner" }).click();
+  await expect(main.getByRole("checkbox", { name: "Follow-up 2" })).toBeVisible();
+  expect((await copied()).split("\n")).toHaveLength(6);
+
   await owner.selectOption("Sam");
+  await expect(main.getByRole("checkbox", { name: "Follow-up 2" })).toHaveCount(0);
   await page.reload();
   await expect(main.getByRole("heading", { name: "To-dos 3" })).toBeVisible();
   expect((await copied()).split("\n")).toContain("- [ ] Run the release checklist (Sam · 2026-12-11 · Weekly product sync)");

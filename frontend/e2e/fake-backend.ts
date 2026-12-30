@@ -158,6 +158,7 @@ function seed() {
   // `?manytodos=1`: the interview has six more open to-dos, so Home hides some (#343). Two people share the
   // first one, and the owner of the second one is a speaker without a name, and the third one is for everyone.
   if (urlFlag("manytodos")) {
+    recordings[0].speakers[1].display_name = "Sam";
     const items = [1, 2, 3, 4, 5, 6].map((n) => ({ text: `Follow-up ${n}`, assignee: ["Me, SAM", "Speaker 2", "Everyone"][n - 1] ?? null, due: null }));
     recordings[1].summaries.push({ ...structuredClone(SUMMARY), action_items: items });
   }
@@ -425,9 +426,12 @@ export function createHandlers(): Record<string, Handler> {
   let templates: CustomTemplate[] = [{ id: "tpl-1", name: "1:1 notes", prompt: "List what each person committed to." }];
   let templateSeq = 1;
   const newJob = (recordingId: string) => ({ recording_id: recordingId, job_id: `job-${++db.seq}` });
-  // As `owners` in the core, for the owners in this data.
-  const people = (owner: string | null) =>
-    (owner?.split(", ") ?? []).filter((name) => !/^Speaker \d/.test(name)).map((name) => (({ Me: "self", Everyone: "everyone" })[name] ?? name));
+  // As `owners` in the core, for the owners in this data: only speakers with a name count.
+  const people = (owner: string | null) => {
+    const named = db.recordings.flatMap((d) => d.speakers.flatMap((s) => s.display_name ?? []));
+    const known = new Map([["me", "self"], ["everyone", "everyone"], ...named.map((name) => [name.toLowerCase(), name] as const)]);
+    return (owner?.split(", ") ?? []).flatMap((name) => known.get(name.toLowerCase()) ?? []);
+  };
   const openItems = () =>
     db.recordings.flatMap((d) =>
       d.summaries.flatMap((s) =>

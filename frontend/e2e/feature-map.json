@@ -1619,6 +1619,17 @@
       "absent": ["main >> role=checkbox[name=\"Follow-up 2\"]", "main >> role=button[name=\"Show 2 more\"]"]
     },
     {
+      "id": "home.todos-unsure",
+      "screen": "home-many-todos",
+      "action": "Below the to-dos of one person, show those without a clear owner",
+      "steps": [
+        { "select": "main >> role=combobox[name=\"Filter by person\"]", "value": "Sam" },
+        { "click": "main >> role=button[name=\"Show 4 more without a clear owner\"]" }
+      ],
+      "commands": [],
+      "expect": ["main >> role=checkbox[name=\"Follow-up 1\"]", "main >> role=checkbox[name=\"Follow-up 2\"]"]
+    },
+    {
       "id": "home.copy-todos",
       "screen": "home",
       "action": "Copy the open to-dos of Home as a checklist",
