@@ -106,7 +106,7 @@ export const ja: PrivacyPolicyCopy = {
       "mojiroku が扱うデータと、端末の外へ送信される場面をすべて明記しています。録音・文字起こし・要約は、初期設定ではお使いの Mac 内にのみ保存されます。",
   },
   title: "プライバシーポリシー",
-  updated: "最終更新：2026年12月29日",
+  updated: "最終更新：2026年12月30日",
   lead: [
     "mojiroku は、録音・文字起こし・要約をすべて Mac 内で完結させるデスクトップアプリです。個人が開発・運営しています（以下「当方」）。",
     "そもそもサーバー側で受け取る仕組みを設けていないため、会議の音声や文字起こし、要約がアプリから当方へ自動で送信されることはありません。",
@@ -139,7 +139,7 @@ export const ja: PrivacyPolicyCopy = {
       "設定でフォルダを選ぶと、議事録を作るたびに、タイトル・日付・長さ・録音の種類（マイク、会議、ファイル）・タグ・議事録・要約と文字起こし（話者名を含む）を Markdown ファイルとしてそのフォルダに保存し、内容が変わると更新します。履歴で録音を選んで、これまでの議事録を保存することもできます。初期設定ではどこにも保存しません。iCloud Drive などで同期しているフォルダを選ぶと、ファイルはその同期サービスにも送られます。",
       "音声入力（他アプリへ音声で入力する機能）では、入力した文章・日時・入力先アプリ名・音声を履歴として Mac 内にのみ保存します。音声は3日経過すると自動削除されます（その時点でアプリが起動していない場合は、次回起動時に削除されます）。文章は手動で削除するまで残ります。履歴の保存は音声入力の設定からオフにでき、パスワード入力中であると macOS から通知されている間は保存しません。",
       "音声入力で文章を挿入する際、macOS のクリップボードを使用します。",
-      "設定の「バックアップを作る」を押すと、選んだ場所にフォルダを作り、録音に関するデータベースの内容（文字起こし、翻訳、議事録・要約、メモ、タグ、参加者と話者の名前、声の特徴量、話者ライブラリなど）をコピーします。音声を含めるかどうかも選べます。音声入力の履歴、設定、API キーと連携トークンは含みません。バックアップは暗号化しないため、その場所を開ける人は中身を読めます。iCloud Drive などで同期しているフォルダを選ぶと、コピーはその同期サービスにも送られます。",
+      "設定の「バックアップを作る」を押すと、選んだ場所にフォルダを作り、録音に関するデータベースの内容（文字起こし、翻訳、議事録・要約、メモ、タグ、参加者と話者の名前、声の特徴量、話者ライブラリなど）と、設定の「用語」、要約テンプレートをコピーします。音声を含めるかどうかも選べます。音声入力の履歴、そのほかの設定、API キーと連携トークンは含みません。バックアップは暗号化しないため、その場所を開ける人は中身を読めます。iCloud Drive などで同期しているフォルダを選ぶと、コピーはその同期サービスにも送られます。",
       "アプリが自動でバックアップやクラウド同期を行うことはありません（Time Machine や iCloud の対象になるかどうかは macOS の設定に従います）。",
     ],
   },
@@ -218,7 +218,7 @@ export const ja: PrivacyPolicyCopy = {
       {
         host: "選んだフォルダの同期サービス（iCloud Drive など）",
         when: "議事録を保存するフォルダやバックアップの保存先として、同期サービスの対象になっているフォルダを選んだとき",
-        what: "そのフォルダに保存した議事録のファイル（タイトル、日付、長さ、録音の種類、タグ、話者名、議事録・要約、文字起こし）。バックアップの場合は、録音に関するデータベースの内容すべて（メモ、参加者の名前、声の特徴量を含む）と、含めることを選んだ音声。mojiroku はフォルダに保存するのみで、外部への送信は同期サービス側が行います",
+        what: "そのフォルダに保存した議事録のファイル（タイトル、日付、長さ、録音の種類、タグ、話者名、議事録・要約、文字起こし）。バックアップの場合は、録音に関するデータベースの内容すべて（メモ、参加者の名前、声の特徴量を含む）、設定の「用語」、要約テンプレートと、含めることを選んだ音声。mojiroku はフォルダに保存するのみで、外部への送信は同期サービス側が行います",
         trigger: "設定でフォルダを選んだとき（以降は議事録を作るたび、または内容が変わったときに自動）と、履歴で録音を選んでフォルダに保存したとき。バックアップは作るたび",
       },
       {
@@ -352,7 +352,7 @@ export const ja: PrivacyPolicyCopy = {
       "アプリのデータは端末内にあるため、手元で削除できます。ただしアプリ本体を消すだけでは残るデータがあるため、以下の手順で削除してください。書き出し・連携・フォルダの同期などで外部のサービスに渡ったデータは、手元で削除しても残ることがあります。それぞれのサービスでも削除してください。",
     ],
     bullets: [
-      "**個別の録音・議事録**：アプリの履歴から削除できます。音声ファイル・文字起こし・要約・メモ・タグ・話者・声の特徴量がまとめて消えます。文字起こしや議事録を残して、音声だけを削除することもできます。議事録を保存するフォルダを選んでいる場合、そこに保存したファイルは残るため、Finder などで削除してください。以前に作ったバックアップの中にも残ります。",
+      "**個別の録音・議事録**：アプリの履歴から削除できます。音声ファイル・文字起こし・要約・メモ・タグ・話者・声の特徴量がまとめて消えます。文字起こしや議事録を残して、音声だけを削除することもできます。議事録を保存するフォルダを選んでいる場合、そこに保存したファイルは残るため、Finder などで削除してください。以前に作ったバックアップの中にも残ります。録音の一部だけを消した場合も、消した部分は、以前に作ったバックアップの中に残ります。",
       "**音声入力の履歴**：アプリの音声入力ページから、1件ずつ、または一括で削除できます。文章と音声が同時に消えます。",
       "**連携トークンと API キー**：アプリの「連携を解除」や設定画面から削除できます。なお、これは端末に保存されたトークンを削除するのみで、Slack・Notion・Google 側の認可自体は取り消されません。各サービスの設定画面から別途取り消してください。",
       `**すべてのデータを消す場合**：①アプリ内で各連携を解除し API キーを削除 → ②アプリ本体を削除 → ③ \`${APP_DIR}\` と \`${OLD_APP_DIR}\` のうち存在するものを削除（\`com.daichihotta.mojiroku.unused\` で始まるフォルダがあれば、あわせて削除）の順に進めてください。②と③だけではキーチェーンの項目が残ります。アプリから削除できない場合は、macOS の「キーチェーンアクセス」で \`com.daichihotta.mojiroku\` と \`com.daichi0812.mojiroku\` を検索し、見つかった項目を削除してください。議事録を保存するフォルダを選んでいた場合は、そこに保存されたファイルも削除してください。③のあとではどのフォルダかをアプリで確かめられなくなるため、先に設定で確認してください。設定に表示されるのは今のフォルダだけです。以前に選んだフォルダにも、保存したファイルが残っています。バックアップを作った場合は、保存先にある「mojiroku」と日付が付いたフォルダも削除してください。バックアップの保存先はアプリに記録されません。`,
@@ -453,7 +453,7 @@ export const en: PrivacyPolicyCopy = {
       "Everything mojiroku stores, and every case where data leaves your Mac. Recordings, transcripts and summaries stay on your device by default.",
   },
   title: "Privacy Policy",
-  updated: "Last updated: 29 December 2026",
+  updated: "Last updated: 30 December 2026",
   lead: [
     "mojiroku is a desktop app that records, transcribes and summarises meetings entirely on your Mac. It is developed and operated by one individual (\"we\" below).",
     "**The app never automatically sends your meeting audio, transcripts or summaries to us.** We built no mechanism to receive them.",
@@ -486,7 +486,7 @@ export const en: PrivacyPolicyCopy = {
       "If you choose a folder in Settings, the app saves the title, the date, the length, the kind of recording (microphone, meeting or file), the tags, the minutes and summaries, and the transcript with the names of the speakers as a Markdown file there each time you make them, and updates the file when they change. You can also select recordings in the history to save their earlier minutes. By default nothing is saved in a folder. If iCloud Drive or a similar service syncs the folder you choose, the files also go to that service.",
       "Dictation (typing into other apps by voice) keeps a history on your Mac only: the text, the date and time, the name of the app it went into, and the audio. The audio is deleted after 3 days, or the next time mojiroku starts if it was not running then. The text stays until you delete it. You can turn the history off in the dictation settings. Nothing is saved while macOS reports that a password is being typed.",
       "Dictation uses the macOS clipboard to put the text into the other app.",
-      "If you press “Back up” in Settings, the app makes a folder in the place you choose and copies what its database holds about your recordings: the transcripts, translations, minutes and summaries, notes, tags, the names of participants and speakers, the voice embeddings, the speaker library and more. You choose whether the audio is included. The dictation history, the settings, the API keys and the integration tokens are not. A backup is not encrypted, so anyone who can open that place can read it. If iCloud Drive or a similar service syncs it, the copy also goes to that service.",
+      "If you press “Back up” in Settings, the app makes a folder in the place you choose and copies what its database holds about your recordings: the transcripts, translations, minutes and summaries, notes, tags, the names of participants and speakers, the voice embeddings, the speaker library and more. It also copies the terms and the summary templates from Settings. You choose whether the audio is included. The dictation history, the other settings, the API keys and the integration tokens are not. A backup is not encrypted, so anyone who can open that place can read it. If iCloud Drive or a similar service syncs it, the copy also goes to that service.",
       "The app makes no backup and no cloud sync by itself (whether Time Machine or iCloud picks these files up depends on your own macOS settings).",
     ],
   },
@@ -565,7 +565,7 @@ export const en: PrivacyPolicyCopy = {
       {
         host: "The service that syncs a folder you choose (such as iCloud Drive)",
         when: "When you choose a folder for minutes, or a place for a backup, that such a service syncs",
-        what: "The files with the minutes saved there: the title, the date, the length, the kind of recording, the tags, speaker names, minutes and summaries, and the transcript. For a backup, everything the database holds about your recordings, including notes, the names of participants and the voice embeddings, and the audio if you include it. mojiroku only saves them in the folder; the service sends them on",
+        what: "The files with the minutes saved there: the title, the date, the length, the kind of recording, the tags, speaker names, minutes and summaries, and the transcript. For a backup, everything the database holds about your recordings, including notes, the names of participants and the voice embeddings, the terms and the summary templates from Settings, and the audio if you include it. mojiroku only saves them in the folder; the service sends them on",
         trigger: "Once you choose the folder; from then on automatically, whenever minutes are made or their content changes, and each time you save selected recordings to the folder from the history. For a backup, each time you make one",
       },
       {
@@ -700,7 +700,7 @@ export const en: PrivacyPolicyCopy = {
       "The data of the app lives on your device, so you can delete it yourself. **Removing the app alone leaves some things behind**, so work through these in order. Data that went to another service, by an export, a connection or a synced folder, can stay there. Delete it at that service too.",
     ],
     bullets: [
-      "**Individual recordings and minutes** can be deleted from the app's history. The audio, transcript, summary, notes, tags, speakers and voice embeddings go with them. You can also delete only the audio and keep the transcript and the minutes. If you chose a folder for minutes, the files saved there stay. Delete them in Finder. Backups made before keep the recording too.",
+      "**Individual recordings and minutes** can be deleted from the app's history. The audio, transcript, summary, notes, tags, speakers and voice embeddings go with them. You can also delete only the audio and keep the transcript and the minutes. If you chose a folder for minutes, the files saved there stay. Delete them in Finder. Backups made before keep the recording too. If you remove only a part of a recording, backups made before still hold that part.",
       "**The dictation history** can be deleted on the Dictation page of the app, one entry at a time or all at once. The text and the audio go together.",
       "**Integration tokens and API keys** can be removed with Disconnect, or from Settings. This only deletes the tokens held on your device. It does **not** revoke the authorisation on Slack, Notion or Google. Revoke those from each service's own settings.",
       `**To remove everything**: (1) disconnect each integration and delete your API keys in the app, (2) delete the app, (3) delete \`${APP_DIR}\` and \`${OLD_APP_DIR}\`, whichever of them exist, and any folder there whose name starts with \`com.daichihotta.mojiroku.unused\`. Steps 2 and 3 alone leave Keychain entries behind. If the app cannot delete an entry, search for \`com.daichihotta.mojiroku\` and \`com.daichi0812.mojiroku\` in Keychain Access on your Mac and delete what you find. If you chose a folder for minutes, delete the files saved there too. Look up the folder in Settings first, because after step 3 the app no longer knows it. Settings shows only the current folder. Files also stay in the folders you chose before. If you made backups, delete those folders too: their names are “mojiroku” and a date. The app does not remember where you put them.`,
