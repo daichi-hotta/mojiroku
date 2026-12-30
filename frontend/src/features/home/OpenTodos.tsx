@@ -10,6 +10,7 @@ import { recordingTitle, type OpenActionItem } from "@/lib/types";
 import { IconButton, SectionLabel, TodoCheck } from "@/components/ui";
 import { CheckIcon, ChevronDownIcon, CopyIcon } from "@/components/icons";
 import { getTodoOwner, setTodoOwner } from "@/lib/prefs";
+import { personKey } from "@/lib/participants";
 import { copyText } from "@/lib/share";
 import { cx } from "@/lib/cx";
 import { useOpenSource } from "@/lib/useOpenSource";
@@ -96,10 +97,12 @@ export function OpenTodos({
   };
 
   if (!error && items.length === 0 && empty === undefined) return null;
-  const owners = [...new Set(items.flatMap((a) => a.people))].sort((a, b) => a.localeCompare(b, lang));
+  // 「佐藤 花子」 and 「佐藤花子」 are one person, under the spelling of the newest meeting.
+  const spelling = new Map(items.flatMap((a) => a.people).reverse().map((name) => [personKey(name), name]));
+  const owners = [...spelling.values()].sort((a, b) => a.localeCompare(b, lang));
   // Somebody without an open to-do filters nothing, and is back with the next one.
-  const owner = heading === undefined && chosenOwner !== null && owners.includes(chosenOwner) ? chosenOwner : null;
-  const listed = owner === null ? items : items.filter((a) => a.people.includes(owner));
+  const owner = heading === undefined && chosenOwner !== null ? (spelling.get(personKey(chosenOwner)) ?? null) : null;
+  const listed = owner === null ? items : items.filter((a) => a.people.some((name) => personKey(name) === personKey(owner)));
   const shown = showAll ? listed : listed.slice(0, FIRST_ROWS);
   const open = listed.filter((a) => !done.has(keyOf(a)));
   const count = !error && <span className="font-normal text-muted tnum">{open.length}</span>;

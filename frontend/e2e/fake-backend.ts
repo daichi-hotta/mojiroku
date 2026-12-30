@@ -158,7 +158,7 @@ function seed() {
   // `?manytodos=1`: the interview has six more open to-dos, so Home hides some (#343). Two people share the
   // first one, and the owner of the second one is a speaker without a name.
   if (urlFlag("manytodos")) {
-    const items = [1, 2, 3, 4, 5, 6].map((n) => ({ text: `Follow-up ${n}`, assignee: ["Me, Sam", "Speaker 2"][n - 1] ?? null, due: null }));
+    const items = [1, 2, 3, 4, 5, 6].map((n) => ({ text: `Follow-up ${n}`, assignee: ["Me, SAM", "Speaker 2"][n - 1] ?? null, due: null }));
     recordings[1].summaries.push({ ...structuredClone(SUMMARY), action_items: items });
   }
   // `?series=1`: two earlier meetings of the weekly sync, with minutes, a decision and one open to-do each (#421).

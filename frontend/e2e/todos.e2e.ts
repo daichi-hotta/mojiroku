@@ -15,7 +15,7 @@ test("the chosen person stays, and only open to-dos are copied", async ({ page }
 
   // "Speaker 2" is somebody else in every recording, so nobody can choose that one.
   await owner.selectOption("Me");
-  expect(await copied()).toBe("- [ ] Follow-up 1 (Me, Sam · Interview notes)");
+  expect(await copied()).toBe("- [ ] Follow-up 1 (Me, SAM · Interview notes)");
 
   await owner.selectOption("Sam");
   await page.reload();
