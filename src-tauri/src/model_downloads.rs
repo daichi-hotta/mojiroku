@@ -337,7 +337,18 @@ fn start(app: &AppHandle, file: &str) -> Result<watch::Receiver<DownloadResult>,
 #[tauri::command]
 pub(crate) fn start_model_download(app: AppHandle, file: String) -> Result<(), String> {
     start(&app, &file)?;
+    if let Some(other) = needed_with(&file, &crate::commands::resolve_models_dir(&app)?) {
+        start(&app, other)?;
+    }
     Ok(())
+}
+
+/// No Whisper model works without the small one that finds the speech. Someone who gets only the
+/// large one in Settings would be told that dictation still has no model.
+fn needed_with(file: &str, models_dir: &std::path::Path) -> Option<&'static str> {
+    let is_transcription = models::WHISPER_MODELS.iter().any(|m| m.file == file);
+    let is_missing = cached_snapshot(models::DEFAULT_VAD_MODEL, models_dir).status != "ready";
+    (is_transcription && is_missing).then_some(models::DEFAULT_VAD_MODEL)
 }
 
 pub(crate) async fn ensure_download(
@@ -467,6 +478,23 @@ mod tests {
             let summary = models::SUMMARY_MODELS.iter().any(|m| m.file == file);
             assert_eq!(url == models::summary_model_url(file), summary, "{url}");
         }
+    }
+    #[test]
+    fn a_transcription_model_brings_the_speech_detection_once() {
+        let dir = std::env::temp_dir().join(format!("mojiroku-needed-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for model in models::WHISPER_MODELS {
+            assert_eq!(
+                needed_with(model.file, &dir),
+                Some(models::DEFAULT_VAD_MODEL)
+            );
+        }
+        assert_eq!(needed_with(models::DEFAULT_SUMMARY_MODEL, &dir), None);
+        assert_eq!(needed_with(models::DEFAULT_VAD_MODEL, &dir), None);
+        let file = std::fs::File::create(dir.join(models::DEFAULT_VAD_MODEL)).unwrap();
+        file.set_len(models::VAD_MODEL_BYTES).unwrap();
+        assert_eq!(needed_with(models::DEFAULT_WHISPER_MODEL, &dir), None);
+        std::fs::remove_dir_all(dir).unwrap();
     }
     #[test]
     fn download_requests_are_limited_to_the_shipped_catalog() {
