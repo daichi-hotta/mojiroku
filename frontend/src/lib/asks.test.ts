@@ -10,6 +10,7 @@ import {
   clampQuestion,
   clearStoppedAsk,
   forgetAnswers,
+  forgetRecording,
   isAsking,
   lastAsked,
   meetingsKey,
@@ -152,7 +153,7 @@ describe("asks", () => {
   });
 
   it("keeps a question about several apart from those of each, and forgets it with a passage of one", async () => {
-    const meetings = ["rec-m", "rec-n"].map((recording_id) => ({ recording_id, day: "2026-11-05", title: "Sync" }));
+    const meetings = ["rec-m", "rec-n"].map((recording_id) => ({ recording_id, day: "2026-11-05", title: "Sync", imported: false }));
     const key = meetingsKey(meetings);
     expect(meetingsKey(meetings.slice(0, 1))).not.toBe("rec-m");
     const asked = { meetings, without: 1 };
@@ -173,5 +174,30 @@ describe("asks", () => {
     clearStoppedAsk(key);
     expect(lastAsked()).toBeNull();
     expect(askMeetings).toHaveBeenCalledTimes(2);
+  });
+
+  it("leads back to the question before when the last one is stopped, and to none about a deleted recording", async () => {
+    const set = (id: string) => ({ meetings: [{ recording_id: id, day: "2026-11-05", title: "Sync", imported: false }], without: 0 });
+    const [before, after] = [set("rec-x"), set("rec-y")];
+    const first = askAbout(before, "when?");
+    pending.get("meetings")!.resolve(ANSWER);
+    await first;
+    const second = askAbout(after, "who?");
+    expect(lastAsked()).toBe(after);
+    pending.get("meetings")!.reject("ask.cancelled");
+    await second;
+    expect(lastAsked()).toBe(after);
+    clearStoppedAsk(meetingsKey(after.meetings));
+    expect(lastAsked()).toBe(before);
+    // It is still running when its recording goes.
+    const third = askAbout(before, "why?");
+    forgetRecording("rec-x");
+    pending.get("meetings")!.reject("ask.cancelled");
+    await third;
+    expect(lastAsked()).toBeNull();
+    const fourth = askAbout(before, "again?");
+    expect(lastAsked()).toBeNull();
+    pending.get("meetings")!.reject("ask.cancelled");
+    await fourth;
   });
 });

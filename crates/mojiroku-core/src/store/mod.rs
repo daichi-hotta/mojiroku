@@ -1247,13 +1247,19 @@ mod tests {
                 ..summary(template, vec![])
             };
             s.save_summary("r1", &summary).unwrap();
-            s.minutes_text("r1").unwrap().unwrap()
+            s.minutes_text("r1").unwrap().unwrap().0
         };
         assert_eq!(save("own", "own text"), "own text");
         assert_eq!(save("summary", "short"), "short");
         assert_eq!(save("minutes", "old"), "old");
         assert_eq!(save("minutes", "new"), "new");
         assert_eq!(save("summary", "shorter"), "new");
+        let stale = || s.minutes_text("r1").unwrap().unwrap().1;
+        assert!(!stale());
+        s.conn()
+            .execute("UPDATE summaries SET stale = 1", [])
+            .unwrap();
+        assert!(stale());
         assert_eq!(s.minutes_text("gone").unwrap(), None);
     }
 

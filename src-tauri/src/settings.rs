@@ -106,6 +106,9 @@ pub struct Settings {
     /// Keep what was dictated on this Mac.
     #[serde(default = "default_true")]
     pub dictation_history: bool,
+    /// Type a new line where the user says 「改行」 or "new line". Off by default.
+    #[serde(default)]
+    pub dictation_line_breaks: bool,
     /// Whether the user knows about the history. Not so after an update from a version without it, and
     /// nothing is kept until then.
     #[serde(default)]
@@ -214,6 +217,7 @@ impl Default for Settings {
             dictation_shortcut: default_dictation_shortcut(),
             dictation_sounds: true,
             dictation_history: true,
+            dictation_line_breaks: false,
             dictation_history_told: false,
         }
     }

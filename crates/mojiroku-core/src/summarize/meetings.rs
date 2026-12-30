@@ -16,6 +16,10 @@ const INSTRUCTION_JA: &str = "以下の会議の議事録だけを根拠に、�
 // Without the Japanese rule of one meeting per sentence: in English the 4B then missed an answer (ADR-0096).
 const INSTRUCTION_EN: &str = "Answer the question at the end in English, using only the minutes of the meetings below. They are in order of date, the oldest first. If meetings differ, give what the newer one says as the answer and say what changed. Use at most five sentences or short bullet points. After each sentence or point, add the number of the meeting it is based on, in the form [1]. If the minutes do not contain the answer, write only \"The minutes of these meetings do not say.\" Do not invent information that is not in the minutes. Do not add any preamble or closing remarks.";
 
+// Only with an imported file among the meetings: its day is the one on which it was added.
+const IMPORTED_JA: &str = "日付に「取り込み」とある会議は、録音をアプリに入れた日だけが分かっていて、会議の日は分かりません。並び順だけで新しい会議とは見なさないでください。";
+const IMPORTED_EN: &str = " A meeting with \"added\" before its day has only the day on which its recording was put into the app, not the day of the meeting. Do not take it as newer because of its place in the order.";
+
 // Behind the question, as in `question.rs`.
 const REMINDER_EN: &str = "\nEnd each sentence or point with the number of its meeting, [1]. If the minutes do not contain the answer, write only \"The minutes of these meetings do not say.\"";
 
@@ -24,6 +28,8 @@ pub struct MeetingMinutes {
     pub day: String,
     pub title: String,
     pub content: String,
+    /// From an audio file: `day` is the one on which it was added, and says so.
+    pub imported: bool,
 }
 
 impl MeetingMinutes {
@@ -65,12 +71,29 @@ pub fn fitting(sizes: &[usize]) -> usize {
 
 /// Instruction, the minutes under their numbers from 1, the oldest first, and the question.
 pub fn build_meetings_prompt(meetings: &[MeetingMinutes], question: &str, lang: Lang) -> String {
-    let (instruction, close, label, reminder) = match lang {
-        Lang::Ja => (INSTRUCTION_JA, "--- ここまで ---", "質問: ", ""),
-        Lang::En => (INSTRUCTION_EN, "--- End ---", "Question: ", REMINDER_EN),
+    let (instruction, imported, close, label, reminder) = match lang {
+        Lang::Ja => (
+            INSTRUCTION_JA,
+            IMPORTED_JA,
+            "--- ここまで ---",
+            "質問: ",
+            "",
+        ),
+        Lang::En => (
+            INSTRUCTION_EN,
+            IMPORTED_EN,
+            "--- End ---",
+            "Question: ",
+            REMINDER_EN,
+        ),
+    };
+    let imported = if meetings.iter().any(|m| m.imported) {
+        imported
+    } else {
+        ""
     };
     let one_line = |text: &str| strip_transcript_markers(text).replace(['\n', '\r'], " ");
-    let mut prompt = format!("{instruction}\n\n");
+    let mut prompt = format!("{instruction}{imported}\n\n");
     for (i, m) in meetings.iter().enumerate() {
         let (n, day, title) = (i + 1, one_line(&m.day), one_line(&m.title));
         prompt += &match lang {
@@ -126,20 +149,47 @@ pub fn parse_meetings_answer(raw: &str, count: usize, lang: Lang) -> MeetingsAns
         let behind = text.strip_prefix(sentence.trim_end_matches(['。', '.']))?;
         Some((sentence, behind))
     });
-    match nothing {
-        // The models like to put a number behind this sentence too.
-        Some((sentence, behind)) if !behind.contains(char::is_alphabetic) => MeetingsAnswer {
+    let Some((sentence, behind)) = nothing else {
+        return MeetingsAnswer {
+            text: text.to_string(),
+            meetings,
+            found: true,
+        };
+    };
+    // The models like to put a number behind this sentence.
+    if !behind.contains(char::is_alphabetic) {
+        return MeetingsAnswer {
             text: sentence.to_string(),
             meetings: Vec::new(),
             found: false,
-        },
-        // Behind it can be an answer to the other half of the question.
-        _ => MeetingsAnswer {
-            text: text.to_string(),
-            found: nothing.is_none() || !meetings.is_empty(),
-            meetings,
-        },
+        };
     }
+    // What follows can be what the minutes do not say, or an answer to the other half of the question. With a
+    // number it stays as the model wrote it. Without one an answer gets the warning.
+    MeetingsAnswer {
+        text: text.to_string(),
+        found: !meetings.is_empty() || goes_on(behind),
+        meetings,
+    }
+}
+
+/// Whether a further sentence or a contrast follows. A wrong guess only shows or hides a warning.
+fn goes_on(behind: &str) -> bool {
+    let next_sentence = behind.match_indices(". ").any(|(i, _)| {
+        // Not after "Inc.", "Mr." or "U.S.".
+        let word = behind[..i].rsplit(' ').next().unwrap_or_default();
+        (word.is_empty() || word.len() > 3)
+            && behind[i + 2..].starts_with(|c: char| c.is_uppercase() || c.is_numeric())
+    });
+    let after = |end| behind.split_once(end).map_or("", |(_, more)| more);
+    next_sentence
+        || ['。', '\n', ';', '；']
+            .into_iter()
+            .any(|end| after(end).contains(char::is_alphabetic))
+        || behind.starts_with(['が', 'け'])
+        || [" but ", "however", "although", "ただし", "ですが"]
+            .into_iter()
+            .any(|word| behind.contains(word))
 }
 
 /// The numbers in one pair of brackets, or `None` when it holds anything else.
@@ -148,6 +198,7 @@ fn numbers_in(inner: &str) -> Option<Vec<usize>> {
         .chars()
         .map(|c| match c {
             '０'..='９' => char::from(b'0' + (c as u32 - '０' as u32) as u8),
+            '－' | '–' | '~' | '〜' | '～' => '-',
             c => c,
         })
         .collect();
@@ -155,6 +206,11 @@ fn numbers_in(inner: &str) -> Option<Vec<usize>> {
     let inner = ["会議", "Meetings", "Meeting"]
         .into_iter()
         .fold(inner, |text, name| text.replace(name, " "));
+    let inner = inner
+        .split('-')
+        .map(str::trim)
+        .collect::<Vec<_>>()
+        .join("-");
     let number = |p: &str| -> Option<usize> {
         p.bytes()
             .all(|b| b.is_ascii_digit())
@@ -166,7 +222,7 @@ fn numbers_in(inner: &str) -> Option<Vec<usize>> {
         if part.is_empty() {
             continue;
         }
-        match part.split_once(['-', '–', '~', '〜', '～']) {
+        match part.split_once('-') {
             Some((from, to)) => {
                 let (from, to) = (number(from)?, number(to)?);
                 // More is a year or a price, not meetings.
@@ -190,6 +246,7 @@ mod tests {
             day: day.into(),
             title: title.into(),
             content: content.into(),
+            imported: false,
         }
     }
 
@@ -213,6 +270,14 @@ mod tests {
         let p = build_meetings_prompt(&meetings[..1], "When?", Lang::En);
         assert!(p.contains("--- Meeting [1] 2026-10-06 定例 ---\n"));
         assert!(p.ends_with(&format!("--- End ---\n\nQuestion: When?{REMINDER_EN}")));
+        let mut added = meeting("2026-11-05 取り込み", "定例", "- 公開は 3 月");
+        assert!(!p.contains(IMPORTED_EN));
+        added.imported = true;
+        for (lang, note) in [(Lang::Ja, IMPORTED_JA), (Lang::En, IMPORTED_EN)] {
+            assert!(build_meetings_prompt(&[meeting("", "", ""), added], "?", lang).contains(note));
+            added = meeting("added 2026-11-05", "Sync", "");
+            added.imported = true;
+        }
         for (lang, instruction) in [(Lang::Ja, INSTRUCTION_JA), (Lang::En, INSTRUCTION_EN)] {
             assert!(instruction.contains(not_found_sentence(lang)));
         }
@@ -251,6 +316,18 @@ mod tests {
         let a = parse_meetings_answer("A [会議1、会議 3]。B [2-3]。C [Meeting 4]", 4, Lang::Ja);
         assert_eq!(a.meetings, [1, 3, 2, 4]);
         assert_eq!(a.text, "A [1][3]。B [2][3]。C [4]");
+        for range in [
+            "[2 - 4]",
+            "[会議2〜会議4]",
+            "[２－４]",
+            "[Meetings 2 – 4]",
+            "[2, 3-4]",
+        ] {
+            assert_eq!(
+                parse_meetings_answer(range, 4, Lang::Ja).meetings,
+                [2, 3, 4]
+            );
+        }
         for other in ["[2026-11-05]", "[3-1]", "[1000-3000]", "[-]", "[会議]"] {
             let a = parse_meetings_answer(other, 9, Lang::Ja);
             assert!(a.meetings.is_empty(), "{other}");
@@ -266,7 +343,45 @@ mod tests {
         assert_eq!(a.meetings, [2]);
         let raw = "選んだ会議の議事録には見つかりませんでした。移転の話はどの会議にもありません。";
         let a = parse_meetings_answer(raw, 3, Lang::Ja);
-        assert_eq!((a.text.as_str(), a.found), (raw, false));
+        assert_eq!((a.text.as_str(), a.found), (raw, true));
+        // Without a number it is an answer too, and gets the warning.
+        let raw = "The minutes of these meetings do not say when the office moves, but the budget is 50,000.";
+        let a = parse_meetings_answer(raw, 3, Lang::En);
+        assert!(a.found && a.meetings.is_empty());
+        let raw = "The minutes of these meetings do not say who pays but the budget is $500 [1].";
+        let a = parse_meetings_answer(raw, 3, Lang::En);
+        assert_eq!((a.text.as_str(), a.meetings), (raw, vec![1]));
+        for raw in [
+            "The minutes of these meetings do not say when, where or how.",
+            "The minutes of these meetings do not say who approved the 50,000 yen or 3.5% rule.",
+            "The minutes of these meetings do not say whether Acme Inc. signed or Mr. Sato did.",
+        ] {
+            let a = parse_meetings_answer(raw, 3, Lang::En);
+            assert_eq!((a.text.as_str(), a.found), (raw, false));
+        }
+        let raw = "選んだ会議の議事録には見つかりませんでしたが、予算は 5 万円です [2]。";
+        assert_eq!(parse_meetings_answer(raw, 3, Lang::Ja).meetings, [2]);
+        for (raw, lang) in [
+            (
+                "The minutes of these meetings do not say when; the budget is 50,000 [2].",
+                Lang::En,
+            ),
+            (
+                "The minutes of these meetings do not say. [2] The budget is 50,000 [2].",
+                Lang::En,
+            ),
+            (
+                "選んだ会議の議事録には見つかりませんでした [2]が、予算は 5 万円です [2]。",
+                Lang::Ja,
+            ),
+            (
+                "選んだ会議の議事録には見つかりませんでした（予算は 5 万円です [2]）。",
+                Lang::Ja,
+            ),
+        ] {
+            let a = parse_meetings_answer(raw, 3, lang);
+            assert_eq!((a.text.as_str(), a.meetings), (raw, vec![2]));
+        }
     }
 
     #[test]

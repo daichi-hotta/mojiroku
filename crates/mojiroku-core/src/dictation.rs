@@ -231,6 +231,16 @@ pub fn spoken_text(transcript: &Transcript, lang: Lang) -> String {
 /// - in "A, no wait, B", the A together with the "no wait", if both are the same kind of word, such
 ///   as two days.
 pub fn tidy_text(spoken: &str, lang: Lang) -> String {
+    let text = without_slips(spoken, lang);
+    if text.is_empty() {
+        // Somebody who says nothing but "um" may want just that.
+        return spoken.trim().to_owned();
+    }
+    text
+}
+
+/// [`tidy_text`], but empty for fillers alone.
+fn without_slips(spoken: &str, lang: Lang) -> String {
     let said = tokens(spoken);
     let cuts = cuts(spoken, &said, lang);
     let mut text = String::new();
@@ -276,8 +286,7 @@ pub fn tidy_text(spoken: &str, lang: Lang) -> String {
         i += 1;
     }
     if text.is_empty() {
-        // Somebody who says nothing but "um" may want just that.
-        return spoken.trim().to_owned();
+        return text;
     }
     let ending = said.last().map_or("", |last| &spoken[last.end..]);
     let before = gone.map_or("", |(start, _)| gap_before(spoken, &said, start));
@@ -287,6 +296,105 @@ pub fn tidy_text(spoken: &str, lang: Lang) -> String {
         ending
     });
     text.trim().to_owned()
+}
+
+/// What a user says for a new line, as tokens, and what is typed for it.
+const LINE_BREAKS_JA: &[(&[&str], &str)] = &[(&["改", "行"], "\n"), (HOMOPHONE_JA, "\n")];
+const LINE_BREAKS_EN: &[(&[&str], &str)] = &[
+    (&["new", "line"], "\n"),
+    (&["newline"], "\n"),
+    (&["new", "paragraph"], "\n\n"),
+];
+/// Whisper writes it for 「改行」, also now and then with [`line_break_terms`]. It is a word of its own, so it
+/// counts only as a whole sentence, and not in 「起業、開業、独立」.
+const HOMOPHONE_JA: &[&str] = &["開", "業"];
+
+/// The terms that Whisper needs to write the words of [`typed_text`] as they are meant.
+pub fn line_break_terms(lang: Lang) -> &'static [&'static str] {
+    match lang {
+        Lang::Ja => &["改行"],
+        Lang::En => &[],
+    }
+}
+
+/// What is typed for a [`spoken_text`]: [`tidy_text`], and with `breaks_lines` a new line where the user said
+/// 「改行」, "new line" or "new paragraph" with a pause on both sides.
+pub fn typed_text(spoken: &str, lang: Lang, breaks_lines: bool) -> String {
+    if !breaks_lines {
+        return tidy_text(spoken, lang);
+    }
+    let lines = break_lines(spoken, lang);
+    if !lines.contains('\n') {
+        return break_lines(&tidy_text(spoken, lang), lang);
+    }
+    // Before the fillers go, because one takes the pause beside it along: "John, um, new line". And after it,
+    // because one without a pause hides the command: "John, um new line".
+    let lines: Vec<String> = lines
+        .split('\n')
+        .map(|line| break_lines(&without_slips(line, lang), lang))
+        .collect();
+    lines.join("\n")
+}
+
+fn break_lines(text: &str, lang: Lang) -> String {
+    let said = tokens(text);
+    let breaks = match lang {
+        Lang::Ja => LINE_BREAKS_JA,
+        Lang::En => LINE_BREAKS_EN,
+    };
+    // Where the command at `i` ends, what is typed for it, and where the text goes on.
+    let break_at = |i: usize| {
+        breaks.iter().find_map(|&(words, typed)| {
+            let end = i + words.len();
+            let same = end <= said.len()
+                && (i..end).all(|j| said[j].text == words[j - i] && (j == i || !said[j].pause));
+            if !same || said[i].quoted {
+                return None;
+            }
+            let (before, after) = match words == HOMOPHONE_JA {
+                true => ("。", "。"),
+                // "New line?" is a question.
+                false => ("、。，．,.!?！？:：", "、。，．,.!！"),
+            };
+            let said_before = text[..said[i].start]
+                .trim_end()
+                .trim_end_matches(['」', '』', '”', '’', '"', ')', '）']);
+            // ".NET" and ".5" keep their dot.
+            let belongs_on = |rest: &str| {
+                rest.strip_prefix('.')
+                    .is_some_and(|word| word.starts_with(char::is_alphanumeric))
+            };
+            let rest = text[said[end - 1].end..].trim_start();
+            let mut went_on = rest;
+            while let Some(more) = went_on.strip_prefix(|c| after.contains(c)) {
+                if belongs_on(went_on) {
+                    break;
+                }
+                went_on = more;
+            }
+            let alone = (i == 0 || said_before.ends_with(|c| before.contains(c)))
+                && (rest.is_empty() || went_on.len() < rest.len());
+            alone.then(|| (end, typed, text.len() - went_on.trim_start().len()))
+        })
+    };
+    let mut out = String::new();
+    let (mut i, mut from) = (0, 0);
+    while i < said.len() {
+        if let Some((end, typed, goes_on)) = break_at(i) {
+            let before = text[from..said[i].start.max(from)].trim_end();
+            // "Hi John," keeps its comma, 「田中様、」 only has one for the pause.
+            out.push_str(match lang {
+                Lang::Ja => before.trim_end_matches(['、', '，', ',']),
+                Lang::En => before,
+            });
+            out.push_str(typed);
+            (i, from) = (end, goes_on);
+            continue;
+        }
+        i += 1;
+    }
+    out.push_str(&text[from..]);
+    out
 }
 
 /// What stands between two words after the fillers between them are gone. `before` and `after` are
@@ -1165,6 +1273,94 @@ mod tests {
     fn stay(lang: Lang, cases: &[&str]) {
         for spoken in cases {
             assert_eq!(tidy_text(spoken, lang), *spoken);
+        }
+    }
+
+    #[test]
+    fn a_line_ends_where_the_user_says_so() {
+        for (lang, said, typed) in [
+            // As Whisper wrote them from a synthetic voice.
+            (
+                Lang::Ja,
+                "田中様、改行。お世話になっております。改行。来週の件です。",
+                "田中様\nお世話になっております。\n来週の件です。",
+            ),
+            (
+                Lang::Ja,
+                "ありがとうございます。改行。改行。それでは。",
+                "ありがとうございます。\n\nそれでは。",
+            ),
+            (
+                Lang::Ja,
+                "電車で行きます。開業。少し遅れます。",
+                "電車で行きます。\n少し遅れます。",
+            ),
+            (Lang::Ja, "改行。「はい」です。改行", "\n「はい」です。\n"),
+            (
+                Lang::Ja,
+                "田中様、えー、改行、えっと、お世話になっております。",
+                "田中様\nお世話になっております。",
+            ),
+            (
+                Lang::En,
+                "Hi John, um, new line, uh, thanks for the slides.",
+                "Hi John,\nthanks for the slides.",
+            ),
+            (Lang::En, "New line. .NET is great.", "\n.NET is great."),
+            (
+                Lang::En,
+                "Hi John, um new line, thanks. New line. Um.",
+                "Hi John,\nthanks.\n",
+            ),
+            (
+                Lang::Ja,
+                "えーと、改行、田中様，改行，はい。えー改行。次です。",
+                "\n田中様\nはい。\n次です。",
+            ),
+            (Lang::Ja, "「はい。」改行。次です。", "「はい。」\n次です。"),
+            (
+                Lang::En,
+                "He said \"let's go.\" New line! Change this, new line, main.ts",
+                "He said \"let's go.\"\nChange this,\nmain.ts",
+            ),
+            (
+                Lang::En,
+                "Hi John, new line, thanks for the slides.",
+                "Hi John,\nthanks for the slides.",
+            ),
+            (
+                Lang::En,
+                "We need three things: New Line, Paper, New Line, Pens,",
+                "We need three things:\nPaper,\nPens,",
+            ),
+            (
+                Lang::En,
+                "See you. New paragraph. Newline. iPhone sales, new line.",
+                "See you.\n\n\niPhone sales,\n",
+            ),
+        ] {
+            assert_eq!(typed_text(said, lang, true), typed);
+        }
+        for (lang, said) in [
+            (Lang::Ja, "この段落の後で改行してください。"),
+            (Lang::Ja, "改行の位置がおかしいです。"),
+            (Lang::Ja, "新しい店が来月開業します。場所は駅前です。"),
+            (Lang::Ja, "ボタンの名前は「改行」です。"),
+            (Lang::Ja, "起業、開業、独立を支援します。"),
+            (Lang::Ja, "来月です。開業？すごいですね。"),
+            (Lang::Ja, "田中様（改行）お世話になります。"),
+            (Lang::Ja, "ここは改行？はい。"),
+            (Lang::En, "We launched a brand-new line."),
+            (Lang::En, "New line-up for Friday."),
+            (Lang::En, "See this. New line .5 percent."),
+            (
+                Lang::En,
+                "We opened a new line of products. It is new, line by line.",
+            ),
+            (Lang::En, "The key is called \"New line\"."),
+            (Lang::En, "it is late.   ok"),
+        ] {
+            assert_eq!(typed_text(said, lang, true), said);
         }
     }
 

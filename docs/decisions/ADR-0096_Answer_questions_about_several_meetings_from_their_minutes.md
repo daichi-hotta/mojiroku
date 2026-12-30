@@ -34,7 +34,10 @@ smallest context holds those of more than 20 meetings.
 - Removing a passage (ADR-0095) from one of the recordings, or deleting it, stops a running question about
   them and drops the answers.
 - An imported file has only the day on which it was added. The prompt and the list say so ("added"), because
-  that day does not tell which meeting is newer.
+  that day does not tell which meeting is newer. With such a file the prompt also asks not to take it as
+  newer because of its place. How well the models follow this is not measured.
+- Minutes older than the last change of their transcript are read too, also those kept after a passage was
+  removed (ADR-0095). The list below the answer marks them, as the recording's page does.
 
 ## Measured
 
@@ -45,7 +48,7 @@ means that every expected fact is there and every expected meeting is named.
 | Model | Japanese | Japanese, without the rule of one meeting per sentence | English | English, with that rule |
 | --- | --- | --- | --- | --- |
 | Qwen3.5-4B | 24 | 24 | 26 | 25 |
-| Qwen3.5-9B | 27 | 24 | not measured | not measured |
+| Qwen3.5-9B | 27 | 24 | 25 | not measured |
 
 No answer had a number or date that the minutes and their days do not support. The mistakes: a list of tasks lacked
 one or held one that is not theirs, the 4B once did not find an answer that is there, and it answered a

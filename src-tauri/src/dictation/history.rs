@@ -7,7 +7,7 @@ use chrono::Utc;
 use mojiroku_core::audio::decode_to_pcm16k_mono;
 use mojiroku_core::cancel;
 use mojiroku_core::dictation::{
-    remove_old_audio, spoken_text, tidy_text, Dictation, DictationHistory,
+    remove_old_audio, spoken_text, typed_text, Dictation, DictationHistory,
 };
 use mojiroku_core::lang::Lang;
 use mojiroku_core::models::{DEFAULT_VAD_MODEL, DEFAULT_WHISPER_MODEL};
@@ -139,7 +139,9 @@ pub(crate) async fn transcribe_dictation_again(
     let lang = history(&app)?.lang(&id).map_err(core_err)?;
     let lang = lang.ok_or("error.dictation.gone")?;
     let models = resolve_models_dir(&app)?;
-    let terms = load_settings(&app)?.dictionary;
+    let settings = load_settings(&app)?;
+    let breaks_lines = settings.dictation_line_breaks;
+    let terms = super::terms(settings, lang);
     let stop = SidecarStop {
         ticket: &ticket,
         // There is no sidecar to wait for. Whisper stops by itself through the flag, and lets go of
@@ -161,7 +163,11 @@ pub(crate) async fn transcribe_dictation_again(
                 .with_required_vad()
                 .with_terms(&terms)
                 .transcribe(&samples, Some(lang.code()))?;
-            Ok(tidy_text(&spoken_text(&transcript, lang), lang))
+            Ok(typed_text(
+                &spoken_text(&transcript, lang),
+                lang,
+                breaks_lines,
+            ))
         })
         .await
         .map_err(|error| error.to_string())?

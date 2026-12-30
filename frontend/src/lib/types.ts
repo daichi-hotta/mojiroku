@@ -169,7 +169,7 @@ export interface MeetingsAnswer {
   text: string;
   found: boolean;
   /** `number` stands in brackets in the text. */
-  meetings: { number: number; recording_id: string }[];
+  meetings: { number: number; recording_id: string; stale: boolean }[];
   /** How many of the oldest were not read. */
   left_out: number;
   /** A part of the others was not read either. */
@@ -181,6 +181,8 @@ export interface AskedMeeting {
   recording_id: string;
   day: string;
   title: string;
+  /** From an audio file: `day` is the one on which it was added, and says so. */
+  imported: boolean;
 }
 
 export interface AskSource {
@@ -342,6 +344,8 @@ export interface Settings {
   dictation_sounds: boolean;
   /** Keep the dictated text, and its audio for three days (ADR-0072). */
   dictation_history: boolean;
+  /** Type a new line where the user says "new line". */
+  dictation_line_breaks: boolean;
   /** The user has been told that dictations are kept. */
   dictation_history_told: boolean;
 }

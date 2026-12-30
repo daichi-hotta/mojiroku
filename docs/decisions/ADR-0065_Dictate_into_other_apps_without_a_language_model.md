@@ -129,6 +129,11 @@ allowed to leave out. The check knew what may go, and the model only chose from 
     correction. Without the 「えー」 it would read as a list.
   - Whatever stands in quotation marks stays.
   - A word that is a filler only sometimes, such as 「なんか」 or "like", needs a pause on both sides.
+- **A new line where the user says so, only when it is switched on.** `typed_text` puts one in place of
+  「改行」 or "new line", and two in place of "new paragraph". The words need a comma or a full stop on both
+  sides, so 「改行してください」 and "a brand-new line" stay. Whisper writes the homophone 「開業」 for 「改行」, so
+  「改行」 goes to it as a term, and 「開業」 counts too, but only as a whole sentence. Whoever answers with this
+  one word loses it. It is off by default, because a pasted new line can run a command in a terminal.
 - **A small display at the bottom of the screen** shows that mojiroku listens, that it works, and what
   went wrong. It replaces notifications, which many users turn off. It is a native panel, because it must
   not take the keyboard from the app that gets the text, and has to show over a full-screen app.
@@ -181,6 +186,9 @@ allowed to leave out. The check knew what may go, and the model only chose from 
 - The rules ran over 160,174 everyday sentences from two public collections, 73,004 Japanese and
   87,170 English. They changed 6,347. Only 4 corrections were cut, and all 4 were right. Such sentences
   hold few corrections, so this shows above all that the rules leave a normal sentence alone.
+- With synthetic voices, 23 of 27 spoken 「改行」 came out in a form that gives a new line, and 6 of 6 of the
+  English words. Without the term Whisper never wrote 「改行」. All 10 sentences that only mention a new line
+  or 「開業」 stayed as they were. No real voice was tried, and the file settings of Whisper were used.
 - Corrections between other words stay in the text as they were spoken, such as "the red car, no wait,
   the blue car". Lists of exceptions were tried first. Every new example needed another one, and each
   gap lost a word without anyone seeing it.
