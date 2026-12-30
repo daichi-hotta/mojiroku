@@ -1,7 +1,7 @@
 //! Recording storage, listing, detail, edits and deletion.
 use super::*;
 use crate::summarize::minutes::{has_todo_section, parse_action_items};
-use crate::summarize::names::{people, text_with_labels};
+use crate::summarize::{names::text_with_labels, owners::Owners};
 
 /// Insert segments in index order.
 fn insert_segments(
@@ -1176,26 +1176,23 @@ impl SqliteStore {
                  WHEN 'action_items' THEN 2 ELSE 3 END,
                f.created_at ASC, f.id ASC, a.idx ASC"
         ))?;
-        let mut speakers: HashMap<String, Vec<Speaker>> = HashMap::new();
+        let mut named = Vec::new();
         if table_exists(&conn, "speakers")? {
-            let mut names = conn.prepare(
-                "SELECT recording_id, speaker_id, label, display_name FROM speakers
+            let mut speakers = conn.prepare(
+                "SELECT recording_id, speaker_id, display_name FROM speakers
                  WHERE display_name IS NOT NULL",
             )?;
-            let mut named = names.query([])?;
-            while let Some(r) = named.next()? {
-                speakers.entry(r.get(0)?).or_default().push(Speaker {
-                    id: r.get(1)?,
-                    label: r.get(2)?,
-                    display_name: r.get(3)?,
-                });
-            }
+            let row = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get(2)?));
+            named = speakers
+                .query_map([], row)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
         }
+        let owners = Owners::new(&named);
         let rows = stmt.query_map([], |r| {
             let recording_id: String = r.get(0)?;
             let assignee: Option<String> = r.get(7)?;
-            let speakers = speakers.get(&recording_id).map_or(&[][..], Vec::as_slice);
-            let owners = |owner| people(owner, speakers);
+            let people = |owner| owners.people(owner, &recording_id);
+            let people = assignee.as_deref().map(people).unwrap_or_default();
             Ok(OpenActionItem {
                 recording_id,
                 recording_title: r.get(1)?,
@@ -1204,7 +1201,7 @@ impl SqliteStore {
                 template_id: r.get(4)?,
                 index: r.get::<_, i64>(5)? as usize,
                 text: r.get(6)?,
-                people: assignee.as_deref().map(owners).unwrap_or_default(),
+                people,
                 assignee,
                 due: r.get(8)?,
                 recording_duration_ms: r.get::<_, i64>(9)? as u64,

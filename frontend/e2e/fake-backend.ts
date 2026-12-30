@@ -425,7 +425,7 @@ export function createHandlers(): Record<string, Handler> {
   let templates: CustomTemplate[] = [{ id: "tpl-1", name: "1:1 notes", prompt: "List what each person committed to." }];
   let templateSeq = 1;
   const newJob = (recordingId: string) => ({ recording_id: recordingId, job_id: `job-${++db.seq}` });
-  // As `names::people` in the core, for the owners in this data.
+  // As `owners` in the core, for the owners in this data.
   const people = (owner: string | null) =>
     (owner?.split(", ") ?? []).filter((name) => !/^Speaker \d/.test(name)).map((name) => (({ Me: "self", Everyone: "everyone" })[name] ?? name));
   const openItems = () =>

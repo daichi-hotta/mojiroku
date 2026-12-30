@@ -263,14 +263,18 @@ fn without_slips(spoken: &str, lang: Lang) -> String {
             }
             Some((start, fillers)) => {
                 let before = gap_before(spoken, &said, start);
-                // The dot of ".NET" belongs to the word. Another word with a capital letter begins a sentence.
-                let has_dot = word == "NET"
-                    || word.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit());
-                let (gap, dot) = match gap.strip_suffix('.').filter(|_| has_dot) {
-                    // Japanese has no space before it: 「えーと.NET」. The gap of "..." ends with a dot.
+                // The dot of ".NET" belongs to the word. Without a space or a comma before it, it is the full
+                // stop of the filler unless the word is known for its dot.
+                let has_dot = ["NET", "env", "gitignore"].iter().any(|name| {
+                    let rest = word.strip_prefix(name);
+                    rest.is_some_and(|r| !r.starts_with(|c: char| c.is_ascii_alphabetic()))
+                });
+                let is_alone = lang == Lang::Ja && !before.ends_with('.');
+                let (gap, dot) = match gap.strip_suffix('.') {
+                    // The gap of "..." ends with a dot.
                     Some(gap)
-                        if gap.ends_with(|c: char| c.is_whitespace() || "、。，,…".contains(c))
-                            || lang == Lang::Ja && gap.is_empty() && !before.ends_with('.') =>
+                        if gap.ends_with(|c: char| c.is_whitespace() || "、。，,".contains(c))
+                            || has_dot && (gap.ends_with('…') || gap.is_empty() && is_alone) =>
                     {
                         (gap, ".")
                     }
@@ -1398,9 +1402,16 @@ mod tests {
                 "Um,.gitignore is missing. Um….env is missing.",
                 ".gitignore is missing. .env is missing.",
             ),
+            (
+                Lang::En,
+                "Um, .NET's collector is fast. Um, .DS_Store is there.",
+                ".NET's collector is fast. .DS_Store is there.",
+            ),
             // These dots belong to the pause.
             (Lang::Ja, "はい.えーと.Zoomです。", "はい.Zoomです。"),
             (Lang::Ja, "えーと.Zoomを開いて。", "Zoomを開いて。"),
+            (Lang::Ja, "えーと.iPhoneを開いて。", "iPhoneを開いて。"),
+            (Lang::En, "Um….the plan is ready.", "The plan is ready."),
             (Lang::Ja, "えーと….明日は休みです。", "明日は休みです。"),
             (Lang::En, "Um….The plan is ready.", "The plan is ready."),
             (Lang::Ja, "えーと...Zoomです。", "Zoomです。"),

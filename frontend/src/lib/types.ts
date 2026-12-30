@@ -45,7 +45,7 @@ export interface OpenActionItem {
   index: number;
   text: string;
   assignee: string | null;
-  /** The people in `assignee` whom other recordings can have too; the user is "self", a whole team "everyone". */
+  /** Whom `assignee` can mean: "self" for the user, "everyone" for a team, and names of speakers. */
   people: string[];
   due: string | null;
 }

@@ -169,8 +169,8 @@ pub struct OpenActionItem {
     pub index: usize,
     pub text: String,
     pub assignee: Option<String>,
-    /// Those in `assignee` who can be the same person in another recording, `self` for the user and
-    /// `everyone` for a team (`names::people`).
+    /// Whom `assignee` can mean: `self` for the user, `everyone` for a team, and the names that the user
+    /// gave to speakers (`owners`).
     pub people: Vec<String>,
     pub due: Option<String>,
 }
@@ -1311,7 +1311,7 @@ mod tests {
     }
 
     #[test]
-    fn the_name_of_the_user_in_one_recording_is_the_user() {
+    fn the_owner_with_the_name_of_the_user_is_the_user() {
         let s = SqliteStore::open_in_memory().unwrap();
         let me = Speaker {
             id: crate::merge::SELF_SPEAKER_ID.into(),
@@ -1328,10 +1328,10 @@ mod tests {
             s.save_summary(id, &summary("minutes", vec![owned]))
                 .unwrap();
         }
-        let items = s.list_open_action_items().unwrap();
-        let people = |id: &str| &items.iter().find(|a| a.recording_id == id).unwrap().people;
-        assert_eq!(people("r1"), &["self", "田中"]);
-        assert_eq!(people("r2"), &["佐藤", "田中"]);
+        // Also where the user has not given the name again. Nobody has the name 「田中」.
+        for item in s.list_open_action_items().unwrap() {
+            assert_eq!(item.people, ["self"], "{}", item.recording_id);
+        }
     }
 
     #[test]
