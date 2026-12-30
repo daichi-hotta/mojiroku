@@ -62,12 +62,19 @@ impl Owners {
             if key.is_empty() {
                 continue;
             }
+            let shown = if of_user.contains(&key) { SELF } else { name };
+            let person = Person::new(name, shown.trim());
             let at = people.iter().position(|p| p.key == key);
             let at = at.unwrap_or_else(|| {
-                let shown = if of_user.contains(&key) { SELF } else { name };
                 people.push(Person::new(name, shown.trim()));
                 people.len() - 1
             });
+            // 「佐藤 花子」 tells more than 「佐藤花子」.
+            if person.parts.len() + person.words.len()
+                > people[at].parts.len() + people[at].words.len()
+            {
+                (people[at].parts, people[at].words) = (person.parts, person.words);
+            }
             people[at].recordings.insert(recording.clone());
         }
         Self(people)
@@ -298,6 +305,12 @@ mod tests {
                 ("Sam Lee", &["Sam Lee"]),
                 ("自分", &["self"]),
             ],
+        );
+        // One person in two spellings.
+        let speakers = [("r2", "S1", "佐藤花子"), ("r1", "S1", "佐藤 花子")];
+        check(
+            &speakers,
+            &[("花子さん", &["佐藤花子"]), ("佐藤", &["佐藤花子"])],
         );
         // Two of the same family name: it can be either.
         let speakers = [
