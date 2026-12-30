@@ -1359,6 +1359,11 @@ mod tests {
         s.rename_speaker("r1", "S1", Some("Kim")).unwrap();
         s.rename_speaker("r1", "S2", Some("Sam")).unwrap();
         assert!(!is_clear());
+        // The MCP server also reads a DB from before v5, which has no such mark.
+        s.conn()
+            .execute("ALTER TABLE summaries DROP COLUMN stale", [])
+            .unwrap();
+        assert!(is_clear());
     }
 
     #[test]

@@ -1155,9 +1155,14 @@ impl SqliteStore {
         } else {
             "1"
         };
+        let is_old = if column_exists(&conn, "summaries", "stale")? {
+            "s.stale IN (1, 2)"
+        } else {
+            "0"
+        };
         let mut stmt = conn.prepare(&format!(
             "SELECT r.id, r.title, r.created_at, r.source_type, s.template_id, a.idx, a.text,
-                    a.assignee, a.due, r.duration_ms, s.stale IN (1, 2)
+                    a.assignee, a.due, r.duration_ms, {is_old}
              FROM action_items a
              JOIN summaries s ON s.id = a.summary_id
              JOIN recordings r ON r.id = s.recording_id
