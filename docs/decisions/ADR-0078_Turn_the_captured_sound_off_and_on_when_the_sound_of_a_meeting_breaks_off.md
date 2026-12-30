@@ -64,12 +64,17 @@ of the running stream off and on again:
 
 | Sign | Off and on after |
 | --- | --- |
-| Exact zeros right after a loud sample (over -60 dBFS): cut off, not faded | 0.5 s |
+| Exact zeros within 5 ms after a loud sample (over -60 dBFS): cut off, not faded | 0.5 s |
 | Exact zeros after sound that faded | 3 s |
 | Ten or more short holes of exact zeros within a second, next to a loud sample | at once |
 | Exact zeros go on, for example nobody has spoken yet | every 30 s |
 
 While there is sound, this happens at most once in 10 s.
+
+The 5 ms are from 2026-12-30. Until then only the very last sample before the zeros counted, and loud sound passes
+through zero all the time. In 3 of 13 runs of the meeting test the app waited 3 s though the clip has noise of -34
+dBFS in all its pauses, and one of them failed. By chance that would be 1 in 50, so something quiet must often stand
+between the sound and the zeros. What, is not known yet: the test now prints it.
 
 It takes about 0.1 s, in which no blocks come. The time stamps of the blocks tell how long the gap was, and it is
 filled with zeros, so the system track keeps its length and stays in step with the microphone. The two calls run on

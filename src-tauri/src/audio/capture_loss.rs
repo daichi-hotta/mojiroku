@@ -9,6 +9,8 @@ use std::collections::VecDeque;
 
 /// A sample louder than this (-60 dBFS) next to exact zeros is a cut, not a fade.
 const CUT_LEVEL: f32 = 1e-3;
+/// Next to: loud sound passes through zero all the time, and a filter rings a little after a cut.
+const NEXT_TO_SECS: f64 = 0.005;
 /// Exact zeros this long right after a cut are suspicious.
 const AFTER_CUT_SECS: f64 = 0.5;
 /// Exact zeros this long after a fade are suspicious: the loss may have begun between two words.
@@ -36,9 +38,9 @@ struct LossDetector {
     last_report: Option<u64>,
     /// Whether there was any sound since the last report.
     heard: bool,
-    /// Exact zeros up to now, and the sample before them.
+    /// Exact zeros up to now, and the last sample over `CUT_LEVEL`.
     zeros: u64,
-    before_zeros: f32,
+    loud_at: Option<u64>,
     /// Where the holes of the last second ended.
     holes: VecDeque<u64>,
 }
@@ -51,9 +53,16 @@ impl LossDetector {
             last_report: None,
             heard: false,
             zeros: 0,
-            before_zeros: 0.0,
+            loud_at: None,
             holes: VecDeque::new(),
         }
+    }
+
+    /// Whether the sound was loud right before the zeros. `after` samples have come since them.
+    fn was_cut(&self, after: u64) -> bool {
+        let last_sound = self.position - self.zeros - after;
+        let near = (NEXT_TO_SECS * self.rate) as u64;
+        self.loud_at.is_some_and(|at| last_sound - at <= near)
     }
 
     /// Take the next samples. True when the sound seems lost.
@@ -64,14 +73,15 @@ impl LossDetector {
                 self.zeros += 1;
                 continue;
             }
-            if HOLE_SAMPLES.contains(&self.zeros)
-                && self.before_zeros.abs().max(sample.abs()) > CUT_LEVEL
-            {
+            let is_loud = sample.abs() > CUT_LEVEL;
+            if HOLE_SAMPLES.contains(&self.zeros) && (is_loud || self.was_cut(1)) {
                 self.holes.push_back(self.position);
             }
             self.heard = true;
             self.zeros = 0;
-            self.before_zeros = sample;
+            if is_loud {
+                self.loud_at = Some(self.position);
+            }
         }
         let second_ago = self.position.saturating_sub(self.rate as u64);
         while self.holes.front().is_some_and(|&end| end < second_ago) {
@@ -79,7 +89,7 @@ impl LossDetector {
         }
 
         let silent = self.zeros as f64 / self.rate;
-        let after = if self.before_zeros.abs() > CUT_LEVEL {
+        let after = if self.was_cut(0) {
             AFTER_CUT_SECS
         } else {
             AFTER_FADE_SECS
@@ -248,6 +258,12 @@ mod tests {
     #[test]
     fn sound_cut_off_in_the_middle_is_reported_after_half_a_second() {
         assert_near(&reports(&[noise(5.0, 0.2), silence(4.0)]), &[5.5]);
+    }
+
+    #[test]
+    fn a_cut_counts_also_where_the_sound_passes_through_zero() {
+        let ringing: Vec<f32> = (0..100).map(|i| 9e-4 / (i + 1) as f32).collect();
+        assert_near(&reports(&[noise(5.0, 0.2), ringing, silence(4.0)]), &[5.5]);
     }
 
     #[test]
