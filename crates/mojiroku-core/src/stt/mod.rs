@@ -600,6 +600,21 @@ impl WhisperStt {
             .map(|(transcript, _)| transcript)
     }
 
+    /// The transcript, and with `cuts` its segments end where somebody stops talking for long.
+    pub fn transcribe_to_pauses(
+        &self,
+        pcm16k_mono: &[f32],
+        language: Option<&str>,
+        cuts: bool,
+    ) -> Result<Transcript> {
+        let (mut transcript, talk_ms) =
+            self.transcribe_with_talk_times(pcm16k_mono, language, DecodingStrategy::Greedy, None)?;
+        if cuts {
+            cut_long_pauses(&mut transcript, &talk_ms);
+        }
+        Ok(transcript)
+    }
+
     /// The transcript, and what [`cut_long_pauses`] needs.
     pub fn transcribe_with_talk_times(
         &self,

@@ -128,6 +128,7 @@ function seed() {
     dictation_sounds: true,
     dictation_history: true,
     dictation_line_breaks: false,
+    dictation_paragraphs: false,
     dictation_history_told: !urlFlag("untold"),
   };
   const library: LibrarySpeaker[] = [{ id: "lib-1", name: "Alex", identified_count: 2 }];

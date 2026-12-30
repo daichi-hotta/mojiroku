@@ -6,12 +6,10 @@ use std::time::{Duration, SystemTime};
 use chrono::Utc;
 use mojiroku_core::audio::decode_to_pcm16k_mono;
 use mojiroku_core::cancel;
-use mojiroku_core::dictation::{
-    remove_old_audio, spoken_text, typed_text, Dictation, DictationHistory,
-};
+use mojiroku_core::dictation::{dictated_text, remove_old_audio, Dictation, DictationHistory};
 use mojiroku_core::lang::Lang;
 use mojiroku_core::models::{DEFAULT_VAD_MODEL, DEFAULT_WHISPER_MODEL};
-use mojiroku_core::stt::{SttEngine, WhisperStt};
+use mojiroku_core::stt::WhisperStt;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::commands::transcription::{until_cancelled, SidecarStop};
@@ -140,7 +138,7 @@ pub(crate) async fn transcribe_dictation_again(
     let lang = lang.ok_or("error.dictation.gone")?;
     let models = resolve_models_dir(&app)?;
     let settings = load_settings(&app)?;
-    let breaks_lines = settings.dictation_line_breaks;
+    let breaks = super::line_breaks(&settings);
     let terms = super::terms(settings, lang);
     let stop = SidecarStop {
         ticket: &ticket,
@@ -162,12 +160,8 @@ pub(crate) async fn transcribe_dictation_again(
                 .for_whole_recordings()
                 .with_required_vad()
                 .with_terms(&terms)
-                .transcribe(&samples, Some(lang.code()))?;
-            Ok(typed_text(
-                &spoken_text(&transcript, lang),
-                lang,
-                breaks_lines,
-            ))
+                .transcribe_to_pauses(&samples, Some(lang.code()), breaks.paragraphs)?;
+            Ok(dictated_text(&transcript, lang, breaks))
         })
         .await
         .map_err(|error| error.to_string())?

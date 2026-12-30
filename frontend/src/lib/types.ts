@@ -350,6 +350,7 @@ export interface Settings {
   dictation_history: boolean;
   /** Type a new line where the user says "new line". */
   dictation_line_breaks: boolean;
+  dictation_paragraphs: boolean;
   /** The user has been told that dictations are kept. */
   dictation_history_told: boolean;
 }

@@ -961,6 +961,8 @@ const en: Dict = {
       sounds: "Play a sound at the start and the end",
       lineBreaks: "Start a new line when I say “new line”",
       lineBreaksDesc: "Pause a little before and after it. “New paragraph” leaves a line empty, and in Japanese it is 「改行」. In a terminal, a new line can run a command.",
+      paragraphs: "Split long text into paragraphs",
+      paragraphsDesc: "Pause for about two seconds after a sentence, and the next one starts a new paragraph after an empty line. Short text stays in one piece. In a terminal, a new line can run a command.",
       history: "Keep a history",
       historyDesc: "The text stays until you delete it, the audio for 3 days. Nothing is kept while you type a password.",
       deleteAll: "Delete the whole history…",

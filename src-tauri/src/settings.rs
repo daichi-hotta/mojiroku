@@ -109,6 +109,9 @@ pub struct Settings {
     /// Type a new line where the user says 「改行」 or "new line". Off by default.
     #[serde(default)]
     pub dictation_line_breaks: bool,
+    /// Put an empty line where a long dictation has a long pause. Off by default.
+    #[serde(default)]
+    pub dictation_paragraphs: bool,
     /// Whether the user knows about the history. Not so after an update from a version without it, and
     /// nothing is kept until then.
     #[serde(default)]
@@ -218,6 +221,7 @@ impl Default for Settings {
             dictation_sounds: true,
             dictation_history: true,
             dictation_line_breaks: false,
+            dictation_paragraphs: false,
             dictation_history_told: false,
         }
     }

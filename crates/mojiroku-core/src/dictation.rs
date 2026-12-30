@@ -5,12 +5,14 @@
 //! whatever can also be meant stays as it was spoken.
 
 mod history;
+mod paragraphs;
 
 use std::ops::Range;
 
 use crate::lang::Lang;
 use crate::Transcript;
 pub use history::{remove_old_audio, Dictation, DictationHistory};
+pub use paragraphs::{dictated_text, LineBreaks};
 
 /// Words that are always fillers. A Japanese one starts after a pause or one of [`BEFORE_FILLER_JA`],
 /// because 「へえーと」 has another 「えーと」 in it.
@@ -338,7 +340,7 @@ pub fn line_break_terms(lang: Lang) -> &'static [&'static str] {
 
 /// What is typed for a [`spoken_text`]: [`tidy_text`], and with `breaks_lines` a new line where the user said
 /// 「改行」, "new line" or "new paragraph" with a pause on both sides.
-pub fn typed_text(spoken: &str, lang: Lang, breaks_lines: bool) -> String {
+fn typed_text(spoken: &str, lang: Lang, breaks_lines: bool) -> String {
     if !breaks_lines {
         return tidy_text(spoken, lang);
     }

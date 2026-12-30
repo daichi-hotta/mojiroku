@@ -6127,6 +6127,15 @@
       "expect": ["css=[role=switch][aria-label=\"Start a new line when I say “new line”\"][aria-checked=true]"]
     },
     {
+      "id": "settings.dictation-paragraphs",
+      "screen": "settings-dictation",
+      "action": "Split a long dictation into paragraphs at its pauses",
+      "steps": [{ "click": "role=switch[name=\"Split long text into paragraphs\"]" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_paragraphs": true } } },
+      "expect": ["css=[role=switch][aria-label=\"Split long text into paragraphs\"][aria-checked=true]"]
+    },
+    {
       "id": "settings.dictation-own-keys",
       "screen": "settings-dictation",
       "action": "Hold any combination of keys for dictation",
