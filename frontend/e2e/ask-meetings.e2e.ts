@@ -24,12 +24,13 @@ test("the chosen recordings with minutes are asked, the oldest first", async ({ 
   await ask(page, "When do we ship?");
   await expect(dialog.getByText("so the oldest 2 were not read")).toBeVisible();
   await expect(dialog.getByText("a part of them was not read")).toBeVisible();
+  await expect(dialog.getByText("May be out of date")).toHaveCount(2);
   const [{ meetings }] = (await calls(page, "ask_meetings")) as { meetings: { recording_id: string; day: string }[] }[];
   expect(meetings).toHaveLength(3);
   expect(meetings[2].recording_id).toBe("rec-1");
   expect([...meetings].sort((a, b) => a.day.localeCompare(b.day))).toEqual(meetings);
   // The numbers in the text and in the list are the same.
-  await expect(dialog.getByRole("listitem")).toHaveText([/^\[1\]/, /^\[3\].*Weekly product sync$/]);
+  await expect(dialog.getByRole("listitem")).toHaveText([/^\[1\]/, /^\[3\].*Weekly product syncMay be out of date$/]);
 
   // Escape closes the drawer, not the choice behind it.
   await page.keyboard.press("Escape");

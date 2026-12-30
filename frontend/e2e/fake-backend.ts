@@ -895,7 +895,11 @@ export function createHandlers(): Record<string, Handler> {
       const found = !String(a.question).includes("office");
       return {
         text: found ? `The beta ships on Friday [${newest}]. Before, it was planned for Monday [1].` : "The minutes of these meetings do not say.",
-        meetings: found ? [newest, 1].map((number) => ({ number, recording_id: meetings[number - 1].recording_id })) : [],
+        meetings: found ? [newest, 1].map((number) => ({
+          number,
+          recording_id: meetings[number - 1].recording_id,
+          stale: urlFlag("leftout"),
+        })) : [],
         found,
         left_out: urlFlag("leftout") ? 2 : 0,
         cut: urlFlag("leftout"),

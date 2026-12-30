@@ -169,7 +169,7 @@ export interface MeetingsAnswer {
   text: string;
   found: boolean;
   /** `number` stands in brackets in the text. */
-  meetings: { number: number; recording_id: string }[];
+  meetings: { number: number; recording_id: string; stale: boolean }[];
   /** How many of the oldest were not read. */
   left_out: number;
   /** A part of the others was not read either. */
@@ -181,6 +181,8 @@ export interface AskedMeeting {
   recording_id: string;
   day: string;
   title: string;
+  /** From an audio file: `day` is the one on which it was added, and says so. */
+  imported: boolean;
 }
 
 export interface AskSource {

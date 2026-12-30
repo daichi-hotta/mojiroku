@@ -29,11 +29,12 @@ export const meetingsKey = (meetings: AskedMeeting[]) => meetings.map((m) => `+$
 /** The recordings of a question about several, the oldest first, and how many chosen ones had no minutes. */
 export type AskedSet = { meetings: AskedMeeting[]; without: number };
 
-let last: AskedSet | null = null;
-/** Those of the last question about several, to come back to it. Null once its answers are gone. */
+// By `meetingsKey`, the last one asked at the end.
+const askedSets = new Map<string, AskedSet>();
+/** Those of the last question about several that is still there, to come back to it. */
 export function lastAsked(): AskedSet | null {
-  const key = last && meetingsKey(last.meetings);
-  return key && (asksOf(key).length > 0 || stopped.has(key)) ? last : null;
+  const left = [...askedSets].filter(([key]) => asksOf(key).length > 0 || stopped.has(key));
+  return left.length > 0 ? left[left.length - 1][1] : null;
 }
 
 const notify = () => listeners.forEach((l) => l());
@@ -100,13 +101,19 @@ function listenProgress() {
   });
 }
 
-/** After a passage or the recording was removed: the answers can quote it. The backend cancels a question that is running. */
+/** After a passage was removed: the answers can quote it. The backend cancels a question that is running. */
 export function forgetAnswers(recordingId: string): void {
   for (const key of entries.keys()) {
     if (!key.split("+").includes(recordingId)) continue;
     forgotten.set(key, (forgotten.get(key) ?? 0) + 1);
     update(key, (list) => list.filter((e) => e.state === "running"));
   }
+}
+
+/** After a recording was deleted: nothing leads back to a question about it either. */
+export function forgetRecording(recordingId: string): void {
+  for (const key of askedSets.keys()) if (key.split("+").includes(recordingId)) askedSets.delete(key);
+  forgetAnswers(recordingId);
 }
 
 /**
@@ -119,8 +126,12 @@ export function ask(recordingId: string, question: string): Promise<void> {
 /** `ask` about the minutes of several recordings, the oldest first. */
 export function askAbout(asked: AskedSet, question: string): Promise<void> {
   const { meetings } = asked;
-  if (question.trim()) last = asked;
-  return start(meetingsKey(meetings), question, (q) => askMeetings(meetings, q));
+  const key = meetingsKey(meetings);
+  if (question.trim()) {
+    askedSets.delete(key);
+    askedSets.set(key, asked);
+  }
+  return start(key, question, (q) => askMeetings(meetings, q));
 }
 
 async function start(recordingId: string, question: string, run: (q: string) => Promise<AskAnswer | MeetingsAnswer>): Promise<void> {

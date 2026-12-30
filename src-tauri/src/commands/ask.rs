@@ -141,6 +141,8 @@ pub(crate) struct AskedMeeting {
     recording_id: String,
     day: String,
     title: String,
+    /// `day` is the one on which the file was added.
+    imported: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -148,6 +150,8 @@ pub(crate) struct AnsweringMeeting {
     /// As in the brackets of the answer.
     number: usize,
     recording_id: String,
+    /// The transcript was changed after these minutes were made.
+    stale: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -179,14 +183,14 @@ pub(crate) async fn ask_meetings(
         let content = store
             .minutes_text(&m.recording_id)
             .map_err(|e| e.to_string())?;
-        if let Some(content) = content {
-            let (day, title) = (m.day, m.title);
+        if let Some((content, stale)) = content {
             let minutes = meetings::MeetingMinutes {
-                day,
-                title,
+                day: m.day,
+                title: m.title,
                 content,
+                imported: m.imported,
             };
-            read.push((m.recording_id, minutes));
+            read.push(((m.recording_id, stale), minutes));
         }
     }
     let sizes: Vec<usize> = read.iter().map(|(_, m)| m.size()).collect();
@@ -229,9 +233,13 @@ pub(crate) async fn ask_meetings(
             meetings: answer
                 .meetings
                 .into_iter()
-                .map(|number| AnsweringMeeting {
-                    number,
-                    recording_id: ids[number - 1].clone(),
+                .map(|number| {
+                    let (recording_id, stale) = ids[number - 1].clone();
+                    AnsweringMeeting {
+                        number,
+                        recording_id,
+                        stale,
+                    }
                 })
                 .collect(),
             left_out,
@@ -273,6 +281,7 @@ mod tests {
             recording_id: id.into(),
             day: String::new(),
             title: String::new(),
+            imported: false,
         };
         let key = key_of(&[meeting("ab"), meeting("c")]);
         assert_eq!(key, "+ab+c");

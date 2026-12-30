@@ -24,7 +24,7 @@ import {
 import { getDiarizePref } from "@/lib/prefs";
 import type { Route } from "@/lib/app";
 import type { Recording, RecordingRow, SearchHit } from "@/lib/types";
-import { forgetAnswers, lastAsked, type AskedSet } from "@/lib/asks";
+import { forgetRecording, lastAsked, type AskedSet } from "@/lib/asks";
 import { localDay } from "@/lib/share";
 import { AskDrawer } from "@/features/detail/AskDrawer";
 import { canStartTranscription, formatDateWeekday, formatDurationHuman, formatMonth, monthOf, recordingState, recordingTitle, startOf } from "@/lib/types";
@@ -201,7 +201,7 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
     for (const { recording } of pending) {
       try {
         await deleteRecording(recording.id);
-        forgetAnswers(recording.id);
+        forgetRecording(recording.id);
       } catch (e) {
         if (left.length === 0) reason = translateError(e, t);
         left.push(recording.id);
@@ -369,8 +369,8 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
 
   // An imported file has only the day on which it was added, and the model has to know that too.
   const asked = (rec: Recording) => {
-    const day = localDay(rec);
-    return { recording_id: rec.id, day: rec.source_type === "file" ? t.history.ask.added(day) : day, title: recordingTitle(rec, lang) };
+    const [day, imported] = [localDay(rec), rec.source_type === "file"];
+    return { recording_id: rec.id, day: imported ? t.history.ask.added(day) : day, title: recordingTitle(rec, lang), imported };
   };
   const askChosen = () => {
     const meetings = withMinutes

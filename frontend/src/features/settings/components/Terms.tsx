@@ -86,6 +86,7 @@ export function Terms({ visible }: { visible: boolean }) {
             return;
           }
           confirmed.current = s.dictionary;
+          setLeft((cur) => cur.filter((term) => !s.dictionary.includes(term)));
           if (waiting.current === 0) merge(s.dictionary);
         }).catch(setError);
       }),

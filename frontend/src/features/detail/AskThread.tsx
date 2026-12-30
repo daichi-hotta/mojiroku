@@ -73,9 +73,9 @@ function FromMeetings({ answer, about }: { answer: MeetingsAnswer; about: Extrac
   const a = t.history.ask;
   const rows = [...answer.meetings]
     .sort((x, y) => x.number - y.number)
-    .flatMap(({ number, recording_id }) => {
+    .flatMap(({ number, recording_id, stale }) => {
       const meeting = about.meetings.find((m) => m.recording_id === recording_id);
-      return meeting ? [{ number, meeting }] : [];
+      return meeting ? [{ number, meeting, stale }] : [];
     });
   return (
     <>
@@ -84,9 +84,9 @@ function FromMeetings({ answer, about }: { answer: MeetingsAnswer; about: Extrac
         <div className="mt-3">
           <div className="mb-1.5 text-[11px] font-semibold text-faint">{a.sources}</div>
           <ul className="flex flex-col gap-1">
-            {rows.map(({ number, meeting }) => (
+            {rows.map(({ number, meeting, stale }) => (
               <li key={number}>
-                <MeetingLine number={number} day={meeting.day} title={meeting.title} open={about.onOpen(meeting.recording_id)} />
+                <MeetingLine number={number} day={meeting.day} title={meeting.title} stale={stale} open={about.onOpen(meeting.recording_id)} />
               </li>
             ))}
           </ul>
@@ -99,12 +99,20 @@ function FromMeetings({ answer, about }: { answer: MeetingsAnswer; about: Extrac
   );
 }
 
-function MeetingLine({ number, day, title, open }: { number: number; day: string; title: string; open: (() => void) | undefined }) {
+type MeetingLineProps = { number: number; day: string; title: string; stale: boolean; open: (() => void) | undefined };
+
+function MeetingLine({ number, day, title, stale, open }: MeetingLineProps) {
+  const { t } = useI18n();
   const body = (
     <>
       <span className="mr-1.5 rounded-tag bg-cyan/12 px-1.5 py-0.5 font-mono text-[11px] text-teal">[{number}]</span>
       <span className="mr-1.5 font-mono text-[11px] text-muted">{day}</span>
       <span className="text-[13px] text-body">{title}</span>
+      {stale && (
+        <span title={t.detail.summaryStaleTitle} className="ml-1.5 rounded-full bg-amber/15 px-2 py-0.5 text-[11px] font-medium text-amber">
+          {t.detail.summaryStale}
+        </span>
+      )}
     </>
   );
   if (!open) return <div className="px-1.5 py-1">{body}</div>;

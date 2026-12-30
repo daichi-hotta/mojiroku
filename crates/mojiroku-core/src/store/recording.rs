@@ -1127,16 +1127,18 @@ impl SqliteStore {
     }
 
     /// The newest minutes of a recording for a question about several (ADR-0096). Without minutes its summary,
-    /// else the newest text of another template. `None` without any, or without the recording.
-    pub fn minutes_text(&self, recording_id: &str) -> Result<Option<String>> {
+    /// else the newest text of another template. `None` without any, or without the recording. Also whether the
+    /// transcript was changed since they were made.
+    pub fn minutes_text(&self, recording_id: &str) -> Result<Option<(String, bool)>> {
         Ok(self
             .conn()
             .query_row(
-                "SELECT content FROM summaries WHERE recording_id = ?1 AND trim(content) <> ''
+                "SELECT content, stale <> 0 FROM summaries
+                 WHERE recording_id = ?1 AND trim(content) <> ''
                  ORDER BY CASE template_id WHEN 'minutes' THEN 0 WHEN 'summary' THEN 1 ELSE 2 END,
                    created_at DESC, id DESC LIMIT 1",
                 params![recording_id],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?)
     }
