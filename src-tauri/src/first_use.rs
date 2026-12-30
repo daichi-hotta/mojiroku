@@ -11,6 +11,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use mojiroku_core::models::{self, DiarizationEngine, TranscriptionEngine};
@@ -29,14 +30,36 @@ const LOOK_FOR_OTHER_WORK: Duration = Duration::from_millis(250);
 const FILE: &str = "first-use.json";
 const KEY: &str = "first-use";
 
-/// Wakes the task when a model has arrived or was chosen.
 #[derive(Default)]
-pub(crate) struct FirstUse(Notify);
+pub(crate) struct FirstUse {
+    /// A model has arrived or was chosen.
+    look: Notify,
+    /// The model that runs now.
+    running: Mutex<Option<&'static str>>,
+}
+
+impl FirstUse {
+    fn set_running(&self, file: Option<&'static str>) {
+        *self.running.lock().unwrap_or_else(PoisonError::into_inner) = file;
+    }
+}
+
+/// The app quits. A model that is still running has to run again with the next start.
+pub(crate) fn cut_off(app: &AppHandle) {
+    let Some(state) = app.try_state::<FirstUse>() else {
+        return;
+    };
+    let running = *state.running.lock().unwrap_or_else(PoisonError::into_inner);
+    if let (Some(file), Ok(dir)) = (running, resolve_app_data_dir(app)) {
+        let path = dir.join(FILE);
+        Prepared::load(&path, &app.package_info().version.to_string()).remove(&path, file);
+    }
+}
 
 /// Does nothing where the task does not run.
 pub(crate) fn look_again(app: &AppHandle) {
     if let Some(state) = app.try_state::<FirstUse>() {
-        state.0.notify_one();
+        state.look.notify_one();
     }
 }
 
@@ -173,7 +196,10 @@ pub(crate) fn spawn(app: AppHandle) {
                 // written down first, because a fault in the graphics driver can end the app.
                 Ok(Some(work)) => {
                     prepared.add(&path, work.file());
-                    match run(&app, work).await {
+                    app.state::<FirstUse>().set_running(Some(work.file()));
+                    let result = run(&app, work).await;
+                    app.state::<FirstUse>().set_running(None);
+                    match result {
                         Some(Ok(())) => {}
                         Some(Err(e)) => eprintln!("[first-use] {}: {e}", work.file()),
                         None => {
@@ -182,7 +208,7 @@ pub(crate) fn spawn(app: AppHandle) {
                         }
                     }
                 }
-                Ok(None) => app.state::<FirstUse>().0.notified().await,
+                Ok(None) => app.state::<FirstUse>().look.notified().await,
                 Err(e) => return eprintln!("[first-use] {e}"),
             }
         }

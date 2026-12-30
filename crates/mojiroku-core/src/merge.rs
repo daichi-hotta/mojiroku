@@ -102,7 +102,7 @@ pub(crate) fn sure_sentence_ends(text: &str) -> impl Iterator<Item = usize> + '_
 }
 
 const OPENING: [char; 6] = ['「', '『', '（', '(', '“', '"'];
-pub(crate) const CLOSING: [char; 6] = ['」', '』', '）', ')', '”', '"'];
+const CLOSING: [char; 6] = ['」', '』', '）', ')', '”', '"'];
 
 /// Words with と or って that begin a sentence.
 const STARTS_WITH_TO: [&str; 18] = [
@@ -127,7 +127,7 @@ const STARTS_WITH_TO: [&str; 18] = [
 ];
 
 /// Whether the text begins with a 「と」 or 「って」 that quotes what stands before it.
-pub(crate) fn quotes(next: &str) -> bool {
+fn quotes(next: &str) -> bool {
     // 「行けますか？」と聞いた, and not 「どうでしたか？とても良かった」.
     ["と", "って"].iter().any(|word| next.starts_with(word))
         && !STARTS_WITH_TO.iter().any(|word| {
@@ -139,7 +139,8 @@ pub(crate) fn quotes(next: &str) -> bool {
         })
 }
 
-fn is_sure_end((before, after): (&str, &str)) -> bool {
+/// Whether a sentence ends between the two. `before` has to end with its mark. When in doubt it does not.
+pub(crate) fn is_sure_end((before, after): (&str, &str)) -> bool {
     let sentence = before.trim_end_matches(CLOSING);
     let next = after.trim_start();
     let quotes = quotes(next);
@@ -156,7 +157,7 @@ fn is_sure_end((before, after): (&str, &str)) -> bool {
 }
 
 /// Whether a quotation or a bracket is open here and closes later.
-pub(crate) fn in_quotation(before: &str, after: &str) -> bool {
+fn in_quotation(before: &str, after: &str) -> bool {
     OPENING.iter().zip(CLOSING).any(|(&open, close)| {
         let count = |c: char| before.matches(c).count();
         let is_open = match open == close {

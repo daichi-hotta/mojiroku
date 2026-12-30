@@ -321,6 +321,7 @@ pub fn run() {
             tauri::RunEvent::Exit => {
                 app_handle.state::<commands::backup::BackupState>().stop();
                 saving::wait();
+                first_use::cut_off(app_handle);
                 #[cfg(target_os = "macos")]
                 quit::skip_cleanup();
             }

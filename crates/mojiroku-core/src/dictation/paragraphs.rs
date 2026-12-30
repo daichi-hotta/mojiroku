@@ -2,7 +2,7 @@
 
 use super::{spoken_text, typed_text, without_slips, ENDS_SENTENCE};
 use crate::lang::Lang;
-use crate::merge::{in_quotation, needs_next_word, quotes, CLOSING};
+use crate::merge::is_sure_end;
 use crate::schemas::{Segment, Transcript};
 
 /// About two seconds of silence, of which the voice detection counts 0.2 on each side as speech. Between two
@@ -71,17 +71,13 @@ fn ends_paragraph(before: &[Segment], after: &[Segment], lang: Lang, spoken: boo
         && !without_slips(&next, lang).is_empty()
 }
 
-/// Whether the user ended a sentence before the pause: not "and I was thinking..." or 「行けますか？」 before
-/// 「と聞きました」.
+/// Whether the user ended a sentence before the pause. A paragraph too few is better than one inside a sentence.
 fn ends_sentence(text: &str, next: &str) -> bool {
-    let sentence = text.trim_end_matches(CLOSING);
-    let is_closed = sentence.len() < text.len();
-    let asks = sentence.ends_with(['?', '!', '？', '！']);
-    sentence.ends_with(|c| ENDS_SENTENCE.contains(super::half(c)))
-        && !sentence.ends_with("..")
-        && !needs_next_word(sentence, next)
-        && !in_quotation(text, next)
-        && !((is_closed || asks) && quotes(next))
+    // After a full stop and a pause they need no comma to begin a sentence.
+    let goes_over = ["ということで", "というわけで"];
+    text.ends_with(|c| ENDS_SENTENCE.contains(super::half(c)))
+        && (is_sure_end((text, next))
+            || text.ends_with('。') && goes_over.iter().any(|word| next.starts_with(word)))
 }
 
 fn joined(segments: &[Segment], lang: Lang) -> String {
@@ -177,16 +173,19 @@ mod tests {
     }
 
     #[test]
-    fn a_sentence_can_end_and_begin_in_many_ways() {
-        for (lang, long, last, next) in [
-            (Lang::Ja, LONG_JA, "以上です。", "ということで次の話です。"),
-            (Lang::Ja, LONG_JA, "「無理です。」", "次の話です。"),
-            (Lang::En, LONG_EN, "We meet at 3 p.m.", "Bring the plans."),
-            (Lang::En, LONG_EN, "That is all.", "iPhone users can wait."),
+    fn a_pause_inside_a_sentence_starts_none_after_its_marks() {
+        for (long, last, next, is_new) in [
+            (LONG_JA, "以上です。", "ということで次の話です。", true),
+            (LONG_JA, "明日は行けない。", "と言っていました。", false),
+            (LONG_JA, "「無理です。」", "の一言でした。", false),
+            (LONG_EN, "That is all.", "The next point is short.", true),
+            (LONG_EN, "We meet at 3 p.m.", "on Monday.", false),
+            (LONG_EN, "\"Can you come?\"", "she asked me.", false),
         ] {
+            let lang = if long == LONG_JA { Lang::Ja } else { Lang::En };
             let transcript = said(&[(0.0, long), (0.5, last), (3.0, next)]);
             let text = dictated_text(&transcript, lang, BOTH);
-            assert!(text.ends_with(&format!("{last}\n\n{next}")), "{text}");
+            assert_eq!(text.contains("\n\n"), is_new, "{text}");
         }
     }
 
