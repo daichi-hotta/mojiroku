@@ -1157,7 +1157,7 @@ impl SqliteStore {
         };
         let mut stmt = conn.prepare(&format!(
             "SELECT r.id, r.title, r.created_at, r.source_type, s.template_id, a.idx, a.text,
-                    a.assignee, a.due, r.duration_ms
+                    a.assignee, a.due, r.duration_ms, s.stale IN (1, 2)
              FROM action_items a
              JOIN summaries s ON s.id = a.summary_id
              JOIN recordings r ON r.id = s.recording_id
@@ -1194,6 +1194,8 @@ impl SqliteStore {
             let recording_id: String = r.get(0)?;
             let assignee: Option<String> = r.get(7)?;
             let owner = owners.find(assignee.as_deref().unwrap_or_default(), &recording_id);
+            // A speaker can have another name since the minutes were made, and somebody else this one.
+            let is_old: bool = r.get(10)?;
             Ok(OpenActionItem {
                 recording_id,
                 recording_title: r.get(1)?,
@@ -1203,7 +1205,7 @@ impl SqliteStore {
                 index: r.get::<_, i64>(5)? as usize,
                 text: r.get(6)?,
                 people: owner.people,
-                owner_is_clear: owner.is_clear,
+                owner_is_clear: owner.is_clear && !is_old,
                 assignee,
                 due: r.get(8)?,
                 recording_duration_ms: r.get::<_, i64>(9)? as u64,

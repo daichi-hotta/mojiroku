@@ -1338,6 +1338,30 @@ mod tests {
     }
 
     #[test]
+    fn an_owner_is_not_clear_after_two_speakers_changed_names() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        let speaker = |id: &str, name: &str| Speaker {
+            id: id.into(),
+            label: id.into(),
+            display_name: (!name.is_empty()).then(|| name.into()),
+        };
+        let speakers = [speaker("S1", "Sam"), speaker("S2", "")];
+        s.save_recording(&rec("r1"), &transcript(), &speakers)
+            .unwrap();
+        let owned = ActionItem {
+            assignee: Some("Sam".into()),
+            ..todo("A")
+        };
+        s.save_summary("r1", &summary("minutes", vec![owned]))
+            .unwrap();
+        let is_clear = || s.list_open_action_items().unwrap()[0].owner_is_clear;
+        assert!(is_clear());
+        s.rename_speaker("r1", "S1", Some("Kim")).unwrap();
+        s.rename_speaker("r1", "S2", Some("Sam")).unwrap();
+        assert!(!is_clear());
+    }
+
+    #[test]
     fn open_action_items_keep_the_template_order_of_the_detail_view() {
         let s = SqliteStore::open_in_memory().unwrap();
         s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();

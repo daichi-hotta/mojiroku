@@ -112,13 +112,18 @@ struct Person {
     words: Vec<String>,
     /// Where a speaker has the name.
     recordings: HashSet<String>,
+    /// One of the fixed words for the user and a team, which mean the same in every recording.
+    is_word: bool,
 }
 
 impl Owners {
     /// `named` has the recording, the id and the name of every speaker with a name.
     pub(crate) fn new(named: &[(String, String, String)]) -> Self {
         let words = |words: &[&str], shown: &str| -> Vec<Person> {
-            let person = |word: &&str| Person::new(word, shown);
+            let person = |word: &&str| Person {
+                is_word: true,
+                ..Person::new(word, shown)
+            };
             words.iter().map(person).collect()
         };
         let mut people = words(&SELF_WORDS, SELF);
@@ -154,14 +159,18 @@ impl Owners {
         let key = person_key(owner);
         let is_named = |p: &&Person| p.key == key && p.recordings.contains(recording);
         if let Some(person) = self.0.iter().find(is_named) {
+            // 「田中さん」 here can be the 「田中」 of another recording.
+            let is_same = |p: &Person| p.whole == person.whole && p.words == person.words;
+            let mut others = self.0.iter().filter(|p| p.shown != person.shown);
             return Owner {
                 people: vec![person.shown.clone()],
-                is_clear: true,
+                is_clear: !others.any(is_same),
             };
         }
         let text = name_key(owner);
         // Not the user: "self-service team".
-        let words = latin_words(&text.replace("self-", ""));
+        let latin = text.replace("self-", "");
+        let words = latin_words(&latin);
         let excepts = |word: &&str| {
             words.iter().any(|w| w == word) || !word.is_ascii() && text.contains(*word)
         };
@@ -172,8 +181,11 @@ impl Owners {
             };
         }
         let text = Text::new(&text);
-        let in_chars = self.find_in(text.chars.len(), recording, |p, at| p.in_chars(&text, at));
-        let in_words = self.find_in(words.len(), recording, |p, at| p.in_words(&words, at));
+        let in_chars = |p: &Person, at| p.in_chars(&text, at);
+        let in_chars = self.find_in(text.chars.len(), recording, in_chars, |_| true);
+        let goes_on = words_that_go_on(&latin);
+        let in_words = |p: &Person, at| p.in_words(&words, at);
+        let in_words = self.find_in(words.len(), recording, in_words, |at| goes_on.contains(&at));
         let is_nobody =
             |word: &String| JOINS.contains(&word.as_str()) || LATIN_TITLES.contains(&word.as_str());
         let mut rest = words.iter().enumerate();
@@ -196,18 +208,22 @@ impl Owners {
     /// The longest name at each place, and of names as long as each other those of the same recording. A longer
     /// one from another recording does not hide somebody of this one: with "Sam" and "Lee" here, "Sam, Lee" is
     /// not only the "Sam Lee" of last week.
-    /// `matched` gives the length of what the text has of a name at a place.
+    /// `matched` gives the length of what the text has of a name at a place, and `goes_on` whether nothing but
+    /// a space is between a place and the one before.
     fn find_in(
         &self,
         end: usize,
         recording: &str,
         matched: impl Fn(&Person, usize) -> Option<(usize, Match)>,
+        goes_on: impl Fn(usize) -> bool,
     ) -> Found {
         let mut found = Found {
             names: Vec::new(),
             taken: HashSet::new(),
             is_sure: true,
         };
+        // Whom the name that ends here means.
+        let mut last: Vec<String> = Vec::new();
         let mut at = 0;
         while at < end {
             let ranked: Vec<_> = self
@@ -217,21 +233,33 @@ impl Owners {
                     let (length, kind) = matched(p, at)?;
                     let is_here = p.recordings.contains(recording);
                     let rank = (length, is_here, is_here && kind == Match::All);
-                    Some((rank, kind, &p.shown))
+                    Some((rank, kind, p))
                 })
                 .collect();
             let Some(best) = ranked.iter().map(|(rank, ..)| *rank).max() else {
                 at += 1;
+                last.clear();
                 continue;
             };
             let ranks = ranked.iter().map(|(rank, ..)| *rank);
             let all_here = ranks.filter(|rank| rank.2).max();
             let is_found = |rank| rank == best || Some(rank) == all_here;
-            for (rank, kind, name) in ranked.iter().filter(|(rank, ..)| is_found(*rank)) {
-                let is_known = rank.1 || [SELF, EVERYONE].contains(&name.as_str());
-                found.is_sure &= is_known && *kind != Match::Guess;
-                found.names.push((*name).clone());
+            let found_here = ranked.iter().filter(|(rank, ..)| is_found(*rank));
+            let names: Vec<String> = found_here.map(|(.., p)| p.shown.clone()).collect();
+            for (rank, kind, p) in &ranked {
+                found.is_sure &= if is_found(*rank) {
+                    (rank.1 || p.is_word) && *kind != Match::Guess
+                } else {
+                    // Somebody of another recording with the very same name: 「田中」 beside 「田中さん」.
+                    rank.0 < best.0 || *kind != Match::All || names.contains(&p.shown)
+                };
             }
+            // "Sam Smith" is neither Sam Jones nor Lee Smith.
+            let is_one_name =
+                !last.is_empty() && goes_on(at) && !names.iter().any(|name| last.contains(name));
+            found.is_sure &= !is_one_name;
+            found.names.extend(names.iter().cloned());
+            last = names;
             let length = all_here.filter(|_| !best.1).unwrap_or(best).0;
             found.taken.extend(at..at + length);
             at += length;
@@ -271,11 +299,17 @@ impl Text {
                     titles = TITLES.iter().chain(&HONORIFICS);
                 }
             }
+            let (start, end) = (at, at + part.chars().count());
+            // 「と」 joins nobody at an end or before a space only: 「はると」 is not 「はる」.
+            let next = self.chars.get(end).filter(|c| c.is_alphanumeric());
+            let is_between = start > 0 && next.is_some();
+            let is_apart = !self.breaks.contains(&end) || self.breaks.contains(&start);
             let mut joins = PARTICLES.iter().chain(&JOINS);
-            if !rest.is_empty() && !joins.any(|join| rest == *join) {
+            let is_join = joins.any(|join| rest == *join) && is_between && is_apart;
+            if !rest.is_empty() && !is_join {
                 return true;
             }
-            at += part.chars().count() + 1;
+            at = end + 1;
         }
         false
     }
@@ -310,6 +344,7 @@ impl Person {
             parts: parts.map(chars).filter(is_japanese).collect(),
             words: latin_words(text),
             recordings: HashSet::new(),
+            is_word: false,
         }
     }
 
@@ -413,6 +448,27 @@ impl Person {
 fn latin_words(text: &str) -> Vec<String> {
     let words = text.split(|c: char| !c.is_alphanumeric() || is_japanese(c));
     words.filter(|w| !w.is_empty()).map(String::from).collect()
+}
+
+/// Which of the [`latin_words`] have nothing but a space, or a mark inside of names, before them.
+fn words_that_go_on(text: &str) -> HashSet<usize> {
+    let (mut found, mut count) = (HashSet::new(), 0);
+    let (mut is_inside, mut is_apart) = (false, true);
+    for c in text.chars() {
+        if c.is_alphanumeric() && !is_japanese(c) {
+            if !is_inside {
+                if !is_apart {
+                    found.insert(count);
+                }
+                count += 1;
+            }
+            (is_inside, is_apart) = (true, false);
+        } else {
+            is_inside = false;
+            is_apart |= !c.is_whitespace() && !".-'’".contains(c);
+        }
+    }
+    found
 }
 
 fn is_japanese(c: char) -> bool {
@@ -642,7 +698,8 @@ mod tests {
             "Sam Smith and Lee Park",
             "Me",
             "自分、田中さん",
-            "佐藤 田中",
+            "佐藤、田中",
+            "田中 と 佐藤",
             "田中部長と佐藤",
             "Both Sam/Park",
             "全員",
@@ -665,11 +722,36 @@ mod tests {
             // A guess, and a name that somebody has only in another recording.
             "森さん",
             "Leo",
+            // Parts of two names can be one more name, and 「と」 the end of one.
+            "Sam Park",
+            "佐藤 田中",
+            "田中と",
+            "や田中",
             // Only the "Sam Lee" of the other recording is found.
             "Sam, Lee",
         ];
         for owner in unclear {
             assert!(!owners.find(owner, "r1").is_clear, "{owner}");
+        }
+        // The user's own name counts like others where only another recording has it, and 「田中」 can be the
+        // 「田中さん」 of another recording.
+        let speakers = [
+            ("r2", SELF_SPEAKER_ID, "佐藤 花子"),
+            ("r1", "S1", "斎藤 一郎"),
+            ("r1", "S2", "田中さん"),
+            ("r2", "S1", "田中"),
+        ];
+        let own =
+            |(r, id, name): &(&str, &str, &str)| (r.to_string(), id.to_string(), name.to_string());
+        let owners = Owners::new(&speakers.iter().map(own).collect::<Vec<_>>());
+        for (owner, person) in [
+            ("佐藤さん", SELF),
+            ("田中さん", "田中さん"),
+            ("田中", "田中さん"),
+        ] {
+            let found = owners.find(owner, "r1");
+            assert_eq!(found.people, [person], "{owner}");
+            assert!(!found.is_clear, "{owner}");
         }
     }
 }
