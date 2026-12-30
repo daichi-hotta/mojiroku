@@ -162,8 +162,9 @@ pub struct OpenActionItem {
     pub recording_id: String,
     pub recording_title: Option<String>,
     pub recording_created_at: String,
-    /// `Recording.source_type`: the screen names an untitled recording by its kind and date.
+    /// The screen names an untitled recording by its kind and its start, which the length gives.
     pub recording_source_type: SourceType,
+    pub recording_duration_ms: u64,
     pub template_id: String,
     pub index: usize,
     pub text: String,
@@ -1263,6 +1264,7 @@ mod tests {
         assert_eq!((b.template_id.as_str(), b.index), ("minutes", 1));
         assert_eq!(b.recording_title.as_deref(), Some("テスト録音"));
         assert_eq!(b.recording_source_type, SourceType::File);
+        assert!(b.recording_duration_ms > 0);
         s.set_action_item_done(&b.recording_id, &b.template_id, b.index, &b.text, true)
             .unwrap();
         assert_eq!(open_texts(&s), vec![pair("r2", "C"), pair("r1", "A")]);

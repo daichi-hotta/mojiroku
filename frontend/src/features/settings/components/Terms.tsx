@@ -27,13 +27,14 @@ const cannotRead = (e: unknown) => String(e).startsWith("error.settings.read_fai
 const MAX_TERMS = 100;
 
 /**
- * The terms on the screen, which no file has, with those that a backup brought. The latter are saved already, so when
- * there are too many, those from the screen that no longer fit are `left`.
+ * The terms on the screen, which no file has, with those that a backup brought behind them. The latter are saved
+ * already, so when there are too many, the last ones that only the screen has are `left`.
  */
 export const withRestored = (shown: string[], restored: string[]): { terms: string[]; left: string[] } => {
   const own = shown.filter((term) => !restored.includes(term));
-  const fit = Math.max(0, MAX_TERMS - restored.length);
-  return { terms: [...own.slice(0, fit), ...restored], left: own.slice(fit) };
+  const left = own.slice(Math.max(0, MAX_TERMS - restored.length));
+  const kept = shown.filter((term) => !left.includes(term));
+  return { terms: [...kept, ...restored.filter((term) => !shown.includes(term))], left };
 };
 
 const key = (e: KeyboardEvent) => editorKey({ key: e.key, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode });
@@ -74,15 +75,19 @@ export function Terms({ visible }: { visible: boolean }) {
   useEffect(
     () =>
       onRestored(() => {
-        // Settings that cannot be read come as an empty list, and a backup never removes a term.
-        void getSettings().then((s) => {
+        void inTurn(async () => {
+          const s = await getSettings();
+          // Settings that cannot be read come as an empty list, and a backup never removes a term.
           if (s.dictionary.length === 0) return;
           setSaved(s);
-          const { terms, left } = unread.current ? withRestored(confirmed.current, s.dictionary) : { terms: s.dictionary, left: [] };
-          setLeft(left);
-          confirmed.current = terms;
-          merge(terms);
-        }, setError);
+          if (unread.current) {
+            const { terms, left } = withRestored(confirmed.current, s.dictionary);
+            if (await send(s.dictionary, terms)) setLeft((cur) => [...new Set([...cur, ...left])]);
+            return;
+          }
+          confirmed.current = s.dictionary;
+          if (waiting.current === 0) merge(s.dictionary);
+        }).catch(setError);
       }),
     [],
   );
@@ -94,17 +99,19 @@ export function Terms({ visible }: { visible: boolean }) {
   // One after the other: after unread settings a change is compared with what the one before it saved.
   const last = useRef<Promise<unknown>>(Promise.resolve());
   const waiting = useRef(0);
+  const inTurn = <T,>(work: () => Promise<T>): Promise<T> => {
+    waiting.current++;
+    const done = last.current.then(() => {
+      waiting.current--;
+      return work();
+    });
+    last.current = done.catch(() => {});
+    return done;
+  };
   const save = (next: Row[]): Promise<boolean> => {
     setRows(next);
     setError(null);
-    setLeft([]);
-    waiting.current++;
-    const saving = last.current.then(() => {
-      waiting.current--;
-      return send(terms, next.map((r) => r.term));
-    });
-    last.current = saving;
-    return saving;
+    return inTurn(() => send(terms, next.map((r) => r.term)));
   };
   const send = async (before: string[], after: string[]) => {
     try {
@@ -149,10 +156,19 @@ export function Terms({ visible }: { visible: boolean }) {
   };
 
   if (!saved && !error) return null;
-  const alert = (error !== null || left.length > 0) && (
+  // Those that the user has added again meanwhile are not missing.
+  const missing = left.filter((term) => !terms.includes(term));
+  const alert = (error !== null || missing.length > 0) && (
     <div role="alert" className="mt-2 ml-0.5 text-[12px] text-red">
       {error !== null && <p>{translateError(error, t)}</p>}
-      {left.length > 0 && <p>{tt.left(left)}</p>}
+      {missing.length > 0 && (
+        <p>
+          {tt.left(missing)}{" "}
+          <button type="button" className="underline" onClick={() => setLeft([])}>
+            {t.common.close}
+          </button>
+        </p>
+      )}
     </div>
   );
   // Prevent edits after a failed load to avoid overwriting unseen terms.

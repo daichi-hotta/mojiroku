@@ -119,7 +119,7 @@ export function OpenTodos({
                 className="max-w-[180px] shrink-0 truncate pt-0.5 text-[12px] text-sub hover:text-ink hover:underline"
               >
                 {recordingTitle(
-                  { id: a.recording_id, title: a.recording_title, created_at: a.recording_created_at, source_type: a.recording_source_type ?? "file", duration_ms: 0, sample_rate: 0 },
+                  { id: a.recording_id, title: a.recording_title, created_at: a.recording_created_at, source_type: a.recording_source_type ?? "file", duration_ms: a.recording_duration_ms ?? 0, sample_rate: 0 },
                   lang,
                 )}
               </button>

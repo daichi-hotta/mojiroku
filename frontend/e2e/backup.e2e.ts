@@ -255,3 +255,34 @@ test("a change that is saved right after a refused one leaves its own rows and n
   await expect(terms).toHaveValue("Aoi");
   await expect(main.getByText("The settings could not be read.")).toHaveCount(0);
 });
+
+for (const n of [99, 100])
+  test(`terms that no file has are saved with ${n} of a backup, or named when there is no room`, async ({ page }) => {
+    const main = await settings(page, `termsunread=1&backup=0&terms=${n}`);
+    const terms = main.getByRole("list", { name: "Terms" }).getByRole("textbox");
+    const add = async (term: string) => {
+      await main.getByRole("textbox", { name: "New term" }).fill(term);
+      await page.keyboard.press("Enter");
+    };
+    await add("Aoi");
+    await expect(main.getByText("The settings could not be read.")).toBeVisible();
+    await replaceSettings(page);
+    await main.getByRole("button", { name: "Restore" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Restore" }).click();
+    await expect(terms).toHaveCount(100);
+    await expect(main.getByText("The settings could not be read.")).toHaveCount(0);
+    const { after } = (await calls(page, "change_terms")).pop() as { after: string[] };
+    expect(after).toHaveLength(100);
+    expect(after[0]).toBe(n === 99 ? "Mojiroku" : "Term 0");
+
+    const named = main.getByText("these were not kept: Mojiroku");
+    await expect(named).toHaveCount(n === 99 ? 0 : 1);
+    if (n === 99) return;
+    // It stays until the term is in the list again.
+    await main.getByRole("button", { name: "Delete Term 5", exact: true }).click();
+    await expect(terms).toHaveCount(99);
+    await expect(named).toBeVisible();
+    await add("Mojiroku");
+    await expect(terms).toHaveCount(100);
+    await expect(named).toHaveCount(0);
+  });

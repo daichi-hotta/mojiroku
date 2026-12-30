@@ -429,7 +429,7 @@ export function createHandlers(): Record<string, Handler> {
         s.action_items.flatMap((x, index) =>
           x.done
             ? []
-            : [{ recording_id: d.recording.id, recording_title: d.recording.title, recording_created_at: d.recording.created_at, recording_source_type: d.recording.source_type, template_id: s.template_id, index, text: x.text, assignee: x.assignee, due: x.due }],
+            : [{ recording_id: d.recording.id, recording_title: d.recording.title, recording_created_at: d.recording.created_at, recording_source_type: d.recording.source_type, recording_duration_ms: d.recording.duration_ms, template_id: s.template_id, index, text: x.text, assignee: x.assignee, due: x.due }],
         ),
       ),
     );
@@ -1220,7 +1220,7 @@ export function createHandlers(): Record<string, Handler> {
     export_text_file: () => true,
     export_docx: () => true,
     // `?backup=N`: the chosen backup has N recordings that are not here, `?silent=N` of them without audio, and with
-    // `?words=1` two terms and a template. `?backup=no`: it is another folder. `?slowopen=1` reads the backup until the test emits e2e://backup-read.
+    // `?words=1` two terms and a template, with `?terms=N` N terms that replace the list. `?backup=no`: it is another folder. `?slowopen=1` reads the backup until the test emits e2e://backup-read.
     // `?words=full`: no room for them. `?words=damaged`: they cannot be read. `?words=incomplete`: some could not be read for the backup. `?words=fail`: the template
     // cannot be saved. `?words=unread`: the templates that are here cannot be read.
     // `?notemplates=1`: the templates cannot be read for the backup. `?slowbackup=1` copies until the test emits e2e://backup-copied or the user stops it.
@@ -1242,7 +1242,7 @@ export function createHandlers(): Record<string, Handler> {
       const withoutAudio = Number(new URLSearchParams(location.search).get("silent") ?? 0);
       const words = new URLSearchParams(location.search).get("words");
       const [termsLeft, templatesLeft] = words === "full" ? [2, 1] : [0, 0];
-      const [terms, templates] = words === "1" || words === "fail" ? [2, 1] : [0, 0];
+      const [terms, templates] = urlFlag("terms") ? [Number(new URLSearchParams(location.search).get("terms")), 0] : words === "1" || words === "fail" ? [2, 1] : [0, 0];
       return urlFlag("nofolder") ? null : { recordings: Number(backup), withoutAudio, terms, templates, termsLeft, templatesLeft, wordsDamaged: words === "damaged", wordsIncomplete: words === "incomplete", problems: words === "unread" ? ["error.template.unreadable: fake"] : [] };
     },
     // `?slowbackup=1` as above.
@@ -1258,6 +1258,11 @@ export function createHandlers(): Record<string, Handler> {
       if (new URLSearchParams(location.search).get("words") === "fail") {
         db.settings.dictionary = [...db.settings.dictionary, "Kanade", "Tsumugi"];
         return { terms: 2, templates: 0, termsLeft: 0, templatesLeft: 0, problems: ["error.template.save_failed: fake"] };
+      }
+      const many = Number(new URLSearchParams(location.search).get("terms"));
+      if (many) {
+        db.settings.dictionary = Array.from({ length: many }, (_, i) => `Term ${i}`);
+        return { terms: many, templates: 0, termsLeft: 0, templatesLeft: 0, problems: [] };
       }
       if (urlFlag("words")) {
         db.settings.dictionary = [...db.settings.dictionary, "Kanade", "Tsumugi"];

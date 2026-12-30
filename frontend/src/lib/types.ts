@@ -39,6 +39,7 @@ export interface OpenActionItem {
   recording_created_at: string;
   /** Recording source type. */
   recording_source_type?: SourceType;
+  recording_duration_ms?: number;
   template_id: string;
   /** Index within Summary.action_items. */
   index: number;
