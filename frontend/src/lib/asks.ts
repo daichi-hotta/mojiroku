@@ -1,11 +1,12 @@
 // Keep slow answers in memory across navigation like inflightSummaries.ts. Clear on exit (#37).
 import { useCallback, useSyncExternalStore } from "react";
-import { askRecording, isAskCancelled, onAskProgress } from "@/lib/tauri";
-import type { AskAnswer, Progress } from "@/lib/types";
+// The key is the id of a recording, or `meetingsKey` for a question about several (ADR-0096).
+import { askMeetings, askRecording, isAskCancelled, onAskProgress } from "@/lib/tauri";
+import type { AskAnswer, AskedMeeting, MeetingsAnswer, Progress } from "@/lib/types";
 
 export type AskEntry = { id: number; question: string } & (
   | { state: "running" }
-  | { state: "answered"; answer: AskAnswer }
+  | { state: "answered"; answer: AskAnswer | MeetingsAnswer }
   | { state: "failed"; error: string }
 );
 
@@ -19,8 +20,15 @@ let listening = false;
 const listeners = new Set<() => void>();
 let nextId = 1;
 
-// Counts the removals of a passage per recording (ADR-0095).
+// Counts the removals of a passage (ADR-0095) for each key with a question.
 const forgotten = new Map<string, number>();
+
+/** As `key_of` in Rust. */
+export const meetingsKey = (meetings: AskedMeeting[]) => meetings.map((m) => `+${m.recording_id}`).join("");
+
+let lastMeetings: AskedMeeting[] | null = null;
+/** The recordings of the last question about several, to come back to it. */
+export const lastAskedMeetings = () => lastMeetings;
 
 const notify = () => listeners.forEach((l) => l());
 
@@ -88,14 +96,27 @@ function listenProgress() {
 
 /** After a passage was removed: the answers can quote it. The backend cancels a question that is running. */
 export function forgetAnswers(recordingId: string): void {
-  forgotten.set(recordingId, (forgotten.get(recordingId) ?? 0) + 1);
-  if (entries.has(recordingId)) update(recordingId, (list) => list.filter((e) => e.state === "running"));
+  for (const key of entries.keys()) {
+    if (!key.split("+").includes(recordingId)) continue;
+    forgotten.set(key, (forgotten.get(key) ?? 0) + 1);
+    update(key, (list) => list.filter((e) => e.state === "running"));
+  }
 }
 
 /**
  * Reject blank questions or concurrent requests on this recording.
  */
-export async function ask(recordingId: string, question: string): Promise<void> {
+export function ask(recordingId: string, question: string): Promise<void> {
+  return start(recordingId, question, (q) => askRecording(recordingId, q));
+}
+
+/** `ask` about the minutes of several recordings, the oldest first. */
+export function askAbout(meetings: AskedMeeting[], question: string): Promise<void> {
+  if (question.trim()) lastMeetings = meetings;
+  return start(meetingsKey(meetings), question, (q) => askMeetings(meetings, q));
+}
+
+async function start(recordingId: string, question: string, run: (q: string) => Promise<AskAnswer | MeetingsAnswer>): Promise<void> {
   const q = question.trim();
   if (!q || isAsking(recordingId)) return;
   const id = nextId++;
@@ -109,7 +130,7 @@ export async function ask(recordingId: string, question: string): Promise<void> 
     update(recordingId, (list) => list.flatMap((e) => (e.id !== id ? [e] : next ? [next] : [])));
   };
   try {
-    const answer = await askRecording(recordingId, q);
+    const answer = await run(q);
     // It was on its way when a passage was removed, and can quote it.
     if (forgotten.get(recordingId) !== before) throw "ask.cancelled";
     settle({ id, question: q, state: "answered", answer });

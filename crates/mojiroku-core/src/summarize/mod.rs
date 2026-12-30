@@ -3,6 +3,7 @@
 pub mod answer;
 pub mod byok;
 pub mod custom;
+pub mod meetings;
 pub mod minutes;
 pub mod names;
 pub mod question;

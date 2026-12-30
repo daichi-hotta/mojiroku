@@ -164,6 +164,23 @@ export interface AskAnswer {
   omitted: { start_ms: number; end_ms: number } | null;
 }
 
+/** Answer from ask_meetings (ADR-0096). */
+export interface MeetingsAnswer {
+  text: string;
+  found: boolean;
+  /** `number` stands in brackets in the text. */
+  meetings: { number: number; recording_id: string }[];
+  /** How many of the oldest were not read. */
+  left_out: number;
+}
+
+/** A recording of a question about several. */
+export interface AskedMeeting {
+  recording_id: string;
+  day: string;
+  title: string;
+}
+
 export interface AskSource {
   start_ms: number;
   speaker: string | null;

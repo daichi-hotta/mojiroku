@@ -886,6 +886,20 @@ export function createHandlers(): Record<string, Handler> {
         omitted: null,
       };
     },
+    // The keys of a question about several recordings are as in Rust.
+    ask_meetings: (a) => {
+      const meetings = a.meetings as { recording_id: string }[];
+      const key = meetings.map((m) => `+${m.recording_id}`).join("");
+      if (urlFlag("slowask")) return new Promise((_, reject) => runningAsks.set(key, () => reject("ask.cancelled")));
+      const newest = meetings.length;
+      const found = !String(a.question).includes("office");
+      return {
+        text: found ? `The beta ships on Friday [${newest}]. Before, it was planned for Monday [1].` : "The minutes of these meetings do not say.",
+        meetings: found ? [newest, 1].map((number) => ({ number, recording_id: meetings[number - 1].recording_id })) : [],
+        found,
+        left_out: urlFlag("leftout") ? 2 : 0,
+      };
+    },
     cancel_ask: (a) => {
       const reject = runningAsks.get(String(a.recordingId));
       runningAsks.delete(String(a.recordingId));

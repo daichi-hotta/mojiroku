@@ -2231,8 +2231,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
         open={askOpen}
         onClose={() => setAskOpen(false)}
         title={title}
-        recordingId={id}
-        onSeek={seekMinutes}
+        about={{ recordingId: id, onSeek: seekMinutes }}
       />
       <DeleteAudioDialog target={audioToDelete} onSettled={readAudio} onClose={() => setAudioToDelete(null)} />
       <ConfirmDialog

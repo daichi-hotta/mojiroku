@@ -24,7 +24,7 @@ Most of the original beta and Studio redesign scope has shipped or merged to `de
 | Meeting Q&A, digests, chapters, translation, language switching | Shipped | Full-transcript Q&A ([ADR-0064](../decisions/ADR-0064_Answer_questions_about_a_meeting_from_the_whole_transcript_and_show_the_real_lines.md)), recurring-series digest (#38), minutes-based chapters ([ADR-0063](../decisions/ADR-0063_Take_the_chapters_of_a_recording_from_its_minutes.md)), background transcript translation ([ADR-0062](../decisions/ADR-0062_Translate_a_saved_transcript_in_the_background_and_keep_one_translation_per_line.md)), mid-meeting language switching ([ADR-0061](../decisions/ADR-0061_Transcribe_each_part_of_a_meeting_in_the_language_chosen_at_that_time.md)). Real-meeting verification is still open. |
 | System-wide voice dictation | Shipped | Hold or double-tap a key to type into any app, with no language model ([ADR-0065](../decisions/ADR-0065_Dictate_into_other_apps_without_a_language_model.md)), and a history on this Mac ([ADR-0072](../decisions/ADR-0072_Keep_a_history_of_dictations_in_a_database_of_its_own.md)). |
 | Optional accounts and claude.ai relay | Planned | Account design recorded ([ADR-0054](../decisions/ADR-0054_Optional_mojiroku_accounts_with_Apple_and_Google_sign-in.md), #266); relay prototyped for one Mac (#265). |
-| Cross-meeting Q&A (local RAG) | Planned | Requires a feasibility spike and ADR before implementation. |
+| Questions about several meetings | On `develop` | The model on this Mac answers from the minutes of the recordings chosen in the history ([ADR-0096](../decisions/ADR-0096_Answer_questions_about_several_meetings_from_their_minutes.md)). |
 | Recording from the menu bar | On `develop` | The icon starts a meeting recording, and stops and saves a running one (#630). |
 | Global shortcut for recording | On `develop` | Keys chosen in Settings start and stop a recording from any app. They need no permission. |
 | Minutes in a folder | On `develop` | New minutes are saved as Markdown in a folder that the user chooses, and earlier ones on request ([ADR-0092](../decisions/ADR-0092_Keep_minutes_in_a_folder_of_the_user.md)). If a service syncs that folder, it sends them on. |
@@ -52,7 +52,7 @@ Brand review passed on August 30, 2026, so the consent screen displays the app n
 |---|---|---|
 | Summary quality | Evaluate local models on real multi-speaker Japanese meetings before changing defaults. | Qwen3.5-9B Q4_K_M on Macs with 16 GB+ RAM (ADR-0030) and Qwen3.5-4B Q4_K_M on smaller Macs with simplified-Chinese token blocking (ADR-0043, ADR-0044). |
 | Distribution | Double-clicking a quarantined `.dmg` on a clean Mac opens without warnings. | Signed releases since v0.4.0 ([ADR-0022](../decisions/ADR-0022_AppleDeveloperID署名とnotarization.md)); verify each signed release on a clean Mac alongside `signed.yml`. |
-| Feasibility spikes | Verify hardware and OS behavior before committing to dates (learned from `faster-whisper` lacking Metal). | Required before starting cross-meeting local RAG. |
+| Feasibility spikes | Verify hardware and OS behavior before committing to dates (learned from `faster-whisper` lacking Metal). | Required before a search over all meetings without choosing them (local RAG). |
 
 ## Design principles
 

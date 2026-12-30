@@ -1236,6 +1236,28 @@ mod tests {
     }
 
     #[test]
+    fn a_question_reads_the_newest_minutes_or_else_the_summary() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
+        assert_eq!(s.minutes_text("r1").unwrap(), None);
+        let save = |template: &str, content: &str| {
+            let content = content.to_string();
+            let summary = Summary {
+                content,
+                ..summary(template, vec![])
+            };
+            s.save_summary("r1", &summary).unwrap();
+            s.minutes_text("r1").unwrap().unwrap()
+        };
+        assert_eq!(save("own", "own text"), "own text");
+        assert_eq!(save("summary", "short"), "short");
+        assert_eq!(save("minutes", "old"), "old");
+        assert_eq!(save("minutes", "new"), "new");
+        assert_eq!(save("summary", "shorter"), "new");
+        assert_eq!(s.minutes_text("gone").unwrap(), None);
+    }
+
+    #[test]
     fn open_action_items_come_from_the_newest_version_of_every_recording() {
         let s = SqliteStore::open_in_memory().unwrap();
         let newer = Recording {

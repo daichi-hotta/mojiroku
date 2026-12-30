@@ -1126,6 +1126,21 @@ impl SqliteStore {
         Ok(())
     }
 
+    /// The newest minutes of a recording for a question about several (ADR-0096). Without minutes its summary,
+    /// else the newest text of another template. `None` without any, or without the recording.
+    pub fn minutes_text(&self, recording_id: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT content FROM summaries WHERE recording_id = ?1 AND trim(content) <> ''
+                 ORDER BY CASE template_id WHEN 'minutes' THEN 0 WHEN 'summary' THEN 1 ELSE 2 END,
+                   created_at DESC, id DESC LIMIT 1",
+                params![recording_id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
     /// The to-dos not ticked yet in every recording, from the newest version of each template
     /// only (older versions kept for "Undo" are left out), in one query (Issue #342). Newest
     /// recording first, then in the order that `DetailView.tsx` shows: the built-in templates

@@ -1,30 +1,42 @@
-// Ask about this recording using the local model (#37).
+// Ask about this recording (#37), or about the minutes of several (ADR-0096), using the local model.
 import { useEffect, useRef, useState } from "react";
 import { DialogTitle, Drawer } from "@/components/ui";
 import { editorKey } from "@/components/composite";
 import { SendIcon, SparklesIcon, StopIcon, XIcon } from "@/components/icons";
 import { useI18n } from "@/i18n";
-import { ask, clampQuestion, clearStoppedAsk, useAskProgress, useAsks, useStoppedAsk } from "@/lib/asks";
+import { ask, askAbout, clampQuestion, clearStoppedAsk, meetingsKey, useAskProgress, useAsks, useStoppedAsk } from "@/lib/asks";
 import { shownSummaryModel } from "@/lib/summaryModel";
 import { cancelAsk, getSettings, summaryModelInfo } from "@/lib/tauri";
+import type { AskedMeeting } from "@/lib/types";
 import { AskThread } from "./AskThread";
+
+export type AskAbout =
+  | {
+      recordingId: string;
+      /** Optional timestamp seek callback. */
+      onSeek: (ms: number) => (() => void) | undefined;
+    }
+  | {
+      /** The oldest first. */
+      meetings: AskedMeeting[];
+      /** Undefined for a recording that is gone. */
+      onOpen: (recordingId: string) => (() => void) | undefined;
+    };
 
 export function AskDrawer({
   open,
   onClose,
   title,
-  recordingId,
-  onSeek,
+  about,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
-  recordingId: string;
-  /** Optional timestamp seek callback. */
-  onSeek: (ms: number) => (() => void) | undefined;
+  about: AskAbout;
 }) {
   const { t } = useI18n();
-  const a = t.detail.ask;
+  const a = "meetings" in about ? { ...t.detail.ask, ...t.history.ask } : t.detail.ask;
+  const recordingId = "meetings" in about ? meetingsKey(about.meetings) : about.recordingId;
   const entries = useAsks(recordingId);
   const [input, setInput] = useState("");
   const progress = useAskProgress(recordingId);
@@ -64,7 +76,7 @@ export function AskDrawer({
 
   const send = (raw: string) => {
     if (busy || !raw.trim()) return;
-    void ask(recordingId, raw);
+    void ("meetings" in about ? askAbout(about.meetings, raw) : ask(recordingId, raw));
     setInput("");
   };
 
@@ -97,7 +109,7 @@ export function AskDrawer({
 
       {/* Questions and answers */}
       <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-y-auto px-5 py-4">
-        <AskThread entries={entries} progress={progress} onSeek={onSeek} />
+        <AskThread entries={entries} progress={progress} about={about} />
       </div>
 
       {/* Input */}

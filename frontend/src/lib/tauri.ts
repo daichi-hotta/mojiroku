@@ -5,6 +5,8 @@ import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef } from "react";
 import type {
   AskAnswer,
+  AskedMeeting,
+  MeetingsAnswer,
   CalendarEvent,
   ClaudeMcpStatus,
   CustomTemplate,
@@ -131,7 +133,11 @@ export const cancelSummarize = (recordingId: string) => invoke<boolean>("cancel_
 export const askRecording = (recordingId: string, question: string) =>
   invoke<AskAnswer>("ask_recording", { recordingId, question });
 
-/** What `askRecording` rejects with after `cancelAsk`. Not an error to show. */
+/** Answers from the minutes of these recordings, the oldest first. */
+export const askMeetings = (meetings: AskedMeeting[], question: string) =>
+  invoke<MeetingsAnswer>("ask_meetings", { meetings, question });
+
+/** What `askRecording` and `askMeetings` reject with after `cancelAsk`. Not an error to show. */
 export const ASK_CANCELLED = "ask.cancelled";
 export const isAskCancelled = (e: unknown) => String(e) === ASK_CANCELLED;
 

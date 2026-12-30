@@ -62,10 +62,10 @@ pub(crate) fn remove_passage(
             }
             Err(e) => return Err(core_err(e)),
             Ok(()) => {
-                // A question that is being answered has read the lines.
+                // A question that is being answered has read the lines, or minutes that can quote them.
                 app.state::<super::ask::AskCancels>()
                     .0
-                    .cancel(&recording_id);
+                    .cancel_where(|key| super::ask::is_about(key, &recording_id));
                 return Ok(());
             }
         }
