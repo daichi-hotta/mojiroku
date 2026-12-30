@@ -114,8 +114,6 @@ pub fn build_meetings_prompt(meetings: &[MeetingMinutes], question: &str, lang: 
 /// stay in the text, because the list below it shows them too; one that no meeting has goes.
 pub fn parse_meetings_answer(raw: &str, count: usize, lang: Lang) -> MeetingsAnswer {
     let mut text = String::with_capacity(raw.len());
-    // Without the numbers.
-    let mut plain = String::with_capacity(raw.len());
     let mut meetings: Vec<usize> = Vec::new();
     let mut rest = raw;
     while let Some(open) = rest.find(['[', '［', '【']) {
@@ -126,12 +124,10 @@ pub fn parse_meetings_answer(raw: &str, count: usize, lang: Lang) -> MeetingsAns
             .and_then(|end| Some((end, numbers_in(&after[inner..end])?)));
         let Some((end, numbers)) = numbers else {
             text.push_str(&rest[..open + inner]);
-            plain.push_str(&rest[..open + inner]);
             rest = &after[inner..];
             continue;
         };
         text.push_str(&rest[..open]);
-        plain.push_str(rest[..open].trim_end_matches(' '));
         let known: Vec<usize> = numbers
             .into_iter()
             .filter(|n| (1..=count).contains(n))
@@ -147,44 +143,53 @@ pub fn parse_meetings_answer(raw: &str, count: usize, lang: Lang) -> MeetingsAns
         rest = &after[end + close..];
     }
     text.push_str(rest);
-    plain.push_str(rest);
     let text = text.trim();
     let nothing = [lang, Lang::Ja, Lang::En].into_iter().find_map(|l| {
         let sentence = not_found_sentence(l);
         let behind = text.strip_prefix(sentence.trim_end_matches(['。', '.']))?;
         Some((sentence, behind))
     });
-    let answered = |text: &str, meetings| MeetingsAnswer {
-        text: text.to_string(),
-        meetings,
-        found: true,
-    };
     let Some((sentence, behind)) = nothing else {
-        return answered(text, meetings);
+        return MeetingsAnswer {
+            text: text.to_string(),
+            meetings,
+            found: true,
+        };
     };
-    // A further sentence, or a contrast in this one, can answer the other half of the question.
-    let next_sentence = ["。", ". ", ".\n", "\n"]
-        .into_iter()
-        .filter_map(|end| behind.split_once(end))
-        .any(|(_, more)| more.contains(char::is_alphabetic));
-    let contrast = behind.starts_with('が')
-        || [" but ", "however", "ただし", "ですが"]
-            .into_iter()
-            .any(|word| behind.contains(word));
-    if next_sentence || contrast {
-        return answered(text, meetings);
+    // The models like to put a number behind this sentence.
+    if !behind.contains(char::is_alphabetic) {
+        return MeetingsAnswer {
+            text: sentence.to_string(),
+            meetings: Vec::new(),
+            found: false,
+        };
     }
-    // The models like to put a number behind this sentence, or what the minutes do not say.
-    let text = if behind.contains(char::is_alphabetic) {
-        plain.trim()
-    } else {
-        sentence
-    };
+    // What follows can be what the minutes do not say, or an answer to the other half of the question. With a
+    // number it stays as the model wrote it. Without one an answer gets the warning.
     MeetingsAnswer {
         text: text.to_string(),
-        meetings: Vec::new(),
-        found: false,
+        found: !meetings.is_empty() || goes_on(behind),
+        meetings,
     }
+}
+
+/// Whether a further sentence or a contrast follows. A wrong guess only shows or hides a warning.
+fn goes_on(behind: &str) -> bool {
+    let next_sentence = behind.match_indices(". ").any(|(i, _)| {
+        // Not after "Inc.", "Mr." or "U.S.".
+        let word = behind[..i].rsplit(' ').next().unwrap_or_default();
+        (word.is_empty() || word.len() > 3)
+            && behind[i + 2..].starts_with(|c: char| c.is_uppercase() || c.is_numeric())
+    });
+    let after = |end| behind.split_once(end).map_or("", |(_, more)| more);
+    next_sentence
+        || ['。', '\n', ';', '；']
+            .into_iter()
+            .any(|end| after(end).contains(char::is_alphabetic))
+        || behind.starts_with(['が', 'け'])
+        || [" but ", "however", "although", "ただし", "ですが"]
+            .into_iter()
+            .any(|word| behind.contains(word))
 }
 
 /// The numbers in one pair of brackets, or `None` when it holds anything else.
@@ -349,16 +354,34 @@ mod tests {
         for raw in [
             "The minutes of these meetings do not say when, where or how.",
             "The minutes of these meetings do not say who approved the 50,000 yen or 3.5% rule.",
+            "The minutes of these meetings do not say whether Acme Inc. signed or Mr. Sato did.",
         ] {
             let a = parse_meetings_answer(raw, 3, Lang::En);
             assert_eq!((a.text.as_str(), a.found), (raw, false));
         }
         let raw = "選んだ会議の議事録には見つかりませんでしたが、予算は 5 万円です [2]。";
         assert_eq!(parse_meetings_answer(raw, 3, Lang::Ja).meetings, [2]);
-        let raw = "The minutes of these meetings do not say who pays [1][2].";
-        let a = parse_meetings_answer(raw, 3, Lang::En);
-        assert_eq!(a.text, "The minutes of these meetings do not say who pays.");
-        assert!(!a.found && a.meetings.is_empty());
+        for (raw, lang) in [
+            (
+                "The minutes of these meetings do not say when; the budget is 50,000 [2].",
+                Lang::En,
+            ),
+            (
+                "The minutes of these meetings do not say. [2] The budget is 50,000 [2].",
+                Lang::En,
+            ),
+            (
+                "選んだ会議の議事録には見つかりませんでした [2]が、予算は 5 万円です [2]。",
+                Lang::Ja,
+            ),
+            (
+                "選んだ会議の議事録には見つかりませんでした（予算は 5 万円です [2]）。",
+                Lang::Ja,
+            ),
+        ] {
+            let a = parse_meetings_answer(raw, 3, lang);
+            assert_eq!((a.text.as_str(), a.meetings), (raw, vec![2]));
+        }
     }
 
     #[test]

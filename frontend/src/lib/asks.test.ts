@@ -195,5 +195,9 @@ describe("asks", () => {
     pending.get("meetings")!.reject("ask.cancelled");
     await third;
     expect(lastAsked()).toBeNull();
+    const fourth = askAbout(before, "again?");
+    expect(lastAsked()).toBeNull();
+    pending.get("meetings")!.reject("ask.cancelled");
+    await fourth;
   });
 });

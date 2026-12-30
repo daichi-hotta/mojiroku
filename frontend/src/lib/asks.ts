@@ -31,6 +31,8 @@ export type AskedSet = { meetings: AskedMeeting[]; without: number };
 
 // By `meetingsKey`, the last one asked at the end.
 const askedSets = new Map<string, AskedSet>();
+// A drawer that was open meanwhile can still ask about them.
+const deleted = new Set<string>();
 /** Those of the last question about several that is still there, to come back to it. */
 export function lastAsked(): AskedSet | null {
   const left = [...askedSets].filter(([key]) => asksOf(key).length > 0 || stopped.has(key));
@@ -112,6 +114,7 @@ export function forgetAnswers(recordingId: string): void {
 
 /** After a recording was deleted: nothing leads back to a question about it either. */
 export function forgetRecording(recordingId: string): void {
+  deleted.add(recordingId);
   for (const key of askedSets.keys()) if (key.split("+").includes(recordingId)) askedSets.delete(key);
   forgetAnswers(recordingId);
 }
@@ -129,7 +132,7 @@ export function askAbout(asked: AskedSet, question: string): Promise<void> {
   const key = meetingsKey(meetings);
   if (question.trim()) {
     askedSets.delete(key);
-    askedSets.set(key, asked);
+    if (!meetings.some((m) => deleted.has(m.recording_id))) askedSets.set(key, asked);
   }
   return start(key, question, (q) => askMeetings(meetings, q));
 }
