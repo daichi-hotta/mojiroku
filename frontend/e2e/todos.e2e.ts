@@ -24,11 +24,18 @@ test("the chosen person stays, and only open to-dos are copied", async ({ page }
 
   await main.getByRole("checkbox", { name: "Run the release checklist" }).click();
   await main.getByRole("checkbox", { name: "Follow-up 1" }).click();
+  const homeAgain = async () => {
+    await page.getByRole("navigation").getByRole("button", { name: "History" }).click();
+    await page.getByRole("button", { name: "New recording" }).click();
+  };
+  // Only one for everyone is left. Sam stays chosen, also with none, and can be given up.
+  await homeAgain();
+  await expect(main.getByRole("heading", { name: "To-dos 1" })).toBeVisible();
   await main.getByRole("checkbox", { name: "Follow-up 3" }).click();
-  await expect(main.getByRole("heading", { name: "To-dos 0" })).toBeVisible();
   await expect(main.getByRole("button", { name: "Copy the to-dos" })).toHaveCount(0);
-  // Nobody is left to filter by when Home is opened again, so all others are there.
-  await page.getByRole("navigation").getByRole("button", { name: "History" }).click();
-  await page.getByRole("button", { name: "New recording" }).click();
+  await homeAgain();
+  await expect(main.getByText("This person has no open to-dos.")).toBeVisible();
+  await expect(owner).toHaveValue("Sam");
+  await owner.selectOption("Everyone");
   await expect(main.getByRole("heading", { name: "To-dos 4" })).toBeVisible();
 });

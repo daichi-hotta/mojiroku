@@ -89,6 +89,7 @@ const en: Dict = {
     todoOwner: "Filter by person",
     todosOfAll: "Everyone",
     todosOfMe: "Me",
+    noTodosOfOne: "This person has no open to-dos.",
     copyTodos: "Copy the to-dos",
     todosCopied: "Copied the to-dos",
     recordOnly: {

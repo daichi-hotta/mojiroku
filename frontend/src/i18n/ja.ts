@@ -84,6 +84,7 @@ const ja = {
     todoOwner: "担当者で絞り込む",
     todosOfAll: "全員",
     todosOfMe: "自分",
+    noTodosOfOne: "この人の未完了のやることはありません。",
     copyTodos: "やることをコピー",
     todosCopied: "やることをコピーしました",
     recordOnly: {

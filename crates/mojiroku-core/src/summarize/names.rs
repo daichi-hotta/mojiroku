@@ -244,20 +244,31 @@ const OWNER_JOINS: [&str; 13] = [
 ];
 
 /// What a team is called as the owner of a to-do.
-const EVERYONE: [&str; 9] = [
+const EVERYONE: [&str; 18] = [
     "全員",
     "参加者全員",
     "メンバー全員",
+    "チーム全員",
     "皆",
     "皆さん",
+    "皆様",
     "みんな",
+    "みなさん",
     "Everyone",
     "Everybody",
     "All",
+    "All members",
+    "All participants",
+    "All attendees",
+    "Team",
+    "The team",
+    "Whole team",
 ];
 
 /// What [`people`] calls all of them.
 const EVERYONE_KEY: &str = "everyone";
+
+const TITLES: [&str; 5] = ["さん", "くん", "ちゃん", "様", "氏"];
 
 /// The people in the owner of a to-do whom other meetings can have too, each once: 「自分、田中」 has two.
 /// The user is `self`, also by the name they have among the `speakers` of the recording, and 「全員」 is
@@ -266,19 +277,9 @@ pub(crate) fn people(owner: &str, speakers: &[Speaker]) -> Vec<String> {
     let known = Known::new(speakers);
     let mut people: Vec<String> = Vec::new();
     let mut add = |part: &str| {
-        let part = part.trim();
-        // 「自分（経理）」
-        let role = part.find(['(', '（']).unwrap_or(part.len());
-        let is = |words: &[&str]| {
-            let word = part[..role].trim_end();
-            words.iter().any(|w| word.eq_ignore_ascii_case(w))
-        };
         let name = match known.at(part) {
-            Some((known, _)) if known.is_self => SELF_LABELS[2],
             Some((known, _)) => known.name,
-            None if is(&SELF_LABELS) => SELF_LABELS[2],
-            None if is(&EVERYONE) => EVERYONE_KEY,
-            None => part,
+            None => unknown_name(part.trim()),
         };
         let twice = |p: &String| person_key(p) == person_key(name);
         if !name.is_empty() && !is_speaker_number(name) && !people.iter().any(twice) {
@@ -294,28 +295,62 @@ pub(crate) fn people(owner: &str, speakers: &[Speaker]) -> Vec<String> {
     people
 }
 
+/// The name of somebody who is no speaker: 「田中」 for 「田中さん（営業）」.
+fn unknown_name(part: &str) -> &str {
+    let is_team = |text: &str| EVERYONE.iter().any(|w| text.eq_ignore_ascii_case(w));
+    if is_team(part) {
+        return EVERYONE_KEY;
+    }
+    let role = part.find(['(', '（']).filter(|at| *at > 0);
+    let name = part[..role.unwrap_or(part.len())].trim_end();
+    // 「全員（田中以外）」 is not everyone.
+    if is_team(name) {
+        return part;
+    }
+    let plain = TITLES.iter().find_map(|t| name.strip_suffix(t));
+    plain
+        .filter(|n| !n.is_empty() && *n != "お客")
+        .unwrap_or(name)
+}
+
 /// The names of the speakers of a recording, the longest first. No rule on characters can tell that
 /// 「田中とさとう」 are two people and "Smith, John" is one.
 struct Known<'a>(Vec<KnownName<'a>>);
 
 struct KnownName<'a> {
     key: String,
+    /// `self` for the user.
     name: &'a str,
-    is_self: bool,
 }
 
 impl<'a> Known<'a> {
     fn new(speakers: &'a [Speaker]) -> Self {
-        let known = |s: &'a Speaker| {
-            let name = own_name(s)?.trim();
-            Some(KnownName {
-                key: person_key(name),
-                name,
-                is_self: s.id == SELF_SPEAKER_ID,
+        let own = |s: &'a Speaker| Some((s, own_name(s)?.trim()));
+        let named: Vec<_> = speakers.iter().filter_map(own).collect();
+        let first = |name: &str| person_key(name.split_whitespace().next().unwrap_or_default());
+        let mut names: Vec<_> = SELF_LABELS
+            .iter()
+            .map(|label| KnownName {
+                key: person_key(label),
+                name: SELF_LABELS[2],
             })
-        };
-        let mut names: Vec<_> = speakers.iter().filter_map(known).collect();
-        names.sort_by_key(|k| (std::cmp::Reverse(k.key.len()), !k.is_self));
+            .collect();
+        for (speaker, name) in &named {
+            let is_self = speaker.id == SELF_SPEAKER_ID;
+            let mut add = |key: String| {
+                let name = if is_self { SELF_LABELS[2] } else { *name };
+                names.push(KnownName { key, name });
+            };
+            add(person_key(name));
+            // The minutes often have only the 「佐藤」 of 「佐藤 花子」.
+            let (key, name_key) = (first(name), person_key(name));
+            let mut others = named.iter().filter(|(_, n)| person_key(n) != name_key);
+            let is_initial = key.is_ascii() && key.len() < 2;
+            if key != name_key && !is_initial && others.all(|(_, n)| first(n) != key) {
+                add(key);
+            }
+        }
+        names.sort_by_key(|k| (std::cmp::Reverse(k.key.len()), k.name != SELF_LABELS[2]));
         Self(names)
     }
 
@@ -324,13 +359,21 @@ impl<'a> Known<'a> {
     fn at(&self, text: &str) -> Option<(&KnownName<'a>, usize)> {
         let ends_at = |end: usize| {
             let after = &text[end..];
-            let after = TITLES
-                .iter()
-                .find_map(|t| after.strip_prefix(t))
-                .unwrap_or(after);
+            let title = TITLES.iter().find_map(|t| after.strip_prefix(t));
+            let after = title.unwrap_or(after);
             let next = after.trim_start();
-            let ends =
-                |join: &&str| next.starts_with(join) && (after != next || !join.ends_with(' '));
+            let ends = |join: &&str| {
+                next.strip_prefix(*join).is_some_and(|rest| match *join {
+                    // 「なお」 is not in 「なおと」.
+                    "と" => !rest.trim().is_empty(),
+                    "・" => {
+                        parts_people(&text[..end], join, rest)
+                            || self.at(rest.trim_start()).is_some()
+                    }
+                    "and " | "or " => after != next,
+                    _ => true,
+                })
+            };
             next.is_empty() || next.starts_with(['(', '（']) || OWNER_JOINS.iter().any(ends)
         };
         let starts: Vec<(usize, String)> = text
@@ -364,9 +407,16 @@ impl<'a> Known<'a> {
                 continue;
             };
             let after = &from[join.len()..];
-            let is_known = !join.ends_with(' ')
-                && !before.is_empty()
-                && (first > 0 || self.at(after.trim_start()).is_some());
+            let next_is_known = || self.at(after.trim_start()).is_some();
+            let is_known = match *join {
+                "と" => {
+                    !before.trim().is_empty()
+                        && !after.trim().is_empty()
+                        && (first > 0 || next_is_known())
+                }
+                "・" => first > 0 && next_is_known(),
+                _ => false,
+            };
             if is_known || parts_people(before, join, after) {
                 return Some((before.len(), before.len() + join.len()));
             }
@@ -374,8 +424,6 @@ impl<'a> Known<'a> {
         None
     }
 }
-
-const TITLES: [&str; 5] = ["さん", "くん", "ちゃん", "様", "氏"];
 
 /// Whether `join` stands between two people and is no part of a name, as in 「さとう」, 「ジョン・スミス」 and
 /// "Fernand Lee".
@@ -779,9 +827,13 @@ mod tests {
             ("Me and Leo", &["self", "Leo"]),
             ("自分、田中", &["self", "田中"]),
             ("田中と佐藤", &["田中", "佐藤"]),
-            ("田中さんと佐藤さん", &["田中さん", "佐藤さん"]),
+            ("田中さんと佐藤さん", &["田中", "佐藤"]),
+            ("お客さん", &["お客さん"]),
+            ("自分とさくら", &["self", "さくら"]),
+            ("さくらと自分", &["さくら", "self"]),
+            ("自分の上司", &["自分の上司"]),
             ("田中・佐藤", &["田中", "佐藤"]),
-            ("田中（営業、東京）", &["田中（営業、東京）"]),
+            ("田中（営業、東京）", &["田中"]),
             // The join is a part of the name.
             ("さとう", &["さとう"]),
             ("いとうまこと", &["いとうまこと"]),
@@ -795,6 +847,9 @@ mod tests {
             ("Me (Sales) and Leo", &["self", "Leo"]),
             ("全員", &["everyone"]),
             ("Everyone", &["everyone"]),
+            ("チーム全員", &["everyone"]),
+            ("All participants", &["everyone"]),
+            ("全員（田中以外）", &["全員（田中以外）"]),
             ("営業部全員", &["営業部全員"]),
             // Another person in every recording.
             ("話者2", &[]),
@@ -830,15 +885,36 @@ mod tests {
             ("佐藤 花子（経理）、田中", &["self", "田中"]),
             ("田中とさとう", &["田中", "さとう"]),
             ("さとうと田中", &["さとう", "田中"]),
-            ("さとうさんとまことさん", &["さとう", "まことさん"]),
+            ("さとうさんとまことさん", &["さとう", "まこと"]),
             ("Smith, John and Kim", &["Smith, John", "Kim"]),
             ("J・スミス・田中", &["J・スミス", "田中"]),
             ("Kim (Sales); Lee", &["Kim", "Lee"]),
             ("KIM and Leo", &["Kim", "Leo"]),
             ("佐藤花子と田中", &["self", "田中"]),
             ("佐藤　花子、Leo", &["self", "Leo"]),
+            ("佐藤さん、Leo", &["self", "Leo"]),
             ("Kimberly", &["Kimberly"]),
             ("さとうみ", &["さとうみ"]),
+        ] {
+            assert_eq!(people(owner, &speakers), expected, "{owner}");
+        }
+
+        // A name inside a longer one, a family name of two speakers, and a voice named 「自分」.
+        let speakers = [
+            speaker("S1", "なお"),
+            speaker("S2", "スミス"),
+            speaker("S3", "佐藤 花子"),
+            speaker("S4", "佐藤 一郎"),
+            speaker("S5", "自分"),
+        ];
+        for (owner, expected) in [
+            ("なおと", &["なおと"][..]),
+            ("なおと田中", &["なお", "田中"]),
+            ("ジョン・スミス", &["ジョン・スミス"]),
+            ("スミス・ジョン", &["スミス・ジョン"]),
+            ("スミス・なお", &["スミス", "なお"]),
+            ("佐藤", &["佐藤"]),
+            ("自分", &["self"]),
         ] {
             assert_eq!(people(owner, &speakers), expected, "{owner}");
         }

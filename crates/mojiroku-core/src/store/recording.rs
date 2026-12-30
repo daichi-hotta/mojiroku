@@ -1176,18 +1176,20 @@ impl SqliteStore {
                  WHEN 'action_items' THEN 2 ELSE 3 END,
                f.created_at ASC, f.id ASC, a.idx ASC"
         ))?;
-        let mut names = conn.prepare(
-            "SELECT recording_id, speaker_id, label, display_name FROM speakers
-             WHERE display_name IS NOT NULL",
-        )?;
         let mut speakers: HashMap<String, Vec<Speaker>> = HashMap::new();
-        let mut named = names.query([])?;
-        while let Some(r) = named.next()? {
-            speakers.entry(r.get(0)?).or_default().push(Speaker {
-                id: r.get(1)?,
-                label: r.get(2)?,
-                display_name: r.get(3)?,
-            });
+        if table_exists(&conn, "speakers")? {
+            let mut names = conn.prepare(
+                "SELECT recording_id, speaker_id, label, display_name FROM speakers
+                 WHERE display_name IS NOT NULL",
+            )?;
+            let mut named = names.query([])?;
+            while let Some(r) = named.next()? {
+                speakers.entry(r.get(0)?).or_default().push(Speaker {
+                    id: r.get(1)?,
+                    label: r.get(2)?,
+                    display_name: r.get(3)?,
+                });
+            }
         }
         let rows = stmt.query_map([], |r| {
             let recording_id: String = r.get(0)?;

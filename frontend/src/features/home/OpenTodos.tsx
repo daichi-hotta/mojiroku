@@ -98,10 +98,11 @@ export function OpenTodos({
 
   if (!error && items.length === 0 && empty === undefined) return null;
   // 「佐藤 花子」 and 「佐藤花子」 are one person, under the spelling of the newest meeting. What everyone has
-  // to do is in the list of each person.
-  const spelling = new Map(items.flatMap((a) => a.people).filter((name) => name !== "everyone").reverse().map((name) => [personKey(name), name]));
+  // to do is in the list of each person. The chosen one stays in the menu also without an open to-do.
+  const people = items.flatMap((a) => a.people);
+  const names = [...people.map((name) => (name === "everyone" ? "self" : name)), ...(chosenOwner === null ? [] : [chosenOwner])];
+  const spelling = new Map(names.reverse().map((name) => [personKey(name), name]));
   const owners = [...spelling.values()].sort((a, b) => a.localeCompare(b, lang));
-  // Somebody without an open to-do filters nothing, and is back with the next one.
   const owner = heading === undefined && chosenOwner !== null ? (spelling.get(personKey(chosenOwner)) ?? null) : null;
   const listed = owner === null ? items : items.filter((a) => a.people.some((name) => name === "everyone" || personKey(name) === personKey(owner)));
   const shown = showAll ? listed : listed.slice(0, FIRST_ROWS);
@@ -110,11 +111,11 @@ export function OpenTodos({
   const copy = () =>
     void copyText(checklist(open, lang)).then(
       () => toast(t.home.todosCopied, "success"),
-      (e) => toast(translateError(e, t), "error"),
+      (e) => toast(t.detail.share.copyFailed(translateError(e, t)), "error"),
     );
   const tools = !error && (
     <span className="ml-auto flex items-center gap-1">
-      {heading === undefined && items.some((a) => a.people.join() !== items[0].people.join()) && owners.length > 0 && (
+      {heading === undefined && (chosenOwner !== null || items.some((a) => a.people.join() !== items[0].people.join())) && (
         <span className="relative">
           <select
             aria-label={t.home.todoOwner}
@@ -165,8 +166,8 @@ export function OpenTodos({
       )}
       {error ? (
         <p className="px-1 text-[13px] text-muted">{error}</p>
-      ) : items.length === 0 ? (
-        <p className="px-1 text-[13px] text-muted">{empty}</p>
+      ) : listed.length === 0 ? (
+        <p className="px-1 text-[13px] text-muted">{items.length === 0 ? empty : t.home.noTodosOfOne}</p>
       ) : (
         <ul className="overflow-hidden rounded-card border border-border bg-surface-2">
           {shown.map((a, i) => (
