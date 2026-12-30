@@ -762,6 +762,14 @@
       ]
     },
     {
+      "id": "digest.copy-todos",
+      "screen": "digest",
+      "action": "Copy the open to-dos of the series as a checklist",
+      "steps": [{ "click": "main >> role=button[name=\"Copy the to-dos\"]" }],
+      "commands": [],
+      "expect": ["text=Copied the to-dos"]
+    },
+    {
       "id": "digest.open-meeting",
       "screen": "digest",
       "action": "Open another meeting of the series",
@@ -1607,7 +1615,7 @@
       "action": "Home shows only the to-dos of the chosen person",
       "steps": [{ "select": "main >> role=combobox[name=\"Filter by person\"]", "value": "Sam" }],
       "commands": [],
-      "expect": ["main >> role=heading[name=\"To-dos 2\"]", "main >> role=checkbox[name=\"Run the release checklist\"]", "main >> role=checkbox[name=\"Follow-up 1\"]"],
+      "expect": ["main >> role=heading[name=\"To-dos 3\"]", "main >> role=checkbox[name=\"Run the release checklist\"]", "main >> role=checkbox[name=\"Follow-up 1\"]"],
       "absent": ["main >> role=checkbox[name=\"Follow-up 2\"]", "main >> role=button[name=\"Show 2 more\"]"]
     },
     {

@@ -97,12 +97,13 @@ export function OpenTodos({
   };
 
   if (!error && items.length === 0 && empty === undefined) return null;
-  // 「佐藤 花子」 and 「佐藤花子」 are one person, under the spelling of the newest meeting.
-  const spelling = new Map(items.flatMap((a) => a.people).reverse().map((name) => [personKey(name), name]));
+  // 「佐藤 花子」 and 「佐藤花子」 are one person, under the spelling of the newest meeting. What everyone has
+  // to do is in the list of each person.
+  const spelling = new Map(items.flatMap((a) => a.people).filter((name) => name !== "everyone").reverse().map((name) => [personKey(name), name]));
   const owners = [...spelling.values()].sort((a, b) => a.localeCompare(b, lang));
   // Somebody without an open to-do filters nothing, and is back with the next one.
   const owner = heading === undefined && chosenOwner !== null ? (spelling.get(personKey(chosenOwner)) ?? null) : null;
-  const listed = owner === null ? items : items.filter((a) => a.people.some((name) => personKey(name) === personKey(owner)));
+  const listed = owner === null ? items : items.filter((a) => a.people.some((name) => name === "everyone" || personKey(name) === personKey(owner)));
   const shown = showAll ? listed : listed.slice(0, FIRST_ROWS);
   const open = listed.filter((a) => !done.has(keyOf(a)));
   const count = !error && <span className="font-normal text-muted tnum">{open.length}</span>;
@@ -113,7 +114,7 @@ export function OpenTodos({
     );
   const tools = !error && (
     <span className="ml-auto flex items-center gap-1">
-      {heading === undefined && items.some((a) => a.people.join() !== items[0].people.join()) && (
+      {heading === undefined && items.some((a) => a.people.join() !== items[0].people.join()) && owners.length > 0 && (
         <span className="relative">
           <select
             aria-label={t.home.todoOwner}

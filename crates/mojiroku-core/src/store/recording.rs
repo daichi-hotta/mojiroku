@@ -1176,17 +1176,33 @@ impl SqliteStore {
                  WHEN 'action_items' THEN 2 ELSE 3 END,
                f.created_at ASC, f.id ASC, a.idx ASC"
         ))?;
+        let mut names = conn.prepare(
+            "SELECT recording_id, speaker_id, label, display_name FROM speakers
+             WHERE display_name IS NOT NULL",
+        )?;
+        let mut speakers: HashMap<String, Vec<Speaker>> = HashMap::new();
+        let mut named = names.query([])?;
+        while let Some(r) = named.next()? {
+            speakers.entry(r.get(0)?).or_default().push(Speaker {
+                id: r.get(1)?,
+                label: r.get(2)?,
+                display_name: r.get(3)?,
+            });
+        }
         let rows = stmt.query_map([], |r| {
+            let recording_id: String = r.get(0)?;
             let assignee: Option<String> = r.get(7)?;
+            let speakers = speakers.get(&recording_id).map_or(&[][..], Vec::as_slice);
+            let owners = |owner| people(owner, speakers);
             Ok(OpenActionItem {
-                recording_id: r.get(0)?,
+                recording_id,
                 recording_title: r.get(1)?,
                 recording_created_at: r.get(2)?,
                 recording_source_type: source_type_from_str(&r.get::<_, String>(3)?),
                 template_id: r.get(4)?,
                 index: r.get::<_, i64>(5)? as usize,
                 text: r.get(6)?,
-                people: assignee.as_deref().map(people).unwrap_or_default(),
+                people: assignee.as_deref().map(owners).unwrap_or_default(),
                 assignee,
                 due: r.get(8)?,
                 recording_duration_ms: r.get::<_, i64>(9)? as u64,

@@ -169,7 +169,8 @@ pub struct OpenActionItem {
     pub index: usize,
     pub text: String,
     pub assignee: Option<String>,
-    /// Those in `assignee` who can be the same person in another recording (`names::people`).
+    /// Those in `assignee` who can be the same person in another recording, `self` for the user and
+    /// `everyone` for a team (`names::people`).
     pub people: Vec<String>,
     pub due: Option<String>,
 }
@@ -1307,6 +1308,30 @@ mod tests {
             vec![pair("r2", "C"), pair("r1", "A"), pair("r1", "B")],
             "a DB without done_at reads every to-do as open"
         );
+    }
+
+    #[test]
+    fn the_name_of_the_user_in_one_recording_is_the_user() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        let me = Speaker {
+            id: crate::merge::SELF_SPEAKER_ID.into(),
+            label: "自分".into(),
+            display_name: Some("佐藤".into()),
+        };
+        s.save_recording(&rec("r1"), &transcript(), &[me]).unwrap();
+        s.save_recording(&rec("r2"), &transcript(), &[]).unwrap();
+        for id in ["r1", "r2"] {
+            let owned = ActionItem {
+                assignee: Some("佐藤、田中".into()),
+                ..todo("A")
+            };
+            s.save_summary(id, &summary("minutes", vec![owned]))
+                .unwrap();
+        }
+        let items = s.list_open_action_items().unwrap();
+        let people = |id: &str| &items.iter().find(|a| a.recording_id == id).unwrap().people;
+        assert_eq!(people("r1"), &["self", "田中"]);
+        assert_eq!(people("r2"), &["佐藤", "田中"]);
     }
 
     #[test]

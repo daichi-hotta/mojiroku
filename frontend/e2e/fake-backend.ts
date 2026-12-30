@@ -156,9 +156,9 @@ function seed() {
   // `?orphan=1`: the meeting also has a summary from a custom template that was deleted (#324).
   if (urlFlag("orphan")) recordings[0].summaries.push({ ...structuredClone(SUMMARY), template_id: "tpl-gone", content: "- From a deleted template." });
   // `?manytodos=1`: the interview has six more open to-dos, so Home hides some (#343). Two people share the
-  // first one, and the owner of the second one is a speaker without a name.
+  // first one, and the owner of the second one is a speaker without a name, and the third one is for everyone.
   if (urlFlag("manytodos")) {
-    const items = [1, 2, 3, 4, 5, 6].map((n) => ({ text: `Follow-up ${n}`, assignee: ["Me, SAM", "Speaker 2"][n - 1] ?? null, due: null }));
+    const items = [1, 2, 3, 4, 5, 6].map((n) => ({ text: `Follow-up ${n}`, assignee: ["Me, SAM", "Speaker 2", "Everyone"][n - 1] ?? null, due: null }));
     recordings[1].summaries.push({ ...structuredClone(SUMMARY), action_items: items });
   }
   // `?series=1`: two earlier meetings of the weekly sync, with minutes, a decision and one open to-do each (#421).
@@ -427,7 +427,7 @@ export function createHandlers(): Record<string, Handler> {
   const newJob = (recordingId: string) => ({ recording_id: recordingId, job_id: `job-${++db.seq}` });
   // As `names::people` in the core, for the owners in this data.
   const people = (owner: string | null) =>
-    (owner?.split(", ") ?? []).filter((name) => !/^Speaker \d/.test(name)).map((name) => (name === "Me" ? "self" : name));
+    (owner?.split(", ") ?? []).filter((name) => !/^Speaker \d/.test(name)).map((name) => (({ Me: "self", Everyone: "everyone" })[name] ?? name));
   const openItems = () =>
     db.recordings.flatMap((d) =>
       d.summaries.flatMap((s) =>
