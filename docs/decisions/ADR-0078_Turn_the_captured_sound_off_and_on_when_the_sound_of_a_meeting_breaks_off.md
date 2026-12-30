@@ -64,18 +64,18 @@ of the running stream off and on again:
 
 | Sign | Off and on after |
 | --- | --- |
-| Exact zeros after sound that was cut off: in its last 5 ms over -60 dBFS, and over half as loud as in its last 20 ms | 0.5 s |
+| Exact zeros right after a loud sample (over -60 dBFS): cut off, not faded | 0.5 s |
 | Exact zeros after sound that faded | 3 s |
 | Ten or more short holes of exact zeros within a second, next to a loud sample | at once |
 | Exact zeros go on, for example nobody has spoken yet | every 30 s |
 
 While there is sound, this happens at most once in 10 s.
 
-The 5 ms are from 2026-12-30. Until then only the very last sample before the zeros counted, and loud sound passes
-through zero all the time. In 3 of 13 runs of the meeting test the app waited 3 s though the clip has noise of -34
-dBFS in all its pauses, and one of them failed. By chance that would be 1 in 50, so something quiet must often stand
-between the sound and the zeros. What, is not known yet: the app now writes to its log how loud the sound was before
-a repair, and the test prints that. A straight fade has a quarter of the level in its last 5 ms, so it is no cut.
+In 3 of 13 runs of the meeting test the app waited 3 s after a loss in the middle of sound, and one of them failed
+(2026-12-30). By chance the last sample would be that quiet in 1 of 50, so something quiet must often stand between
+the sound and the zeros. What, is not known: the app now writes to its log how loud the sound was in the last 0.1, 1,
+5 and 20 ms before a repair, and the test prints that. Change the first two signs only with such values: windows of a
+few milliseconds without them took short fades for cuts, or pauses inside a voice for fades.
 
 It takes about 0.1 s, in which no blocks come. The time stamps of the blocks tell how long the gap was, and it is
 filled with zeros, so the system track keeps its length and stays in step with the microphone. The two calls run on

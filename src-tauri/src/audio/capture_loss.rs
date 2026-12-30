@@ -9,11 +9,6 @@ use std::collections::VecDeque;
 
 /// A sample louder than this (-60 dBFS) next to exact zeros is a cut, not a fade.
 const CUT_LEVEL: f32 = 1e-3;
-/// Next to: loud sound passes through zero all the time, and a filter rings a little after a cut.
-const NEXT_TO_SECS: f64 = 0.005;
-/// In a fade this part is much quieter than the time before it: a quarter in a straight one.
-const FADE_SECS: f64 = 0.02;
-const FADE_SHARE: f32 = 0.5;
 /// Exact zeros this long right after a cut are suspicious.
 const AFTER_CUT_SECS: f64 = 0.5;
 /// Exact zeros this long after a fade are suspicious: the loss may have begun between two words.
@@ -33,6 +28,9 @@ const MAX_GAP_SECS: f64 = 60.0;
 /// Go on filling gaps this long after the repair: blocks may still be on their way.
 const SETTLE_SECS: f64 = 1.0;
 
+/// The log says how loud the sound was in this time before a loss.
+const LOGGED_SECS: f64 = 0.02;
+
 /// Watch the samples for lost sound.
 struct LossDetector {
     rate: f64,
@@ -41,7 +39,7 @@ struct LossDetector {
     last_report: Option<u64>,
     /// Whether there was any sound since the last report.
     heard: bool,
-    /// Exact zeros up to now, and the `FADE_SECS` before them.
+    /// Exact zeros up to now, and the `LOGGED_SECS` before them.
     zeros: u64,
     recent: VecDeque<f32>,
     /// Where the holes of the last second ended.
@@ -61,21 +59,14 @@ impl LossDetector {
         }
     }
 
-    /// The loudest sample in this time before the zeros.
-    fn loudest(&self, secs: f64) -> f32 {
-        let samples = self.recent.iter().rev().take((secs * self.rate) as usize);
-        samples.fold(0.0, |loudest, sample| loudest.max(sample.abs()))
-    }
-
-    /// Whether the sound was loud right before the zeros and did not fade.
-    fn was_cut(&self) -> bool {
-        let last = self.loudest(NEXT_TO_SECS);
-        last > CUT_LEVEL && last > FADE_SHARE * self.loudest(FADE_SECS)
+    /// The last sample before the zeros.
+    fn before_zeros(&self) -> f32 {
+        self.recent.back().copied().unwrap_or_default()
     }
 
     /// Keep a sample that is not zero, and the zeros before it.
     fn keep(&mut self, sample: f32) {
-        let size = (FADE_SECS * self.rate) as usize;
+        let size = (LOGGED_SECS * self.rate) as usize;
         let zeros = std::iter::repeat_n(0.0, size.min(self.zeros as usize));
         self.recent.extend(zeros.chain([sample]));
         self.recent.drain(..self.recent.len().saturating_sub(size));
@@ -89,14 +80,13 @@ impl LossDetector {
                 self.zeros += 1;
                 continue;
             }
-            let is_loud = |sample: f32| sample.abs() > CUT_LEVEL;
             if HOLE_SAMPLES.contains(&self.zeros)
-                && (is_loud(sample) || self.recent.back().is_some_and(|&last| is_loud(last)))
+                && self.before_zeros().abs().max(sample.abs()) > CUT_LEVEL
             {
                 self.holes.push_back(self.position);
             }
-            self.keep(sample);
             self.heard = true;
+            self.keep(sample);
             self.zeros = 0;
         }
         let second_ago = self.position.saturating_sub(self.rate as u64);
@@ -105,8 +95,12 @@ impl LossDetector {
         }
 
         let silent = self.zeros as f64 / self.rate;
-        let is_silent = silent >= AFTER_FADE_SECS || silent >= AFTER_CUT_SECS && self.was_cut();
-        let wait = if self.holes.len() >= HOLES_PER_SEC || (self.heard && is_silent) {
+        let after = if self.before_zeros().abs() > CUT_LEVEL {
+            AFTER_CUT_SECS
+        } else {
+            AFTER_FADE_SECS
+        };
+        let wait = if self.holes.len() >= HOLES_PER_SEC || (self.heard && silent >= after) {
             RETRY_SECS
         } else if silent >= SILENT_RETRY_SECS {
             SILENT_RETRY_SECS
@@ -147,10 +141,14 @@ impl CaptureWatch {
         }
     }
 
-    /// How loud the sound was in the last 0.1, 1, 5 and 20 ms before the zeros, for the log.
+    /// The loudest sample in the last 0.1, 1, 5 and 20 ms before the zeros, for the log.
     #[cfg(target_os = "macos")]
     pub fn before_zeros(&self) -> [f32; 4] {
-        [0.0001, 0.001, NEXT_TO_SECS, FADE_SECS].map(|secs| self.loss.loudest(secs))
+        [0.0001, 0.001, 0.005, LOGGED_SECS].map(|secs| {
+            let samples = self.loss.recent.iter().rev();
+            let last = samples.take((secs * self.loss.rate) as usize);
+            last.fold(0.0, |loudest: f32, sample| loudest.max(sample.abs()))
+        })
     }
 
     /// Call this before the capture is set up again.
@@ -279,26 +277,8 @@ mod tests {
     }
 
     #[test]
-    fn a_cut_counts_also_where_the_sound_passes_through_zero() {
-        let ringing: Vec<f32> = (0..100).map(|i| 9e-4 / (i + 1) as f32).collect();
-        assert_near(&reports(&[noise(5.0, 0.2), ringing, silence(4.0)]), &[5.5]);
-    }
-
-    #[test]
     fn sound_that_faded_is_reported_after_three_seconds() {
         assert_near(&reports(&[word(5.0), silence(4.0)]), &[8.0]);
-    }
-
-    #[test]
-    fn a_short_straight_fade_is_no_cut() {
-        for ms in [20, 50, 100] {
-            let mut sound = noise(5.0, 0.2);
-            let (fade, start) = (RATE as usize * ms / 1000, sound.len());
-            for (i, sample) in sound[start - fade..].iter_mut().enumerate() {
-                *sample *= 1.0 - i as f32 / fade as f32;
-            }
-            assert_near(&reports(&[sound, silence(4.0)]), &[8.0]);
-        }
     }
 
     #[test]
