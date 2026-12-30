@@ -9,7 +9,7 @@ test("the chosen person stays, and only open to-dos are copied", async ({ page }
     await main.getByRole("button", { name: "Copy the to-dos" }).click();
     return page.evaluate(() => navigator.clipboard.readText());
   };
-  await expect(owner.getByRole("option")).toHaveText(["Everyone", "Sam", "Me"]);
+  await expect(owner.getByRole("option")).toHaveText(["Everyone", "Me", "Sam"]);
   // Also those behind "Show more".
   expect((await copied()).split("\n")).toHaveLength(7);
 
