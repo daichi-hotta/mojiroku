@@ -200,6 +200,7 @@ pub fn run() {
             commands::transcription::source_line,
             commands::transcription::generate_title,
             commands::ask::ask_recording,
+            commands::ask::ask_meetings,
             commands::ask::cancel_ask,
             commands::transcription::summary_model_info,
             commands::transcription::transcription_model_info,

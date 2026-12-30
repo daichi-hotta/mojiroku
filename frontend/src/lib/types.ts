@@ -39,6 +39,7 @@ export interface OpenActionItem {
   recording_created_at: string;
   /** Recording source type. */
   recording_source_type?: SourceType;
+  recording_duration_ms?: number;
   template_id: string;
   /** Index within Summary.action_items. */
   index: number;
@@ -161,6 +162,25 @@ export interface AskAnswer {
   sources: AskSource[];
   found: boolean;
   omitted: { start_ms: number; end_ms: number } | null;
+}
+
+/** Answer from ask_meetings (ADR-0096). */
+export interface MeetingsAnswer {
+  text: string;
+  found: boolean;
+  /** `number` stands in brackets in the text. */
+  meetings: { number: number; recording_id: string }[];
+  /** How many of the oldest were not read. */
+  left_out: number;
+  /** A part of the others was not read either. */
+  cut: boolean;
+}
+
+/** A recording of a question about several. */
+export interface AskedMeeting {
+  recording_id: string;
+  day: string;
+  title: string;
 }
 
 export interface AskSource {

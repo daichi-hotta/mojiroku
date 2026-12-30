@@ -20,6 +20,8 @@ describe("withRestored", () => {
   const terms = (n: number, name = "t") => Array.from({ length: n }, (_, i) => `${name}${i}`);
   it("keeps the terms on the screen and adds the others", () => {
     expect(withRestored(["a", "b"], ["b", "c"])).toEqual({ terms: ["a", "b", "c"], left: [] });
+    // Whisper takes the terms from the top, so their order counts.
+    expect(withRestored(["a", "b"], ["a", "c"])).toEqual({ terms: ["a", "b", "c"], left: [] });
   });
   it("names the terms for which there is no room", () => {
     expect(withRestored(terms(60), terms(40, "u"))).toMatchObject({ left: [] });

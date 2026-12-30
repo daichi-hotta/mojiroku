@@ -7,6 +7,7 @@ export function SelectionBar({
   count,
   busy,
   canTranscribe,
+  canAsk,
   canSave,
   allChosen,
   tags,
@@ -14,6 +15,7 @@ export function SelectionBar({
   knownTags,
   onSelectAll,
   onTranscribe,
+  onAsk,
   onSave,
   onTag,
   onTagsOpen,
@@ -24,6 +26,8 @@ export function SelectionBar({
   busy: boolean;
   /** One of the chosen recordings waits for a transcript. */
   canTranscribe: boolean;
+  /** One of them has minutes. */
+  canAsk: boolean;
   /** One of them has minutes for the folder. Null: no folder is chosen in the settings. */
   canSave: boolean | null;
   /** Every recording shown is chosen, or none is shown. */
@@ -36,6 +40,7 @@ export function SelectionBar({
   knownTags: string[];
   onSelectAll: () => void;
   onTranscribe: () => void;
+  onAsk: () => void;
   onSave: () => void;
   /** Puts a tag on all of them or takes it off. Whether it worked for each. */
   onTag: (tag: string, on: boolean) => Promise<boolean>;
@@ -58,6 +63,9 @@ export function SelectionBar({
       </Button>
       <Button size="sm" onClick={onTranscribe} disabled={busy || !canTranscribe}>
         {t.history.transcribeChosen}
+      </Button>
+      <Button size="sm" onClick={onAsk} disabled={busy || !canAsk}>
+        {t.history.ask.open}
       </Button>
       <Popover
         width={320}

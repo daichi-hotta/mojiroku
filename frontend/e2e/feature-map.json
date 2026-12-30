@@ -319,6 +319,25 @@
       ]
     },
     {
+      "id": "history-series",
+      "view": "history",
+      "url": "/?series=1",
+      "open": [{ "click": "role=navigation >> role=button[name=\"History\"]" }]
+    },
+    {
+      "id": "history-ask-answered",
+      "view": "history",
+      "url": "/?series=1",
+      "open": [
+        { "click": "role=navigation >> role=button[name=\"History\"]" },
+        { "click": "main >> role=button[name=\"Select\"]" },
+        { "click": "main >> role=button[name=\"Select all\"]" },
+        { "click": "main >> role=button[name=\"Ask\"s]" },
+        { "fill": "role=dialog >> role=textbox[name=\"Ask about the selected recordings\"]", "value": "When do we ship?", "press": "Enter" },
+        { "called": "ask_meetings" }
+      ]
+    },
+    {
       "id": "detail-ask-answered",
       "view": "detail",
       "url": "/?audio=1",
@@ -6411,6 +6430,46 @@
         "role=dialog >> text=Lines behind this answer",
         "role=dialog >> text=SPEAKER_01"
       ]
+    },
+    {
+      "id": "history.ask-selected",
+      "screen": "history-series",
+      "action": "Ask a question about the minutes of the chosen recordings and see the meetings behind the answer",
+      "steps": [
+        { "click": "main >> role=button[name=\"Select\"]" },
+        { "click": "main >> role=button[name=\"Select all\"]" },
+        { "click": "main >> role=button[name=\"Ask\"s]" },
+        { "fill": "role=dialog >> role=textbox[name=\"Ask about the selected recordings\"]", "value": "When do we ship?", "press": "Enter" }
+      ],
+      "commands": ["ask_meetings"],
+      "args": { "ask_meetings": { "question": "When do we ship?" } },
+      "expect": [
+        "role=dialog >> text=The beta ships on Friday",
+        "role=dialog >> text=Meetings behind this answer",
+        "role=dialog >> role=button[name=/Weekly product sync/]"
+      ]
+    },
+    {
+      "id": "history.ask-open-meeting",
+      "screen": "history-ask-answered",
+      "action": "Open a meeting behind an answer about several recordings",
+      "steps": [{ "click": "role=dialog >> role=button[name=/Weekly product sync$/]" }],
+      "commands": ["get_recording"],
+      "args": { "get_recording": { "id": "rec-1" } },
+      "expect": ["main >> role=heading[name=\"Weekly product sync\"]"]
+    },
+    {
+      "id": "history.ask-again",
+      "screen": "history-ask-answered",
+      "action": "Go back to the last question about several recordings",
+      "steps": [
+        { "press": "Escape" },
+        { "click": "main >> role=button[name=\"Done\"]" },
+        { "click": "main >> role=button[name=\"Back to the last question\"]" }
+      ],
+      "commands": [],
+      "notCommands": ["ask_meetings"],
+      "expect": ["role=dialog >> text=The beta ships on Friday"]
     },
     {
       "id": "detail.ask-play-source",

@@ -87,6 +87,14 @@ impl Registry {
         }
     }
 
+    /// Ask every running work whose key `matches` to stop.
+    pub fn cancel_where(&self, matches: impl Fn(&str) -> bool) {
+        let flags = self.flags.lock().unwrap_or_else(|e| e.into_inner());
+        for (_, flag) in flags.iter().filter(|(key, _)| matches(key)) {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
+
     /// Whether a [`Ticket`] for `key` is open, i.e. work runs under it (Issue #294: a transcript
     /// line is not edited while its minutes are being made).
     pub fn is_running(&self, key: &str) -> bool {

@@ -1126,6 +1126,21 @@ impl SqliteStore {
         Ok(())
     }
 
+    /// The newest minutes of a recording for a question about several (ADR-0096). Without minutes its summary,
+    /// else the newest text of another template. `None` without any, or without the recording.
+    pub fn minutes_text(&self, recording_id: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT content FROM summaries WHERE recording_id = ?1 AND trim(content) <> ''
+                 ORDER BY CASE template_id WHEN 'minutes' THEN 0 WHEN 'summary' THEN 1 ELSE 2 END,
+                   created_at DESC, id DESC LIMIT 1",
+                params![recording_id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
     /// The to-dos not ticked yet in every recording, from the newest version of each template
     /// only (older versions kept for "Undo" are left out), in one query (Issue #342). Newest
     /// recording first, then in the order that `DetailView.tsx` shows: the built-in templates
@@ -1140,7 +1155,7 @@ impl SqliteStore {
         };
         let mut stmt = conn.prepare(&format!(
             "SELECT r.id, r.title, r.created_at, r.source_type, s.template_id, a.idx, a.text,
-                    a.assignee, a.due
+                    a.assignee, a.due, r.duration_ms
              FROM action_items a
              JOIN summaries s ON s.id = a.summary_id
              JOIN recordings r ON r.id = s.recording_id
@@ -1170,6 +1185,7 @@ impl SqliteStore {
                 text: r.get(6)?,
                 assignee: r.get(7)?,
                 due: r.get(8)?,
+                recording_duration_ms: r.get::<_, i64>(9)? as u64,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)

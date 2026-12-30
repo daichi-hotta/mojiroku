@@ -162,8 +162,9 @@ pub struct OpenActionItem {
     pub recording_id: String,
     pub recording_title: Option<String>,
     pub recording_created_at: String,
-    /// `Recording.source_type`: the screen names an untitled recording by its kind and date.
+    /// The screen names an untitled recording by its kind and its start, which the length gives.
     pub recording_source_type: SourceType,
+    pub recording_duration_ms: u64,
     pub template_id: String,
     pub index: usize,
     pub text: String,
@@ -1235,6 +1236,28 @@ mod tests {
     }
 
     #[test]
+    fn a_question_reads_the_newest_minutes_or_else_the_summary() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
+        assert_eq!(s.minutes_text("r1").unwrap(), None);
+        let save = |template: &str, content: &str| {
+            let content = content.to_string();
+            let summary = Summary {
+                content,
+                ..summary(template, vec![])
+            };
+            s.save_summary("r1", &summary).unwrap();
+            s.minutes_text("r1").unwrap().unwrap()
+        };
+        assert_eq!(save("own", "own text"), "own text");
+        assert_eq!(save("summary", "short"), "short");
+        assert_eq!(save("minutes", "old"), "old");
+        assert_eq!(save("minutes", "new"), "new");
+        assert_eq!(save("summary", "shorter"), "new");
+        assert_eq!(s.minutes_text("gone").unwrap(), None);
+    }
+
+    #[test]
     fn open_action_items_come_from_the_newest_version_of_every_recording() {
         let s = SqliteStore::open_in_memory().unwrap();
         let newer = Recording {
@@ -1263,6 +1286,7 @@ mod tests {
         assert_eq!((b.template_id.as_str(), b.index), ("minutes", 1));
         assert_eq!(b.recording_title.as_deref(), Some("テスト録音"));
         assert_eq!(b.recording_source_type, SourceType::File);
+        assert!(b.recording_duration_ms > 0);
         s.set_action_item_done(&b.recording_id, &b.template_id, b.index, &b.text, true)
             .unwrap();
         assert_eq!(open_texts(&s), vec![pair("r2", "C"), pair("r1", "A")]);

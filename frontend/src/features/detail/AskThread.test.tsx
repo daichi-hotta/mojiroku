@@ -15,7 +15,7 @@ function render(
 ) {
   return renderToStaticMarkup(
     <I18nCtx.Provider value={{ lang: "en", t, setLang: vi.fn() }}>
-      <AskThread entries={entries} progress={progress} onSeek={onSeek} />
+      <AskThread entries={entries} progress={progress} about={{ recordingId: "rec-1", onSeek }} />
     </I18nCtx.Provider>,
   );
 }

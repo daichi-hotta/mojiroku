@@ -1,15 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { askRecording } from "@/lib/tauri";
+import { askMeetings, askRecording } from "@/lib/tauri";
 import type { AskAnswer, Progress } from "@/lib/types";
 import {
   MAX_QUESTION_CHARS,
   ask,
+  askAbout,
   askProgressOf,
   asksOf,
   clampQuestion,
   clearStoppedAsk,
   forgetAnswers,
   isAsking,
+  lastAsked,
+  meetingsKey,
   stoppedAskOf,
   subscribeAsks,
 } from "./asks";
@@ -21,6 +24,7 @@ vi.mock("@/lib/tauri", () => ({
   askRecording: vi.fn(
     (recordingId: string) => new Promise((resolve, reject) => pending.set(recordingId, { resolve, reject })),
   ),
+  askMeetings: vi.fn(() => new Promise((resolve, reject) => pending.set("meetings", { resolve, reject }))),
   isAskCancelled: (e: unknown) => String(e) === "ask.cancelled",
   onAskProgress: (h: (p: Progress) => void) => {
     progressHandlers.push(h);
@@ -145,5 +149,29 @@ describe("asks", () => {
     pending.get("rec-h")!.resolve(ANSWER);
     await next;
     expect(stoppedAskOf("rec-h")).toBeNull();
+  });
+
+  it("keeps a question about several apart from those of each, and forgets it with a passage of one", async () => {
+    const meetings = ["rec-m", "rec-n"].map((recording_id) => ({ recording_id, day: "2026-11-05", title: "Sync" }));
+    const key = meetingsKey(meetings);
+    expect(meetingsKey(meetings.slice(0, 1))).not.toBe("rec-m");
+    const asked = { meetings, without: 1 };
+    const first = askAbout(asked, "when?");
+    expect(lastAsked()).toBe(asked);
+    expect(asksOf("rec-m")).toEqual([]);
+    pending.get("meetings")!.resolve(ANSWER);
+    await first;
+    expect(asksOf(key)).toMatchObject([{ state: "answered" }]);
+    forgetAnswers("rec-other");
+    expect(asksOf(key)).toHaveLength(1);
+    // One on its way can quote the passage too.
+    const second = askAbout(asked, "who?");
+    forgetAnswers("rec-n");
+    pending.get("meetings")!.resolve(ANSWER);
+    await second;
+    expect(asksOf(key)).toEqual([]);
+    clearStoppedAsk(key);
+    expect(lastAsked()).toBeNull();
+    expect(askMeetings).toHaveBeenCalledTimes(2);
   });
 });

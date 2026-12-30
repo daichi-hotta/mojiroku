@@ -23,7 +23,10 @@ import {
 } from "@/lib/tauri";
 import { getDiarizePref } from "@/lib/prefs";
 import type { Route } from "@/lib/app";
-import type { RecordingRow, SearchHit } from "@/lib/types";
+import type { Recording, RecordingRow, SearchHit } from "@/lib/types";
+import { forgetAnswers, lastAsked, type AskedSet } from "@/lib/asks";
+import { localDay } from "@/lib/share";
+import { AskDrawer } from "@/features/detail/AskDrawer";
 import { canStartTranscription, formatDateWeekday, formatDurationHuman, formatMonth, monthOf, recordingState, recordingTitle, startOf } from "@/lib/types";
 import { Button, Chip, ConfirmDialog, MoreMenu, Spinner } from "@/components/ui";
 import { EmptyState, RecordingStateBadge, SourceIcon } from "@/components/composite";
@@ -102,6 +105,9 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
   const [busy, setBusy] = useState(atWork);
   // IDs of the chosen recordings (#637). Null while the cards open recordings.
   const [chosen, setChosen] = useState<Set<string> | null>(null);
+  // What the drawer asks about (ADR-0096).
+  const [asking, setAsking] = useState<AskedSet | null>(null);
+  const [askOpen, setAskOpen] = useState(false);
   // Edit one title inline.
   const [editing, setEditing] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
@@ -195,6 +201,7 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
     for (const { recording } of pending) {
       try {
         await deleteRecording(recording.id);
+        forgetAnswers(recording.id);
       } catch (e) {
         if (left.length === 0) reason = translateError(e, t);
         left.push(recording.id);
@@ -360,6 +367,31 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
     else toast(t.history.savedChosen(saved, chosenRows.length - saved - gone, gone), saved > 0 ? "success" : "info");
   };
 
+  // An imported file has only the day on which it was added, and the model has to know that too.
+  const asked = (rec: Recording) => {
+    const day = localDay(rec);
+    return { recording_id: rec.id, day: rec.source_type === "file" ? t.history.ask.added(day) : day, title: recordingTitle(rec, lang) };
+  };
+  const askChosen = () => {
+    const meetings = withMinutes
+      .map((row) => row.recording)
+      // By their start, which also gives the day: the model takes the later one as newer.
+      .sort((a, b) => Date.parse(startOf(a)) - Date.parse(startOf(b)) || a.id.localeCompare(b.id))
+      .map(asked);
+    setAsking({ meetings, without: chosenRows.length - meetings.length });
+    setAskOpen(true);
+  };
+  const last = lastAsked();
+  const askAgain = ({ meetings, without }: AskedSet) => {
+    // They can have another title by now.
+    const now = meetings.map((m) => {
+      const row = rowsById.get(m.recording_id);
+      return row ? asked(row.recording) : m;
+    });
+    setAsking({ meetings: now, without });
+    setAskOpen(true);
+  };
+
   // Nothing out of sight stays chosen or is deleted, not even when a search ends behind the question.
   useEffect(() => {
     const shown = new Set(filtered.map((h) => h.recording.id));
@@ -378,7 +410,7 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
   };
 
   // Escape closes the question or the tags first. An input method keeps its Escape.
-  const escapeLeaves = chosen !== null && pending.length === 0 && !busy && !tagsOpen;
+  const escapeLeaves = chosen !== null && pending.length === 0 && !busy && !tagsOpen && !askOpen;
   useEffect(() => {
     if (!escapeLeaves) return;
     const onKey = (e: KeyboardEvent) => {
@@ -462,6 +494,11 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
             {searching ? t.history.countMatch(count) : t.history.count(count)}
           </span>
         )}
+        {last && !chosen && (
+          <Button size="sm" variant="ghost" onClick={() => askAgain(last)}>
+            {t.history.ask.again}
+          </Button>
+        )}
         {count > 0 && !chosen && (
           <Button size="sm" variant="ghost" onClick={() => (cancelEdit(), setChosen(new Set()))}>
             {t.history.select}
@@ -505,6 +542,7 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
           count={chosen.size}
           busy={busy}
           canTranscribe={startable.length > 0 && transcribing === null}
+          canAsk={withMinutes.length > 0}
           canSave={hasFolder ? withMinutes.length > 0 : null}
           allChosen={chosen.size === count}
           tags={commonTags}
@@ -514,6 +552,7 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
           onTagsOpen={setTagsOpen}
           onSelectAll={() => setChosen(new Set(filtered.map((h) => h.recording.id)))}
           onTranscribe={() => void transcribeChosen()}
+          onAsk={askChosen}
           onSave={() => void saveChosen()}
           onDelete={() => setPending(filtered.filter((h) => chosen.has(h.recording.id)))}
           onDone={() => setChosen(null)}
@@ -690,6 +729,19 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
             );
           })}
         </div>
+      )}
+
+      {asking && (
+        <AskDrawer
+          key={asking.meetings.map((m) => m.recording_id).join()}
+          open={askOpen}
+          onClose={() => setAskOpen(false)}
+          title={[t.history.ask.about(asking.meetings.length), asking.without > 0 && t.history.ask.withoutMinutes(asking.without)].filter(Boolean).join(" · ")}
+          about={{
+            ...asking,
+            onOpen: (id) => (rowsById.has(id) ? () => navigate({ view: "detail", id }) : undefined),
+          }}
+        />
       )}
 
       <ConfirmDialog
