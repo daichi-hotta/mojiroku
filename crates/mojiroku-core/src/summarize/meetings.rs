@@ -164,7 +164,9 @@ pub fn parse_meetings_answer(raw: &str, count: usize, lang: Lang) -> MeetingsAns
     };
     // A further sentence or clause can answer the other half of the question.
     let further = behind.split_once(['。', '.', '、', ',', ';', '\n']);
-    if further.is_some_and(|(_, more)| more.contains(char::is_alphabetic)) {
+    if behind.contains(" but ")
+        || further.is_some_and(|(_, more)| more.contains(char::is_alphabetic))
+    {
         return answered(text, meetings);
     }
     // The models like to put a number behind this sentence, or what the minutes do not say.
@@ -336,6 +338,9 @@ mod tests {
         let raw = "The minutes of these meetings do not say when the office moves, but the budget is 50,000.";
         let a = parse_meetings_answer(raw, 3, Lang::En);
         assert!(a.found && a.meetings.is_empty());
+        let raw = "The minutes of these meetings do not say who pays but the budget is $500 [1].";
+        let a = parse_meetings_answer(raw, 3, Lang::En);
+        assert_eq!((a.text.as_str(), a.meetings), (raw, vec![1]));
         let raw = "The minutes of these meetings do not say who pays [1][2].";
         let a = parse_meetings_answer(raw, 3, Lang::En);
         assert_eq!(a.text, "The minutes of these meetings do not say who pays.");
