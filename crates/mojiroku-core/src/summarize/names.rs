@@ -274,8 +274,8 @@ pub(crate) fn people(owner: &str, speakers: &[Speaker]) -> Vec<String> {
             words.iter().any(|w| word.eq_ignore_ascii_case(w))
         };
         let name = match known.at(part) {
-            Some((SELF_SPEAKER_ID, _)) => SELF_LABELS[2],
-            Some((_, name)) => name,
+            Some((known, _)) if known.is_self => SELF_LABELS[2],
+            Some((known, _)) => known.name,
             None if is(&SELF_LABELS) => SELF_LABELS[2],
             None if is(&EVERYONE) => EVERYONE_KEY,
             None => part,
@@ -296,22 +296,34 @@ pub(crate) fn people(owner: &str, speakers: &[Speaker]) -> Vec<String> {
 
 /// The names of the speakers of a recording, the longest first. No rule on characters can tell that
 /// 「田中とさとう」 are two people and "Smith, John" is one.
-struct Known<'a>(Vec<(&'a str, &'a str)>);
+struct Known<'a>(Vec<KnownName<'a>>);
+
+struct KnownName<'a> {
+    key: String,
+    name: &'a str,
+    is_self: bool,
+}
 
 impl<'a> Known<'a> {
     fn new(speakers: &'a [Speaker]) -> Self {
-        let name = |s: &'a Speaker| Some((s.id.as_str(), own_name(s)?.trim()));
-        let mut names: Vec<_> = speakers.iter().filter_map(name).collect();
-        names.sort_by_key(|(id, name)| (std::cmp::Reverse(name.len()), *id != SELF_SPEAKER_ID));
+        let known = |s: &'a Speaker| {
+            let name = own_name(s)?.trim();
+            Some(KnownName {
+                key: person_key(name),
+                name,
+                is_self: s.id == SELF_SPEAKER_ID,
+            })
+        };
+        let mut names: Vec<_> = speakers.iter().filter_map(known).collect();
+        names.sort_by_key(|k| (std::cmp::Reverse(k.key.len()), !k.is_self));
         Self(names)
     }
 
-    /// The id and the name of the speaker with whom `text` begins. "Kim" is not in "Kimberly".
-    fn at(&self, text: &str) -> Option<(&'a str, &'a str)> {
-        let is_whole = |name: &str| {
-            let Some(after) = text.strip_prefix(name) else {
-                return false;
-            };
+    /// The speaker with whom `text` begins, in any spelling, and the length of the name there. "Kim" is not
+    /// in "Kimberly".
+    fn at(&self, text: &str) -> Option<(&KnownName<'a>, usize)> {
+        let ends_at = |end: usize| {
+            let after = &text[end..];
             let after = TITLES
                 .iter()
                 .find_map(|t| after.strip_prefix(t))
@@ -321,12 +333,22 @@ impl<'a> Known<'a> {
                 |join: &&str| next.starts_with(join) && (after != next || !join.ends_with(' '));
             next.is_empty() || next.starts_with(['(', '（']) || OWNER_JOINS.iter().any(ends)
         };
-        self.0.iter().copied().find(|(_, name)| is_whole(name))
+        let starts: Vec<(usize, String)> = text
+            .char_indices()
+            .map(|(at, c)| at + c.len_utf8())
+            .map(|end| (end, person_key(&text[..end])))
+            .collect();
+        self.0.iter().find_map(|known| {
+            let (end, _) = starts
+                .iter()
+                .find(|(end, key)| *key == known.key && ends_at(*end))?;
+            Some((known, *end))
+        })
     }
 
     /// Where the join after the first person of `text` starts and ends.
     fn next_join(&self, text: &str) -> Option<(usize, usize)> {
-        let first = self.at(text).map_or(0, |(_, name)| name.len());
+        let first = self.at(text).map_or(0, |(_, end)| end);
         let mut depth = 0_u32;
         for (at, c) in text[first..].char_indices() {
             match c {
@@ -812,6 +834,9 @@ mod tests {
             ("Smith, John and Kim", &["Smith, John", "Kim"]),
             ("J・スミス・田中", &["J・スミス", "田中"]),
             ("Kim (Sales); Lee", &["Kim", "Lee"]),
+            ("KIM and Leo", &["Kim", "Leo"]),
+            ("佐藤花子と田中", &["self", "田中"]),
+            ("佐藤　花子、Leo", &["self", "Leo"]),
             ("Kimberly", &["Kimberly"]),
             ("さとうみ", &["さとうみ"]),
         ] {
