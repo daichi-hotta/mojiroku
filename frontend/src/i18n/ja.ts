@@ -83,6 +83,7 @@ const ja = {
     todosMore: (n: number) => `ほか ${n} 件を表示`,
     todoOwner: "担当者で絞り込む",
     todosOfAll: "全員",
+    todosOfMe: "自分",
     copyTodos: "やることをコピー",
     todosCopied: "やることをコピーしました",
     recordOnly: {

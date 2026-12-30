@@ -88,6 +88,7 @@ const en: Dict = {
     todosMore: (n: number) => `Show ${n} more`,
     todoOwner: "Filter by person",
     todosOfAll: "Everyone",
+    todosOfMe: "Me",
     copyTodos: "Copy the to-dos",
     todosCopied: "Copied the to-dos",
     recordOnly: {

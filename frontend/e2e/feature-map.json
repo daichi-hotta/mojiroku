@@ -1607,8 +1607,8 @@
       "action": "Home shows only the to-dos of the chosen person",
       "steps": [{ "select": "main >> role=combobox[name=\"Filter by person\"]", "value": "Sam" }],
       "commands": [],
-      "expect": ["main >> role=heading[name=\"To-dos 1\"]", "main >> role=checkbox[name=\"Run the release checklist\"]"],
-      "absent": ["main >> role=checkbox[name=\"Follow-up 1\"]", "main >> role=button[name=\"Show 2 more\"]"]
+      "expect": ["main >> role=heading[name=\"To-dos 2\"]", "main >> role=checkbox[name=\"Run the release checklist\"]", "main >> role=checkbox[name=\"Follow-up 1\"]"],
+      "absent": ["main >> role=checkbox[name=\"Follow-up 2\"]", "main >> role=button[name=\"Show 2 more\"]"]
     },
     {
       "id": "home.copy-todos",

@@ -96,10 +96,10 @@ export function OpenTodos({
   };
 
   if (!error && items.length === 0 && empty === undefined) return null;
-  const owners = [...new Set(items.flatMap((a) => a.assignee ?? []))].sort((a, b) => a.localeCompare(b, lang));
+  const owners = [...new Set(items.flatMap((a) => a.people))].sort((a, b) => a.localeCompare(b, lang));
   // Somebody without an open to-do filters nothing, and is back with the next one.
   const owner = heading === undefined && chosenOwner !== null && owners.includes(chosenOwner) ? chosenOwner : null;
-  const listed = owner === null ? items : items.filter((a) => a.assignee === owner);
+  const listed = owner === null ? items : items.filter((a) => a.people.includes(owner));
   const shown = showAll ? listed : listed.slice(0, FIRST_ROWS);
   const open = listed.filter((a) => !done.has(keyOf(a)));
   const count = !error && <span className="font-normal text-muted tnum">{open.length}</span>;
@@ -110,7 +110,7 @@ export function OpenTodos({
     );
   const tools = !error && (
     <span className="ml-auto flex items-center gap-1">
-      {heading === undefined && items.some((a) => a.assignee !== items[0].assignee) && (
+      {heading === undefined && items.some((a) => a.people.join() !== items[0].people.join()) && (
         <span className="relative">
           <select
             aria-label={t.home.todoOwner}
@@ -127,7 +127,7 @@ export function OpenTodos({
             <option value="">{t.home.todosOfAll}</option>
             {owners.map((name) => (
               <option key={name} value={name}>
-                {name}
+                {name === "self" ? t.home.todosOfMe : name}
               </option>
             ))}
           </select>

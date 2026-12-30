@@ -155,9 +155,10 @@ function seed() {
   }
   // `?orphan=1`: the meeting also has a summary from a custom template that was deleted (#324).
   if (urlFlag("orphan")) recordings[0].summaries.push({ ...structuredClone(SUMMARY), template_id: "tpl-gone", content: "- From a deleted template." });
-  // `?manytodos=1`: the interview has six more open to-dos, so Home hides some (#343).
+  // `?manytodos=1`: the interview has six more open to-dos, so Home hides some (#343). Two people share the
+  // first one, and the owner of the second one is a speaker without a name.
   if (urlFlag("manytodos")) {
-    const items = [1, 2, 3, 4, 5, 6].map((n) => ({ text: `Follow-up ${n}`, assignee: null, due: null }));
+    const items = [1, 2, 3, 4, 5, 6].map((n) => ({ text: `Follow-up ${n}`, assignee: ["Me, Sam", "Speaker 2"][n - 1] ?? null, due: null }));
     recordings[1].summaries.push({ ...structuredClone(SUMMARY), action_items: items });
   }
   // `?series=1`: two earlier meetings of the weekly sync, with minutes, a decision and one open to-do each (#421).
@@ -424,13 +425,16 @@ export function createHandlers(): Record<string, Handler> {
   let templates: CustomTemplate[] = [{ id: "tpl-1", name: "1:1 notes", prompt: "List what each person committed to." }];
   let templateSeq = 1;
   const newJob = (recordingId: string) => ({ recording_id: recordingId, job_id: `job-${++db.seq}` });
+  // As `names::people` in the core, for the owners in this data.
+  const people = (owner: string | null) =>
+    (owner?.split(", ") ?? []).filter((name) => !/^Speaker \d/.test(name)).map((name) => (name === "Me" ? "self" : name));
   const openItems = () =>
     db.recordings.flatMap((d) =>
       d.summaries.flatMap((s) =>
         s.action_items.flatMap((x, index) =>
           x.done
             ? []
-            : [{ recording_id: d.recording.id, recording_title: d.recording.title, recording_created_at: d.recording.created_at, recording_source_type: d.recording.source_type, recording_duration_ms: d.recording.duration_ms, template_id: s.template_id, index, text: x.text, assignee: x.assignee, due: x.due }],
+            : [{ recording_id: d.recording.id, recording_title: d.recording.title, recording_created_at: d.recording.created_at, recording_source_type: d.recording.source_type, recording_duration_ms: d.recording.duration_ms, template_id: s.template_id, index, text: x.text, assignee: x.assignee, people: people(x.assignee), due: x.due }],
         ),
       ),
     );

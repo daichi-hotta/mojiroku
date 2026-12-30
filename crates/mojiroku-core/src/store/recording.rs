@@ -1,7 +1,7 @@
 //! Recording storage, listing, detail, edits and deletion.
 use super::*;
 use crate::summarize::minutes::{has_todo_section, parse_action_items};
-use crate::summarize::names::text_with_labels;
+use crate::summarize::names::{people, text_with_labels};
 
 /// Insert segments in index order.
 fn insert_segments(
@@ -1177,6 +1177,7 @@ impl SqliteStore {
                f.created_at ASC, f.id ASC, a.idx ASC"
         ))?;
         let rows = stmt.query_map([], |r| {
+            let assignee: Option<String> = r.get(7)?;
             Ok(OpenActionItem {
                 recording_id: r.get(0)?,
                 recording_title: r.get(1)?,
@@ -1185,7 +1186,8 @@ impl SqliteStore {
                 template_id: r.get(4)?,
                 index: r.get::<_, i64>(5)? as usize,
                 text: r.get(6)?,
-                assignee: r.get(7)?,
+                people: assignee.as_deref().map(people).unwrap_or_default(),
+                assignee,
                 due: r.get(8)?,
                 recording_duration_ms: r.get::<_, i64>(9)? as u64,
             })

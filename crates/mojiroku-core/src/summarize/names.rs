@@ -42,13 +42,14 @@ fn with_labels(mut named: Vec<Speaker>, speakers: &[Speaker]) -> Vec<Speaker> {
     named
 }
 
+/// What the labels of [`meeting_label`] have before the number.
+const MEETING_LABELS: [&str; 4] = ["相手", "同席者", "Guest ", "In-room "];
+
 /// The label of a speaker of a two-track meeting (`merge::guest_speaker` and `room::speaker`), when it has
 /// the number that the prompt has.
 fn meeting_label(speaker: &Speaker) -> Option<&str> {
     let before = speaker.label.strip_suffix(speaker.id.strip_prefix('S')?)?;
-    ["相手", "同席者", "Guest ", "In-room "]
-        .contains(&before)
-        .then_some(&speaker.label)
+    MEETING_LABELS.contains(&before).then_some(&speaker.label)
 }
 
 /// The text of minutes with 「相手2」 for 「話者2」, as in new ones: see [`with_labels`].
@@ -241,6 +242,67 @@ fn once(owners: &str, name: &str) -> String {
 const OWNER_JOINS: [&str; 11] = [
     "、", ",", "，", "・", "/", "／", "&", "＆", "と", "and ", "or ",
 ];
+
+/// The people in the owner of a to-do whom other meetings can have too, each once: 「自分、田中」 has two.
+/// The user is `self` in every language. A speaker without a name is left out, as 「話者2」 is somebody else
+/// in the next meeting.
+pub(crate) fn people(owner: &str) -> Vec<String> {
+    let mut people: Vec<String> = Vec::new();
+    let mut add = |part: &str| {
+        let part = part.trim();
+        let is_self = SELF_LABELS.iter().any(|l| part.eq_ignore_ascii_case(l));
+        let name = if is_self { SELF_LABELS[2] } else { part };
+        if !name.is_empty() && !is_speaker_number(name) && !people.iter().any(|p| p == name) {
+            people.push(name.into());
+        }
+    };
+    let (mut start, mut depth) = (0, 0_u32);
+    for (at, c) in owner.char_indices() {
+        match c {
+            '(' | '（' => depth += 1,
+            ')' | '）' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        if at < start || depth > 0 {
+            continue;
+        }
+        let (before, from) = (&owner[start..at], &owner[at..]);
+        let join = OWNER_JOINS.iter().find(|j| from.starts_with(**j));
+        if let Some(join) = join.filter(|j| parts_people(before, j, &from[j.len()..])) {
+            add(before);
+            start = at + join.len();
+        }
+    }
+    add(&owner[start..]);
+    people
+}
+
+/// Whether `join` stands between two people and is no part of a name, as in 「さとう」, 「ジョン・スミス」 and
+/// "Fernand Lee".
+fn parts_people(before: &str, join: &str, after: &str) -> bool {
+    let hiragana = |c: char| ('ぁ'..='ゖ').contains(&c);
+    let katakana = |c: char| ('ァ'..='ヺ').contains(&c) || c == 'ー';
+    match join {
+        "と" => {
+            let title = ["さん", "くん", "ちゃん"];
+            (!before.ends_with(hiragana) || title.iter().any(|t| before.ends_with(t)))
+                && !before.trim().is_empty()
+                && !after.trim().is_empty()
+                && !after.starts_with(hiragana)
+        }
+        "・" => !(before.ends_with(katakana) && after.starts_with(katakana)),
+        "and " | "or " => before.is_empty() || before.ends_with(char::is_whitespace),
+        _ => true,
+    }
+}
+
+/// 「話者2」, `Speaker 2`, 「相手2」 or `Guest 2`, also with more after it, or the 3 of 「話者2と3」.
+fn is_speaker_number(name: &str) -> bool {
+    let label = NUMBER_LABELS.iter().chain(&MEETING_LABELS);
+    let mut numbers = label.filter_map(|l| name.strip_prefix(l));
+    leading_number(name).is_some_and(|(_, after)| after.is_empty())
+        || numbers.any(|rest| leading_number(rest).is_some())
+}
 
 /// 「自分、田中」 and "Me and Leo" have two owners. A label is one of them when nothing but a joining word or
 /// a bracket stands next to it: 「自分の上司」, "Meg" and "self-service team" are others.
@@ -605,6 +667,41 @@ mod tests {
             id: id.into(),
             label: id.into(),
             display_name: name.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn the_owner_of_a_to_do_is_parted_into_people() {
+        for (owner, expected) in [
+            ("Kim, Lee", &["Kim", "Lee"][..]),
+            ("Kim and Lee", &["Kim", "Lee"]),
+            ("Kim, Lee, and Sam", &["Kim", "Lee", "Sam"]),
+            ("Kim & Kim", &["Kim"]),
+            ("Me and Leo", &["self", "Leo"]),
+            ("自分、田中", &["self", "田中"]),
+            ("田中と佐藤", &["田中", "佐藤"]),
+            ("田中さんと佐藤さん", &["田中さん", "佐藤さん"]),
+            ("田中・佐藤", &["田中", "佐藤"]),
+            ("田中（営業、東京）", &["田中（営業、東京）"]),
+            // The join is a part of the name.
+            ("さとう", &["さとう"]),
+            ("いとうまこと", &["いとうまこと"]),
+            ("ジョン・スミス", &["ジョン・スミス"]),
+            ("Fernand Lee", &["Fernand Lee"]),
+            ("Victor Lee", &["Victor Lee"]),
+            ("Meg", &["Meg"]),
+            // Another person in every recording.
+            ("話者2", &[]),
+            ("話者２と3", &[]),
+            ("相手2、田中", &["田中"]),
+            ("同席者3（営業）", &[]),
+            ("Speaker 2 and Kim", &["Kim"]),
+            ("Speakers 2 and 3", &[]),
+            ("Guest 1", &[]),
+            ("相手先", &["相手先"]),
+            ("", &[]),
+        ] {
+            assert_eq!(people(owner), expected, "{owner}");
         }
     }
 

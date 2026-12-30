@@ -265,8 +265,12 @@ fn without_slips(spoken: &str, lang: Lang) -> String {
                 let before = gap_before(spoken, &said, start);
                 // The dot of ".NET" belongs to the word.
                 let (gap, dot) = match gap.strip_suffix('.') {
+                    // Japanese has no space before it: 「えーと.NET」. The gap of "..." ends with a dot.
                     Some(gap)
-                        if gap.ends_with(|c: char| c.is_whitespace() || "、。，".contains(c)) =>
+                        if gap.ends_with(|c: char| c.is_whitespace() || "、。，,…".contains(c))
+                            || lang == Lang::Ja
+                                && gap.is_empty()
+                                && word.starts_with(|c: char| c.is_ascii_alphabetic()) =>
                     {
                         (gap, ".")
                     }
@@ -1384,6 +1388,19 @@ mod tests {
                 "えーと、.NETを使います。はい。えーと、.NETです。",
                 ".NETを使います。はい。.NETです。",
             ),
+            (
+                Lang::Ja,
+                "えーと.NETを使います。はい。えーと.NETです。",
+                ".NETを使います。はい。.NETです。",
+            ),
+            (
+                Lang::En,
+                "Um,.gitignore is missing. Um….env is missing.",
+                ".gitignore is missing. .env is missing.",
+            ),
+            // These dots belong to the pause.
+            (Lang::Ja, "えーと...Zoomです。", "Zoomです。"),
+            (Lang::En, "Um... Zoom is open. Um. It works.", "Zoom is open. It works."),
             (
                 Lang::En,
                 "Hi John, um new line, thanks. New line. Um.",

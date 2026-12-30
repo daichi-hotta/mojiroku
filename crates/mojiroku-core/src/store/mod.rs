@@ -169,6 +169,8 @@ pub struct OpenActionItem {
     pub index: usize,
     pub text: String,
     pub assignee: Option<String>,
+    /// Those in `assignee` who can be the same person in another recording (`names::people`).
+    pub people: Vec<String>,
     pub due: Option<String>,
 }
 

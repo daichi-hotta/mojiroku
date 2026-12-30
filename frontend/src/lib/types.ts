@@ -45,6 +45,8 @@ export interface OpenActionItem {
   index: number;
   text: string;
   assignee: string | null;
+  /** The people in `assignee` whom other recordings can have too; the user is "self". */
+  people: string[];
   due: string | null;
 }
 

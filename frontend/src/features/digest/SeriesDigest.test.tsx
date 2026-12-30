@@ -75,6 +75,7 @@ describe("SeriesDigestBody (#428)", () => {
           index: 0,
           text: "Send the agenda",
           assignee: null,
+          people: [],
           due: null,
         },
       ],
