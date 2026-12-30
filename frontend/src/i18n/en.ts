@@ -79,7 +79,7 @@ const en: Dict = {
     },
     file: {
       title: "Audio file",
-      desc: "Transcribe a file you already have",
+      desc: "Transcribe a recording or a video",
     },
     busyDesc: "Not available while a meeting is recording",
     upcoming: "Coming up",
@@ -101,7 +101,7 @@ const en: Dict = {
     otherFilesSkipped: "Files of other types were not added",
     filesAdded: (n: number) => (n === 1 ? "1 file added" : `${n} files added`),
     moreFilesFailed: (n: number) => (n === 1 ? "1 more file could not be added" : `${n} more files could not be added`),
-    audioFilterName: "Audio files",
+    audioFilterName: "Audio and video files",
     dictationHint: {
       text: "Type into other apps by voice. Hold a key and speak.",
       open: "Have a look",
@@ -1108,6 +1108,7 @@ const en: Dict = {
     "error.recording.audio_write": "Couldn't write the file",
     "error.recording.export_into_app_data": "Files can't be exported into the app's data folder. Choose another place",
     "error.recording.unsupported_file": "Unsupported file type",
+    "error.recording.no_sound": "This video has no sound that mojiroku can read",
     "error.recording.not_a_file": "Only regular files can be imported (folders and similar items are not supported)",
     "error.system_audio.busy": "Already capturing system audio",
     "error.system_audio.permission":

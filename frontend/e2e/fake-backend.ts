@@ -503,6 +503,7 @@ export function createHandlers(): Record<string, Handler> {
     // A file named "Broken" cannot be copied. `?slowadd=1` never finishes the copy (#610).
     transcribe_file: (a) => {
       if (urlFlag("slowadd")) return new Promise(() => {});
+      if (String(a.path).includes("Silent")) throw "error.recording.no_sound";
       if (String(a.path).includes("Broken")) throw "error.recording.copy_failed: fake";
       return newJob("rec-3");
     },

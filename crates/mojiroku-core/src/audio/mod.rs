@@ -4,6 +4,7 @@
 
 pub mod flac;
 pub mod silence;
+pub mod video;
 
 use std::fs::File;
 use std::path::Path;
@@ -34,7 +35,7 @@ pub fn decode_to_pcm16k_mono<P: AsRef<Path>>(path: P) -> Result<Vec<f32>> {
 fn decode_to_mono_f32<P: AsRef<Path>>(path: P) -> Result<(Vec<f32>, u32)> {
     let mut format = open_format(path.as_ref())?;
 
-    let track = default_track(format.as_ref())?;
+    let track = sound_track(format.as_ref())?;
     let mut track_id = track.id;
     let src_rate = track
         .codec_params
@@ -53,7 +54,7 @@ fn decode_to_mono_f32<P: AsRef<Path>>(path: P) -> Result<(Vec<f32>, u32)> {
             // Rebuild the decoder when chained Ogg streams change tracks. Reject sample rate
             // changes.
             Err(SymphoniaError::ResetRequired) => {
-                let track = default_track(format.as_ref())?;
+                let track = sound_track(format.as_ref())?;
                 if track.codec_params.sample_rate != Some(src_rate) {
                     return Err(CoreError::Audio(
                         "chained stream changes the sample rate".into(),
@@ -109,10 +110,14 @@ fn open_format(path: &Path) -> Result<Box<dyn FormatReader>> {
     Ok(probed.format)
 }
 
-fn default_track(format: &dyn FormatReader) -> Result<&Track> {
+/// The default track. In a video that can be the picture, then it is the first one with sound.
+fn sound_track(format: &dyn FormatReader) -> Result<&Track> {
     format
         .default_track()
-        .ok_or_else(|| CoreError::Audio("no default track".into()))
+        .into_iter()
+        .chain(format.tracks())
+        .find(|track| track.codec_params.sample_rate.is_some())
+        .ok_or_else(|| CoreError::Audio("no track with a sample rate".into()))
 }
 
 fn make_decoder(track: &Track) -> Result<Box<dyn Decoder>> {

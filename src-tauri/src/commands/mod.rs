@@ -560,20 +560,21 @@ pub(crate) fn job_progress_callback(
 }
 
 /// Accepted import extensions, case insensitive.
-/// Include everything in HomeView.tsx AUDIO_EXT. Only allow formats enabled in Symphonia.
-/// Its isomp4 decoder handles MP4 and MOV containers.
-const IMPORT_EXTENSIONS: &[&str] = &[
-    "mp3", "wav", "m4a", "aac", "aiff", "flac", "ogg", "mp4", "mov",
-];
+/// With VIDEO_EXTENSIONS the same as IMPORT_EXT in HomeView.tsx. Only allow formats enabled in Symphonia.
+const AUDIO_EXTENSIONS: &[&str] = &["mp3", "wav", "m4a", "aac", "aiff", "flac", "ogg"];
+/// Only their sound is kept (ADR-0097).
+const VIDEO_EXTENSIONS: &[&str] = &["mp4", "m4v", "mov"];
+
+fn has_extension(path: &std::path::Path, known: &[&str]) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| known.iter().any(|x| x.eq_ignore_ascii_case(e)))
+}
 
 /// Check for a regular file with a supported extension.
 /// Follow symlinks but reject directories, devices and FIFOs. Copying a FIFO would block.
 fn check_import_source(path: &std::path::Path) -> Result<(), String> {
-    let supported = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| IMPORT_EXTENSIONS.iter().any(|x| x.eq_ignore_ascii_case(e)));
-    if !supported {
+    if !has_extension(path, AUDIO_EXTENSIONS) && !has_extension(path, VIDEO_EXTENSIONS) {
         return Err("error.recording.unsupported_file".into());
     }
     match std::fs::metadata(path) {
@@ -583,7 +584,7 @@ fn check_import_source(path: &std::path::Path) -> Result<(), String> {
     }
 }
 
-/// Copy imported originals under the recording ID.
+/// Copy imported originals under the recording ID, but only the sound of a video.
 /// Workers read this copy. If it fails, create neither a recording nor a job (ADR-0023/0024).
 /// Validate just before copying and run the copy off the async executor.
 pub(crate) async fn copy_recording_original(
@@ -592,21 +593,27 @@ pub(crate) async fn copy_recording_original(
     src_path: &str,
 ) -> Result<(), String> {
     let rec_dir = resolve_recordings_dir(app)?;
-    let ext = std::path::Path::new(src_path)
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("bin")
-        .to_string();
-    let src = src_path.to_string();
-    let dest = rec_dir.join(format!("{id}.{ext}"));
-    tauri::async_runtime::spawn_blocking(move || {
-        check_import_source(std::path::Path::new(&src))?;
-        std::fs::create_dir_all(&rec_dir)
-            .and_then(|_| std::fs::copy(&src, &dest).map(|_| ()))
-            .map_err(|e| format!("error.recording.copy_failed: {e}"))
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    let (src, id) = (std::path::PathBuf::from(src_path), id.to_string());
+    tauri::async_runtime::spawn_blocking(move || copy_import(&src, &rec_dir, &id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn copy_import(src: &std::path::Path, rec_dir: &std::path::Path, id: &str) -> Result<(), String> {
+    check_import_source(src)?;
+    let failed = |e: &dyn std::fmt::Display| format!("error.recording.copy_failed: {e}");
+    std::fs::create_dir_all(rec_dir).map_err(|e| failed(&e))?;
+    if has_extension(src, VIDEO_EXTENSIONS) {
+        return match mojiroku_core::audio::video::keep_sound(src, &rec_dir.join(id)) {
+            Ok(Some(_)) => Ok(()),
+            Ok(None) => Err("error.recording.no_sound".into()),
+            Err(e) => Err(failed(&e)),
+        };
+    }
+    let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("bin");
+    std::fs::copy(src, rec_dir.join(format!("{id}.{ext}")))
+        .map(|_| ())
+        .map_err(|e| failed(&e))
 }
 
 /// Write interleaved f32 PCM as 16-bit WAV.
@@ -987,6 +994,42 @@ mod tests {
             .unwrap_err()
             .starts_with("error.recording.copy_failed: "));
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_the_sound_of_a_video_is_kept() {
+        let videos = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../crates/mojiroku-core/tests/fixtures");
+        let dir = std::env::temp_dir().join(format!("mojiroku-video-{}", uuid::Uuid::new_v4()));
+        copy_import(&videos.join("video-aac.mp4"), &dir, "a").unwrap();
+        copy_import(&videos.join("video-pcm.mov"), &dir, "b").unwrap();
+        let broken = dir.join("broken.mp4");
+        std::fs::write(&broken, b"x").unwrap();
+        assert!(copy_import(&broken, &dir, "c")
+            .unwrap_err()
+            .starts_with("error.recording.copy_failed: "));
+        std::fs::remove_file(&broken).unwrap();
+        let mut names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|f| f.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["a.m4a", "b.wav"]);
+
+        // The decoder of macOS, which playback uses, reads all of it: three seconds at 32 kHz.
+        #[cfg(target_os = "macos")]
+        {
+            let wav = dir.join("a.wav");
+            let done = std::process::Command::new("/usr/bin/afconvert")
+                .args(["-f", "WAVE", "-d", "LEI16"])
+                .args([&dir.join("a.m4a"), &wav])
+                .status()
+                .unwrap();
+            assert!(done.success());
+            let samples = (std::fs::metadata(&wav).unwrap().len() / 2) as i64;
+            assert!((samples - 96_000).abs() < 8_000, "{samples} samples");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

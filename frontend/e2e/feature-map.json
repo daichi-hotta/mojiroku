@@ -1121,6 +1121,29 @@
       "absent": ["text=/files? added/"]
     },
     {
+      "id": "home.drop-video",
+      "screen": "home",
+      "action": "Drop the video of a meeting; it is added and its page opens",
+      "steps": [
+        { "settle": true },
+        { "emit": "tauri://drag-drop", "payload": { "paths": ["/Users/test/Zoom.MP4"], "position": { "x": 0, "y": 0 } } }
+      ],
+      "commands": ["transcribe_file"],
+      "args": { "transcribe_file": { "path": "/Users/test/Zoom.MP4" } },
+      "expect": ["main >> role=heading[name=\"Lecture audio\"]"]
+    },
+    {
+      "id": "home.drop-silent-video",
+      "screen": "home",
+      "action": "Drop a video without sound; nothing is added",
+      "steps": [
+        { "settle": true },
+        { "emit": "tauri://drag-drop", "payload": { "paths": ["/Users/test/Silent.mov"], "position": { "x": 0, "y": 0 } } }
+      ],
+      "commands": ["transcribe_file"],
+      "expect": ["text=\"This video has no sound that mojiroku can read\""]
+    },
+    {
       "id": "home.drop-no-audio",
       "screen": "home",
       "action": "Drop only files of other types; nothing is added",
