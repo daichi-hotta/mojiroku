@@ -426,7 +426,17 @@ pub(crate) fn pause_recording(
             loop {
                 tokio::time::sleep(PAUSE_REMINDER).await;
                 match pcm.upgrade() {
-                    Some(pcm) if pcm.is_paused() && pcm.pause_number() == pause => remind(&app),
+                    Some(pcm) if pcm.is_paused() && pcm.pause_number() == pause => remind(
+                        &app,
+                        [
+                            "録音は一時停止したままです",
+                            "いまの音は録音されていません。mojiroku で再開できます。",
+                        ],
+                        [
+                            "The recording is still paused",
+                            "Nothing is being recorded. Resume it in mojiroku.",
+                        ],
+                    ),
                     _ => return,
                 }
             }
@@ -435,19 +445,28 @@ pub(crate) fn pause_recording(
     Ok(())
 }
 
-fn remind(app: &AppHandle) {
+/// For a recording that somebody forgot to stop.
+pub(crate) fn remind_that_nobody_talks(app: &AppHandle) {
+    remind(
+        app,
+        [
+            "録音したままになっていませんか？",
+            "15分ほど話し声がありません。録音は続いています。",
+        ],
+        [
+            "Still recording",
+            "Nobody has talked for about 15 minutes. The recording goes on.",
+        ],
+    );
+}
+
+/// Show a notification with a title and a text.
+fn remind(app: &AppHandle, ja: [&str; 2], en: [&str; 2]) {
     use tauri_plugin_notification::NotificationExt;
-    let language = load_settings(app).unwrap_or_default();
-    let (title, body) = if language.effective_language() == "en" {
-        (
-            "The recording is still paused",
-            "Nothing is being recorded. Resume it in mojiroku.",
-        )
-    } else {
-        (
-            "録音は一時停止したままです",
-            "いまの音は録音されていません。mojiroku で再開できます。",
-        )
+    let settings = load_settings(app).unwrap_or_default();
+    let [title, body] = match settings.effective_language() {
+        "en" => en,
+        _ => ja,
     };
     // Shown only with permission.
     let _ = app.notification().builder().title(title).body(body).show();

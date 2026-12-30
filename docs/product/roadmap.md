@@ -25,6 +25,7 @@ Most of the original beta and Studio redesign scope has shipped or merged to `de
 | System-wide voice dictation | Shipped | Hold or double-tap a key to type into any app, with no language model ([ADR-0065](../decisions/ADR-0065_Dictate_into_other_apps_without_a_language_model.md)), and a history on this Mac ([ADR-0072](../decisions/ADR-0072_Keep_a_history_of_dictations_in_a_database_of_its_own.md)). |
 | Optional accounts and claude.ai relay | Planned | Account design recorded ([ADR-0054](../decisions/ADR-0054_Optional_mojiroku_accounts_with_Apple_and_Google_sign-in.md), #266); relay prototyped for one Mac (#265). |
 | Questions about several meetings | On `develop` | The model on this Mac answers from the minutes of the recordings chosen in the history ([ADR-0096](../decisions/ADR-0096_Answer_questions_about_several_meetings_from_their_minutes.md)). |
+| Forgotten recordings | On `develop` | A notification asks once when nobody has talked for 15 minutes during a recording. |
 | Videos | On `develop` | MP4 and MOV files can be imported. Only their sound is kept ([ADR-0097](../decisions/ADR-0097_Keep_only_the_sound_of_an_imported_video.md)). |
 | Recording from the menu bar | On `develop` | The icon starts a meeting recording, and stops and saves a running one (#630). |
 | Global shortcut for recording | On `develop` | Keys chosen in Settings start and stop a recording from any app. They need no permission. |
