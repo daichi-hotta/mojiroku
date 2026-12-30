@@ -157,6 +157,8 @@ pub(crate) struct MeetingsAnswer {
     meetings: Vec<AnsweringMeeting>,
     /// How many of the oldest meetings the model did not read, because there were too many.
     left_out: usize,
+    /// The model did not read a part of the others: the minutes were longer than the estimate allows.
+    cut: bool,
 }
 
 /// Answers `question` from the minutes of `meetings`, the oldest first, always with the local summary model.
@@ -187,7 +189,7 @@ pub(crate) async fn ask_meetings(
             read.push((m.recording_id, minutes));
         }
     }
-    let sizes: Vec<usize> = read.iter().map(|(_, m)| m.content.len()).collect();
+    let sizes: Vec<usize> = read.iter().map(|(_, m)| m.size()).collect();
     let left_out = read.len() - meetings::fitting(&sizes);
     let (ids, minutes): (Vec<_>, Vec<_>) = read.into_iter().skip(left_out).unzip();
     if minutes.is_empty() {
@@ -211,7 +213,7 @@ pub(crate) async fn ask_meetings(
             max_tokens: Some(ASK_MAX_TOKENS),
             unasked: false,
         };
-        let (stdout, _) = run_summary_model(&app, &cfg, run, &stop)
+        let (stdout, omitted) = run_summary_model(&app, &cfg, run, &stop)
             .await
             .map_err(failed)?;
         // A stop that lands after the model has finished still ends the question.
@@ -233,6 +235,7 @@ pub(crate) async fn ask_meetings(
                 })
                 .collect(),
             left_out,
+            cut: omitted.is_some(),
         })
     };
     until_cancelled(&stop, ASK_CANCELLED, work).await

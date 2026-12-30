@@ -70,6 +70,10 @@ pub(crate) fn delete_recording(
     app.state::<super::transcription::SummarizeCancels>()
         .0
         .cancel(&id);
+    // An answer would bring back what was said.
+    app.state::<super::ask::AskCancels>()
+        .0
+        .cancel_where(|key| super::ask::is_about(key, &id));
     Ok(())
 }
 

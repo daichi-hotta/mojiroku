@@ -26,6 +26,13 @@ pub struct MeetingMinutes {
     pub content: String,
 }
 
+impl MeetingMinutes {
+    /// What it takes in the prompt, with its header line.
+    pub fn size(&self) -> usize {
+        self.day.len() + self.title.len() + self.content.len() + 40
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MeetingsAnswer {
     pub text: String,
@@ -114,21 +121,23 @@ pub fn parse_meetings_answer(raw: &str, count: usize, lang: Lang) -> MeetingsAns
     }
     text.push_str(rest);
     let text = text.trim();
-    // The models like to put a number behind this sentence too.
-    let nothing = [lang, Lang::Ja, Lang::En]
-        .into_iter()
-        .map(not_found_sentence)
-        .find(|s| text.starts_with(s.trim_end_matches(['。', '.'])));
+    let nothing = [lang, Lang::Ja, Lang::En].into_iter().find_map(|l| {
+        let sentence = not_found_sentence(l);
+        let behind = text.strip_prefix(sentence.trim_end_matches(['。', '.']))?;
+        Some((sentence, behind))
+    });
     match nothing {
-        Some(sentence) => MeetingsAnswer {
+        // The models like to put a number behind this sentence too.
+        Some((sentence, behind)) if !behind.contains(char::is_alphabetic) => MeetingsAnswer {
             text: sentence.to_string(),
             meetings: Vec::new(),
             found: false,
         },
-        None => MeetingsAnswer {
+        // Behind it can be an answer to the other half of the question.
+        _ => MeetingsAnswer {
             text: text.to_string(),
+            found: nothing.is_none() || !meetings.is_empty(),
             meetings,
-            found: true,
         },
     }
 }
@@ -142,16 +151,33 @@ fn numbers_in(inner: &str) -> Option<Vec<usize>> {
             c => c,
         })
         .collect();
-    let numbers = inner
-        .split([',', '、', '，', ' ', '　'])
-        .filter(|p| !p.is_empty())
-        .map(|p| {
-            p.bytes()
-                .all(|b| b.is_ascii_digit())
-                .then(|| p.parse().ok())
-                .flatten()
-        })
-        .collect::<Option<Vec<usize>>>()?;
+    // As in the header lines of the prompt.
+    let inner = ["会議", "Meetings", "Meeting"]
+        .into_iter()
+        .fold(inner, |text, name| text.replace(name, " "));
+    let number = |p: &str| -> Option<usize> {
+        p.bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| p.parse().ok())
+            .flatten()
+    };
+    let mut numbers = Vec::new();
+    for part in inner.split([',', '、', '，', ' ', '　']) {
+        if part.is_empty() {
+            continue;
+        }
+        match part.split_once(['-', '–', '~', '〜', '～']) {
+            Some((from, to)) => {
+                let (from, to) = (number(from)?, number(to)?);
+                // More is a year or a price, not meetings.
+                if from > to || to - from > 50 {
+                    return None;
+                }
+                numbers.extend(from..=to);
+            }
+            None => numbers.push(number(part)?),
+        }
+    }
     (!numbers.is_empty()).then_some(numbers)
 }
 
@@ -218,6 +244,29 @@ mod tests {
         let a = parse_meetings_answer("In March [", 3, Lang::En);
         assert_eq!((a.text.as_str(), a.meetings.len()), ("In March [", 0));
         assert!(a.found);
+    }
+
+    #[test]
+    fn numbers_are_read_with_the_word_of_the_header_and_as_a_range() {
+        let a = parse_meetings_answer("A [会議1、会議 3]。B [2-3]。C [Meeting 4]", 4, Lang::Ja);
+        assert_eq!(a.meetings, [1, 3, 2, 4]);
+        assert_eq!(a.text, "A [1][3]。B [2][3]。C [4]");
+        for other in ["[2026-11-05]", "[3-1]", "[1000-3000]", "[-]", "[会議]"] {
+            let a = parse_meetings_answer(other, 9, Lang::Ja);
+            assert!(a.meetings.is_empty(), "{other}");
+            assert_eq!(a.text, other);
+        }
+    }
+
+    #[test]
+    fn an_answer_behind_the_sentence_for_nothing_stays() {
+        let raw = "The minutes of these meetings do not say when the office moves, but the budget is 50,000 [2].";
+        let a = parse_meetings_answer(raw, 3, Lang::En);
+        assert_eq!((a.text.as_str(), a.found), (raw, true));
+        assert_eq!(a.meetings, [2]);
+        let raw = "選んだ会議の議事録には見つかりませんでした。移転の話はどの会議にもありません。";
+        let a = parse_meetings_answer(raw, 3, Lang::Ja);
+        assert_eq!((a.text.as_str(), a.found), (raw, false));
     }
 
     #[test]

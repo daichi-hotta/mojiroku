@@ -1,5 +1,5 @@
 // Show each answer with playable source quotes (#37).
-import type { AskEntry } from "@/lib/asks";
+import type { AskEntry, AskedSet } from "@/lib/asks";
 import { formatTimestamp, type AskAnswer, type AskSource, type MeetingsAnswer, type Progress } from "@/lib/types";
 import { translateError, useI18n } from "@/i18n";
 import { Spinner } from "@/components/ui";
@@ -68,7 +68,7 @@ function AnyAnswer({ answer, about }: { answer: AskAnswer | MeetingsAnswer; abou
   return "meetings" in about ? null : <Answer answer={answer} onSeek={about.onSeek} />;
 }
 
-function FromMeetings({ answer, about }: { answer: MeetingsAnswer; about: Extract<AskAbout, { meetings: unknown }> }) {
+function FromMeetings({ answer, about }: { answer: MeetingsAnswer; about: Extract<AskAbout, AskedSet> }) {
   const { t } = useI18n();
   const a = t.history.ask;
   const rows = [...answer.meetings]
@@ -94,6 +94,7 @@ function FromMeetings({ answer, about }: { answer: MeetingsAnswer; about: Extrac
       )}
       {answer.found && rows.length === 0 && <p className="mt-2 text-[12px] text-muted">{a.noSource}</p>}
       {answer.left_out > 0 && <p className="mt-2 text-[12px] text-muted">{a.leftOut(answer.left_out)}</p>}
+      {answer.cut && <p className="mt-2 text-[12px] text-muted">{a.cut}</p>}
     </>
   );
 }

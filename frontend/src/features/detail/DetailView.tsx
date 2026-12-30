@@ -87,6 +87,7 @@ import {
   SparklesIcon,
   XIcon,
 } from "@/components/icons";
+import { forgetAnswers } from "@/lib/asks";
 import { onRestored } from "@/features/backup/backupWork";
 import { SpeakingShare } from "./SpeakingShare";
 import { PassageBar } from "./PassageBar";
@@ -1236,6 +1237,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
     setDeleting(true);
     try {
       await deleteRecording(id);
+      forgetAnswers(id);
       refreshRecents();
       toast(t.history.deleted, "success");
       navigate({ view: "history" });

@@ -11,7 +11,7 @@ import {
   clearStoppedAsk,
   forgetAnswers,
   isAsking,
-  lastAskedMeetings,
+  lastAsked,
   meetingsKey,
   stoppedAskOf,
   subscribeAsks,
@@ -155,8 +155,9 @@ describe("asks", () => {
     const meetings = ["rec-m", "rec-n"].map((recording_id) => ({ recording_id, day: "2026-11-05", title: "Sync" }));
     const key = meetingsKey(meetings);
     expect(meetingsKey(meetings.slice(0, 1))).not.toBe("rec-m");
-    const first = askAbout(meetings, "when?");
-    expect(lastAskedMeetings()).toBe(meetings);
+    const asked = { meetings, without: 1 };
+    const first = askAbout(asked, "when?");
+    expect(lastAsked()).toBe(asked);
     expect(asksOf("rec-m")).toEqual([]);
     pending.get("meetings")!.resolve(ANSWER);
     await first;
@@ -164,11 +165,13 @@ describe("asks", () => {
     forgetAnswers("rec-other");
     expect(asksOf(key)).toHaveLength(1);
     // One on its way can quote the passage too.
-    const second = askAbout(meetings, "who?");
+    const second = askAbout(asked, "who?");
     forgetAnswers("rec-n");
     pending.get("meetings")!.resolve(ANSWER);
     await second;
     expect(asksOf(key)).toEqual([]);
+    clearStoppedAsk(key);
+    expect(lastAsked()).toBeNull();
     expect(askMeetings).toHaveBeenCalledTimes(2);
   });
 });

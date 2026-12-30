@@ -159,6 +159,7 @@ const en: Dict = {
     ask: {
       open: "Ask",
       again: "Back to the last question",
+      added: (day: string) => `added ${day}`,
       title: "Ask about the selected recordings",
       about: (n: number) => (n === 1 ? "1 recording" : `${n} recordings`),
       note: "Answers are made on this Mac from the minutes or summaries, not from the transcripts. They can be wrong, so open the meetings behind an answer to check it.",
@@ -167,6 +168,7 @@ const en: Dict = {
       sources: "Meetings behind this answer",
       noSource: "No meeting could be shown for this answer. Check it in the minutes.",
       leftOut: (n: number) => `There are many recordings, so the oldest ${n === 1 ? "one was" : `${n} were`} not read.`,
+      cut: "The minutes are long, so a part of them was not read. Select fewer recordings to have all of them read.",
       withoutMinutes: (n: number) => (n === 1 ? "1 without minutes is not read." : `${n} without minutes are not read.`),
     },
     chosen: (n: number) => `${n} selected`,

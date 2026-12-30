@@ -127,6 +127,8 @@ export function Terms({ visible }: { visible: boolean }) {
       unread.current = false;
       confirmed.current = dictionary;
       setSaved((cur) => cur && { ...cur, dictionary });
+      // Those that the user has added again.
+      setLeft((cur) => cur.filter((term) => !dictionary.includes(term)));
       // A refusal just before may have put other rows there. With a further change on its way, the rows are those of it.
       if (waiting.current === 0) merge(dictionary);
       setError((cur: unknown) => (cannotRead(cur) ? null : cur));
@@ -156,14 +158,12 @@ export function Terms({ visible }: { visible: boolean }) {
   };
 
   if (!saved && !error) return null;
-  // Those that the user has added again meanwhile are not missing.
-  const missing = left.filter((term) => !terms.includes(term));
-  const alert = (error !== null || missing.length > 0) && (
+  const alert = (error !== null || left.length > 0) && (
     <div role="alert" className="mt-2 ml-0.5 text-[12px] text-red">
       {error !== null && <p>{translateError(error, t)}</p>}
-      {missing.length > 0 && (
+      {left.length > 0 && (
         <p>
-          {tt.left(missing)}{" "}
+          {tt.left(left)}{" "}
           <button type="button" className="underline" onClick={() => setLeft([])}>
             {t.common.close}
           </button>

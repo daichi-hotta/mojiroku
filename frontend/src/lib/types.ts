@@ -172,6 +172,8 @@ export interface MeetingsAnswer {
   meetings: { number: number; recording_id: string }[];
   /** How many of the oldest were not read. */
   left_out: number;
+  /** A part of the others was not read either. */
+  cut: boolean;
 }
 
 /** A recording of a question about several. */

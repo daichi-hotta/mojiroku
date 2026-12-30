@@ -898,6 +898,7 @@ export function createHandlers(): Record<string, Handler> {
         meetings: found ? [newest, 1].map((number) => ({ number, recording_id: meetings[number - 1].recording_id })) : [],
         found,
         left_out: urlFlag("leftout") ? 2 : 0,
+        cut: urlFlag("leftout"),
       };
     },
     cancel_ask: (a) => {

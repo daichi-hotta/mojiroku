@@ -4,10 +4,9 @@ import { DialogTitle, Drawer } from "@/components/ui";
 import { editorKey } from "@/components/composite";
 import { SendIcon, SparklesIcon, StopIcon, XIcon } from "@/components/icons";
 import { useI18n } from "@/i18n";
-import { ask, askAbout, clampQuestion, clearStoppedAsk, meetingsKey, useAskProgress, useAsks, useStoppedAsk } from "@/lib/asks";
+import { ask, askAbout, clampQuestion, clearStoppedAsk, meetingsKey, useAskProgress, useAsks, useStoppedAsk, type AskedSet } from "@/lib/asks";
 import { shownSummaryModel } from "@/lib/summaryModel";
 import { cancelAsk, getSettings, summaryModelInfo } from "@/lib/tauri";
-import type { AskedMeeting } from "@/lib/types";
 import { AskThread } from "./AskThread";
 
 export type AskAbout =
@@ -16,9 +15,7 @@ export type AskAbout =
       /** Optional timestamp seek callback. */
       onSeek: (ms: number) => (() => void) | undefined;
     }
-  | {
-      /** The oldest first. */
-      meetings: AskedMeeting[];
+  | AskedSet & {
       /** Undefined for a recording that is gone. */
       onOpen: (recordingId: string) => (() => void) | undefined;
     };
@@ -76,7 +73,7 @@ export function AskDrawer({
 
   const send = (raw: string) => {
     if (busy || !raw.trim()) return;
-    void ("meetings" in about ? askAbout(about.meetings, raw) : ask(recordingId, raw));
+    void ("meetings" in about ? askAbout({ meetings: about.meetings, without: about.without }, raw) : ask(recordingId, raw));
     setInput("");
   };
 

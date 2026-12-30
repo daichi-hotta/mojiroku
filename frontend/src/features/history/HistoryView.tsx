@@ -23,8 +23,8 @@ import {
 } from "@/lib/tauri";
 import { getDiarizePref } from "@/lib/prefs";
 import type { Route } from "@/lib/app";
-import type { AskedMeeting, RecordingRow, SearchHit } from "@/lib/types";
-import { lastAskedMeetings } from "@/lib/asks";
+import type { Recording, RecordingRow, SearchHit } from "@/lib/types";
+import { forgetAnswers, lastAsked, type AskedSet } from "@/lib/asks";
 import { localDay } from "@/lib/share";
 import { AskDrawer } from "@/features/detail/AskDrawer";
 import { canStartTranscription, formatDateWeekday, formatDurationHuman, formatMonth, monthOf, recordingState, recordingTitle, startOf } from "@/lib/types";
@@ -105,8 +105,8 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
   const [busy, setBusy] = useState(atWork);
   // IDs of the chosen recordings (#637). Null while the cards open recordings.
   const [chosen, setChosen] = useState<Set<string> | null>(null);
-  // The recordings that the open drawer asks about, and how many chosen ones have no minutes (ADR-0096).
-  const [asking, setAsking] = useState<{ meetings: AskedMeeting[]; without: number } | null>(null);
+  // What the drawer asks about (ADR-0096).
+  const [asking, setAsking] = useState<AskedSet | null>(null);
   const [askOpen, setAskOpen] = useState(false);
   // Edit one title inline.
   const [editing, setEditing] = useState<string | null>(null);
@@ -201,6 +201,7 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
     for (const { recording } of pending) {
       try {
         await deleteRecording(recording.id);
+        forgetAnswers(recording.id);
       } catch (e) {
         if (left.length === 0) reason = translateError(e, t);
         left.push(recording.id);
@@ -366,15 +367,30 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
     else toast(t.history.savedChosen(saved, chosenRows.length - saved - gone, gone), saved > 0 ? "success" : "info");
   };
 
+  // An imported file has only the day on which it was added, and the model has to know that too.
+  const asked = (rec: Recording) => {
+    const day = localDay(rec);
+    return { recording_id: rec.id, day: rec.source_type === "file" ? t.history.ask.added(day) : day, title: recordingTitle(rec, lang) };
+  };
   const askChosen = () => {
     const meetings = withMinutes
       .map((row) => row.recording)
-      .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
-      .map((rec) => ({ recording_id: rec.id, day: localDay(rec), title: recordingTitle(rec, lang) }));
+      // By their start, which also gives the day: the model takes the later one as newer.
+      .sort((a, b) => Date.parse(startOf(a)) - Date.parse(startOf(b)) || a.id.localeCompare(b.id))
+      .map(asked);
     setAsking({ meetings, without: chosenRows.length - meetings.length });
     setAskOpen(true);
   };
-  const lastAsked = lastAskedMeetings();
+  const last = lastAsked();
+  const askAgain = ({ meetings, without }: AskedSet) => {
+    // They can have another title by now.
+    const now = meetings.map((m) => {
+      const row = rowsById.get(m.recording_id);
+      return row ? asked(row.recording) : m;
+    });
+    setAsking({ meetings: now, without });
+    setAskOpen(true);
+  };
 
   // Nothing out of sight stays chosen or is deleted, not even when a search ends behind the question.
   useEffect(() => {
@@ -478,8 +494,8 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
             {searching ? t.history.countMatch(count) : t.history.count(count)}
           </span>
         )}
-        {lastAsked && !chosen && (
-          <Button size="sm" variant="ghost" onClick={() => (setAsking({ meetings: lastAsked, without: 0 }), setAskOpen(true))}>
+        {last && !chosen && (
+          <Button size="sm" variant="ghost" onClick={() => askAgain(last)}>
             {t.history.ask.again}
           </Button>
         )}
@@ -722,7 +738,7 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
           onClose={() => setAskOpen(false)}
           title={[t.history.ask.about(asking.meetings.length), asking.without > 0 && t.history.ask.withoutMinutes(asking.without)].filter(Boolean).join(" · ")}
           about={{
-            meetings: asking.meetings,
+            ...asking,
             onOpen: (id) => (rowsById.has(id) ? () => navigate({ view: "detail", id }) : undefined),
           }}
         />

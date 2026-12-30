@@ -23,6 +23,7 @@ test("the chosen recordings with minutes are asked, the oldest first", async ({ 
   await expect(dialog.getByText(/^3 recordings · \d+ without minutes are not read\.$/)).toBeVisible();
   await ask(page, "When do we ship?");
   await expect(dialog.getByText("so the oldest 2 were not read")).toBeVisible();
+  await expect(dialog.getByText("a part of them was not read")).toBeVisible();
   const [{ meetings }] = (await calls(page, "ask_meetings")) as { meetings: { recording_id: string; day: string }[] }[];
   expect(meetings).toHaveLength(3);
   expect(meetings[2].recording_id).toBe("rec-1");
@@ -54,6 +55,32 @@ test("a meeting behind an answer opens, and the answer is still there afterwards
   await page.getByRole("navigation").getByRole("button", { name: "History" }).click();
   await main.getByRole("button", { name: "Back to the last question" }).click();
   await expect(page.getByRole("dialog").getByText("The beta ships on Friday")).toBeVisible();
+});
+
+test("the answers go with a deleted recording", async ({ page }) => {
+  const main = await history(page, "series=1");
+  await main.getByRole("button", { name: "Select", exact: true }).click();
+  await main.getByRole("button", { name: "Select all" }).click();
+  await main.getByRole("button", { name: "Ask", exact: true }).click();
+  await ask(page, "When do we ship?");
+  await expect(page.getByRole("dialog").getByText("The beta ships on Friday")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await main.getByRole("button", { name: "Done", exact: true }).click();
+  const back = main.getByRole("button", { name: "Back to the last question" });
+  await expect(back).toBeVisible();
+  // The number of those without minutes is still said.
+  await back.click();
+  await expect(page.getByRole("dialog").getByText("without minutes are not read")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await main.getByRole("button", { name: "Select", exact: true }).click();
+  await main.getByRole("checkbox", { name: "Weekly product sync #1" }).click();
+  await main.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+  await expect(main.getByRole("checkbox", { name: "Weekly product sync #1" })).toHaveCount(0);
+  await main.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(main.getByRole("button", { name: "Select", exact: true })).toBeVisible();
+  await expect(back).toHaveCount(0);
 });
 
 test("a question that the minutes do not answer has no warning about a missing meeting", async ({ page }) => {

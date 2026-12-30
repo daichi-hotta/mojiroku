@@ -285,4 +285,8 @@ for (const n of [99, 100])
     await add("Mojiroku");
     await expect(terms).toHaveCount(100);
     await expect(named).toHaveCount(0);
+    // Deleting it on purpose brings no message back.
+    await main.getByRole("button", { name: "Delete Mojiroku", exact: true }).click();
+    await expect(terms).toHaveCount(99);
+    await expect(named).toHaveCount(0);
   });

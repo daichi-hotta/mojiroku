@@ -26,9 +26,15 @@ const forgotten = new Map<string, number>();
 /** As `key_of` in Rust. */
 export const meetingsKey = (meetings: AskedMeeting[]) => meetings.map((m) => `+${m.recording_id}`).join("");
 
-let lastMeetings: AskedMeeting[] | null = null;
-/** The recordings of the last question about several, to come back to it. */
-export const lastAskedMeetings = () => lastMeetings;
+/** The recordings of a question about several, the oldest first, and how many chosen ones had no minutes. */
+export type AskedSet = { meetings: AskedMeeting[]; without: number };
+
+let last: AskedSet | null = null;
+/** Those of the last question about several, to come back to it. Null once its answers are gone. */
+export function lastAsked(): AskedSet | null {
+  const key = last && meetingsKey(last.meetings);
+  return key && (asksOf(key).length > 0 || stopped.has(key)) ? last : null;
+}
 
 const notify = () => listeners.forEach((l) => l());
 
@@ -94,7 +100,7 @@ function listenProgress() {
   });
 }
 
-/** After a passage was removed: the answers can quote it. The backend cancels a question that is running. */
+/** After a passage or the recording was removed: the answers can quote it. The backend cancels a question that is running. */
 export function forgetAnswers(recordingId: string): void {
   for (const key of entries.keys()) {
     if (!key.split("+").includes(recordingId)) continue;
@@ -111,8 +117,9 @@ export function ask(recordingId: string, question: string): Promise<void> {
 }
 
 /** `ask` about the minutes of several recordings, the oldest first. */
-export function askAbout(meetings: AskedMeeting[], question: string): Promise<void> {
-  if (question.trim()) lastMeetings = meetings;
+export function askAbout(asked: AskedSet, question: string): Promise<void> {
+  const { meetings } = asked;
+  if (question.trim()) last = asked;
   return start(meetingsKey(meetings), question, (q) => askMeetings(meetings, q));
 }
 

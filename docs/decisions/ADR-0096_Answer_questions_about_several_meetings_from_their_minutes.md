@@ -31,8 +31,10 @@ smallest context holds those of more than 20 meetings.
   were left out.
 - As in ADR-0064: always the model on this computer, each question stands alone, and nothing is stored.
   The question and its answers stay until the app is closed, and the history leads back to the last one.
-- Removing a passage (ADR-0095) from one of the recordings stops a running question about them and drops
-  its answers.
+- Removing a passage (ADR-0095) from one of the recordings, or deleting it, stops a running question about
+  them and drops the answers.
+- An imported file has only the day on which it was added. The prompt and the list say so ("added"), because
+  that day does not tell which meeting is newer.
 
 ## Measured
 
@@ -47,7 +49,11 @@ means that every expected fact is there and every expected meeting is named.
 
 No answer had a number or date that the minutes and their days do not support. The mistakes: a list of tasks lacked
 one or held one that is not theirs, the 4B once did not find an answer that is there, and it answered a
-question about the cost of ads with the whole budget. All but five lines named their meeting. A history at the limit is not measured yet.
+question about the cost of ads with the whole budget. All but five lines named their meeting.
+
+At the limit, with the ten meetings among 25 others and 90 KB of minutes, the 4B got 13 of the 14 Japanese
+questions right with one seed. The mistake was again a list of tasks: two were missing and one belonged to
+somebody else. The 9B is not measured there yet.
 
 ## Alternatives
 

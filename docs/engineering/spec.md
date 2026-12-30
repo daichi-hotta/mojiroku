@@ -87,7 +87,7 @@ With a folder chosen in Settings, new or corrected minutes are saved there as Ma
 
 ### Questions about several meetings
 
-`ask_meetings` takes recordings with their day and title, the oldest first, and answers from their newest minutes with the local summary model (ADR-0096). It returns the text with numbers in brackets, the recording behind each number, whether an answer was found, and how many of the oldest recordings were left out (`meetings::MAX_BYTES`). `cancel_ask` and `ask://progress` name such a question by the ids, each with a `+` in front.
+`ask_meetings` takes recordings with their day and title, the oldest first, and answers from their newest minutes with the local summary model (ADR-0096). It returns the text with numbers in brackets, the recording behind each number, whether an answer was found, how many of the oldest recordings were left out (`meetings::MAX_BYTES`), and whether the model skipped a part of the others. `cancel_ask` and `ask://progress` name such a question by the ids, each with a `+` in front.
 
 ### Remove a passage
 
