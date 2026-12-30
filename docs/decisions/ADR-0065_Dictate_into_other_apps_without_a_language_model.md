@@ -129,11 +129,11 @@ allowed to leave out. The check knew what may go, and the model only chose from 
     correction. Without the 「えー」 it would read as a list.
   - Whatever stands in quotation marks stays.
   - A word that is a filler only sometimes, such as 「なんか」 or "like", needs a pause on both sides.
-- **A new line where the user says so, only when it is switched on.** `break_lines` puts one in place of
-  「改行」 or "new line", and two in place of "new paragraph". The words need a pause on both sides, so
-  「改行してください」 stays. Whisper writes the homophone 「開業」 for 「改行」, so 「改行」 goes to it as a term,
-  and 「開業」 between two pauses counts too. It is off by default, because a pasted new line can run a command
-  in a terminal.
+- **A new line where the user says so, only when it is switched on.** `typed_text` puts one in place of
+  「改行」 or "new line", and two in place of "new paragraph". The words need a comma or a full stop on both
+  sides, so 「改行してください」 and "a brand-new line" stay. Whisper writes the homophone 「開業」 for 「改行」, so
+  「改行」 goes to it as a term, and 「開業」 counts too, but only as a whole sentence. Whoever answers with this
+  one word loses it. It is off by default, because a pasted new line can run a command in a terminal.
 - **A small display at the bottom of the screen** shows that mojiroku listens, that it works, and what
   went wrong. It replaces notifications, which many users turn off. It is a native panel, because it must
   not take the keyboard from the app that gets the text, and has to show over a full-screen app.

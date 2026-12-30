@@ -6,7 +6,9 @@ use std::time::{Duration, SystemTime};
 use chrono::Utc;
 use mojiroku_core::audio::decode_to_pcm16k_mono;
 use mojiroku_core::cancel;
-use mojiroku_core::dictation::{remove_old_audio, spoken_text, Dictation, DictationHistory};
+use mojiroku_core::dictation::{
+    remove_old_audio, spoken_text, typed_text, Dictation, DictationHistory,
+};
 use mojiroku_core::lang::Lang;
 use mojiroku_core::models::{DEFAULT_VAD_MODEL, DEFAULT_WHISPER_MODEL};
 use mojiroku_core::stt::{SttEngine, WhisperStt};
@@ -161,7 +163,7 @@ pub(crate) async fn transcribe_dictation_again(
                 .with_required_vad()
                 .with_terms(&terms)
                 .transcribe(&samples, Some(lang.code()))?;
-            Ok(super::typed_text(
+            Ok(typed_text(
                 &spoken_text(&transcript, lang),
                 lang,
                 breaks_lines,

@@ -42,7 +42,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
-use mojiroku_core::dictation::{break_lines, line_break_terms, spoken_text, tidy_text};
+use mojiroku_core::dictation::{line_break_terms, spoken_text, typed_text};
 use mojiroku_core::lang::Lang;
 use mojiroku_core::models::live_transcription_models_ready;
 use tauri::{AppHandle, Emitter, Manager};
@@ -721,15 +721,6 @@ fn terms(settings: Settings, lang: Lang) -> Vec<String> {
         terms.splice(0..0, own);
     }
     terms
-}
-
-fn typed_text(spoken: &str, lang: Lang, breaks_lines: bool) -> String {
-    let text = tidy_text(spoken, lang);
-    if breaks_lines {
-        break_lines(&text, lang)
-    } else {
-        text
-    }
 }
 
 /// The folder of the models and the permit for heavy work, if a dictation can start now.

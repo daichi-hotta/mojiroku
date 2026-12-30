@@ -162,11 +162,16 @@ pub fn parse_meetings_answer(raw: &str, count: usize, lang: Lang) -> MeetingsAns
     let Some((sentence, behind)) = nothing else {
         return answered(text, meetings);
     };
-    // A further sentence or clause can answer the other half of the question.
-    let further = behind.split_once(['。', '.', '、', ',', ';', '\n']);
-    if behind.contains(" but ")
-        || further.is_some_and(|(_, more)| more.contains(char::is_alphabetic))
-    {
+    // A further sentence, or a contrast in this one, can answer the other half of the question.
+    let next_sentence = ["。", ". ", ".\n", "\n"]
+        .into_iter()
+        .filter_map(|end| behind.split_once(end))
+        .any(|(_, more)| more.contains(char::is_alphabetic));
+    let contrast = behind.starts_with('が')
+        || [" but ", "however", "ただし", "ですが"]
+            .into_iter()
+            .any(|word| behind.contains(word));
+    if next_sentence || contrast {
         return answered(text, meetings);
     }
     // The models like to put a number behind this sentence, or what the minutes do not say.
@@ -341,6 +346,15 @@ mod tests {
         let raw = "The minutes of these meetings do not say who pays but the budget is $500 [1].";
         let a = parse_meetings_answer(raw, 3, Lang::En);
         assert_eq!((a.text.as_str(), a.meetings), (raw, vec![1]));
+        for raw in [
+            "The minutes of these meetings do not say when, where or how.",
+            "The minutes of these meetings do not say who approved the 50,000 yen or 3.5% rule.",
+        ] {
+            let a = parse_meetings_answer(raw, 3, Lang::En);
+            assert_eq!((a.text.as_str(), a.found), (raw, false));
+        }
+        let raw = "選んだ会議の議事録には見つかりませんでしたが、予算は 5 万円です [2]。";
+        assert_eq!(parse_meetings_answer(raw, 3, Lang::Ja).meetings, [2]);
         let raw = "The minutes of these meetings do not say who pays [1][2].";
         let a = parse_meetings_answer(raw, 3, Lang::En);
         assert_eq!(a.text, "The minutes of these meetings do not say who pays.");
