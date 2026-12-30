@@ -29,10 +29,6 @@ pub fn keep_sound(video: &Path, stem: &Path) -> Result<Option<PathBuf>> {
         return Ok(None);
     };
     let (id, params) = (track.id, track.codec_params.clone());
-    // Also for AAC, so that the transcription can read what is kept.
-    if super::make_decoder(track).is_err() {
-        return Ok(None);
-    }
     let as_it_is = params.codec == CODEC_TYPE_AAC && params.extra_data.is_some();
     let out = stem.with_extension(if as_it_is { "m4a" } else { "wav" });
     let written = match as_it_is {
@@ -320,7 +316,12 @@ mod tests {
     #[test]
     fn the_sound_of_a_video_stays_as_it_is() {
         let dir = folder("sound");
-        for (name, kept) in [("video-aac.mp4", "a.m4a"), ("video-pcm.mov", "a.wav")] {
+        for (name, kept) in [
+            // Nothing here decodes the first of its two sound tracks.
+            ("video-opus-aac.mp4", "a.m4a"),
+            ("video-aac.mp4", "a.m4a"),
+            ("video-pcm.mov", "a.wav"),
+        ] {
             let video = fixture(name);
             let out = keep_sound(&video, &dir.join("a")).unwrap().unwrap();
             assert_eq!(out, dir.join(kept));

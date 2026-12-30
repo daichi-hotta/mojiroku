@@ -110,14 +110,14 @@ fn open_format(path: &Path) -> Result<Box<dyn FormatReader>> {
     Ok(probed.format)
 }
 
-/// The default track. In a video that can be the picture, then it is the first one with sound.
+/// The default track, or the first one that can be decoded: a video often starts with the picture.
 fn sound_track(format: &dyn FormatReader) -> Result<&Track> {
     format
         .default_track()
         .into_iter()
         .chain(format.tracks())
-        .find(|track| track.codec_params.sample_rate.is_some())
-        .ok_or_else(|| CoreError::Audio("no track with a sample rate".into()))
+        .find(|track| track.codec_params.sample_rate.is_some() && make_decoder(track).is_ok())
+        .ok_or_else(|| CoreError::Audio("no sound that can be decoded".into()))
 }
 
 fn make_decoder(track: &Track) -> Result<Box<dyn Decoder>> {
