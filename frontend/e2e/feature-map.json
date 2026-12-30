@@ -1602,6 +1602,23 @@
       "absent": ["main >> role=button[name=\"Show 2 more\"]"]
     },
     {
+      "id": "home.todos-of-one",
+      "screen": "home-many-todos",
+      "action": "Home shows only the to-dos of the chosen person",
+      "steps": [{ "select": "main >> role=combobox[name=\"Filter by person\"]", "value": "Sam" }],
+      "commands": [],
+      "expect": ["main >> role=heading[name=\"To-dos 1\"]", "main >> role=checkbox[name=\"Run the release checklist\"]"],
+      "absent": ["main >> role=checkbox[name=\"Follow-up 1\"]", "main >> role=button[name=\"Show 2 more\"]"]
+    },
+    {
+      "id": "home.copy-todos",
+      "screen": "home",
+      "action": "Copy the open to-dos of Home as a checklist",
+      "steps": [{ "click": "main >> role=button[name=\"Copy the to-dos\"]" }],
+      "commands": [],
+      "expect": ["text=Copied the to-dos"]
+    },
+    {
       "id": "home.todo-changed",
       "screen": "home-changed-todo",
       "action": "A tick refused because the minutes were made again reads the to-dos again",

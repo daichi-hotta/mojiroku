@@ -81,6 +81,10 @@ const ja = {
     recordThisMeeting: "この会議を記録",
     todos: "やること",
     todosMore: (n: number) => `ほか ${n} 件を表示`,
+    todoOwner: "担当者で絞り込む",
+    todosOfAll: "全員",
+    copyTodos: "やることをコピー",
+    todosCopied: "やることをコピーしました",
     recordOnly: {
       label: "音声だけ保存",
       title: "音声だけ保存（後から文字起こし）",

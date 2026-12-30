@@ -4,10 +4,13 @@ import { onRestored } from "@/features/backup/backupWork";
 import { onSummarySaved } from "@/lib/inflightSummaries";
 import { useApp } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
+import type { Lang } from "@/lib/types";
 import { listOpenActionItems, setActionItemDone } from "@/lib/tauri";
 import { recordingTitle, type OpenActionItem } from "@/lib/types";
-import { SectionLabel, TodoCheck } from "@/components/ui";
-import { CheckIcon } from "@/components/icons";
+import { IconButton, SectionLabel, TodoCheck } from "@/components/ui";
+import { CheckIcon, ChevronDownIcon, CopyIcon } from "@/components/icons";
+import { getTodoOwner, setTodoOwner } from "@/lib/prefs";
+import { copyText } from "@/lib/share";
 import { cx } from "@/lib/cx";
 import { useOpenSource } from "@/lib/useOpenSource";
 
@@ -16,8 +19,23 @@ const FIRST_ROWS = 5;
 
 const keyOf = (a: OpenActionItem) => `${a.recording_id}\n${a.template_id}\n${a.index}`;
 
+const titleOf = (a: OpenActionItem, lang: Lang) =>
+  recordingTitle(
+    { id: a.recording_id, title: a.recording_title, created_at: a.recording_created_at, source_type: a.recording_source_type ?? "file", duration_ms: a.recording_duration_ms ?? 0, sample_rate: 0 },
+    lang,
+  );
+
+/** A Markdown checklist for another app. */
+const checklist = (items: OpenActionItem[], lang: Lang) =>
+  items
+    .map((a) => {
+      const from = [a.assignee, a.due, titleOf(a, lang)].filter(Boolean).join(" · ");
+      return `- [ ] ${a.text.replace(/\s+/g, " ")} (${from})`;
+    })
+    .join("\n");
+
 /**
- * Load from all recordings by default.
+ * Load from all recordings by default. Only that list can be narrowed to one person.
  */
 export function OpenTodos({
   load: source = listOpenActionItems,
@@ -33,6 +51,7 @@ export function OpenTodos({
   const [done, setDone] = useState<Set<string>>(new Set());
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [showAll, setShowAll] = useState(false);
+  const [chosenOwner, setChosenOwner] = useState(getTodoOwner);
   const load = () =>
     source()
       .then(setItems)
@@ -77,21 +96,68 @@ export function OpenTodos({
   };
 
   if (!error && items.length === 0 && empty === undefined) return null;
-  const shown = showAll ? items : items.slice(0, FIRST_ROWS);
-  const count = !error && <span className="font-normal text-muted tnum">{items.length - done.size}</span>;
+  const owners = [...new Set(items.flatMap((a) => a.assignee ?? []))].sort((a, b) => a.localeCompare(b, lang));
+  // Somebody without an open to-do filters nothing, and is back with the next one.
+  const owner = heading === undefined && chosenOwner !== null && owners.includes(chosenOwner) ? chosenOwner : null;
+  const listed = owner === null ? items : items.filter((a) => a.assignee === owner);
+  const shown = showAll ? listed : listed.slice(0, FIRST_ROWS);
+  const open = listed.filter((a) => !done.has(keyOf(a)));
+  const count = !error && <span className="font-normal text-muted tnum">{open.length}</span>;
+  const copy = () =>
+    void copyText(checklist(open, lang)).then(
+      () => toast(t.home.todosCopied, "success"),
+      (e) => toast(translateError(e, t), "error"),
+    );
+  const tools = !error && (
+    <span className="ml-auto flex items-center gap-1">
+      {heading === undefined && items.some((a) => a.assignee !== items[0].assignee) && (
+        <span className="relative">
+          <select
+            aria-label={t.home.todoOwner}
+            value={owner ?? ""}
+            onChange={(e) => {
+              setChosenOwner(e.target.value || null);
+              setTodoOwner(e.target.value || null);
+            }}
+            className={cx(
+              "max-w-[180px] appearance-none truncate rounded-full border py-1 pl-3 pr-7 text-[12px] transition-colors",
+              owner !== null ? "border-brand/60 bg-brand/16 text-brand-lighter" : "border-border-2 bg-transparent text-sub hover:bg-hover hover:text-body",
+            )}
+          >
+            <option value="">{t.home.todosOfAll}</option>
+            {owners.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+          <ChevronDownIcon size={12} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-faint" />
+        </span>
+      )}
+      {open.length > 0 && (
+        <IconButton label={t.home.copyTodos} onClick={copy}>
+          <CopyIcon size={14} />
+        </IconButton>
+      )}
+    </span>
+  );
   return (
     <section>
       {heading !== undefined ? (
-        <div className="mb-2">
+        <div className="mb-2 flex min-h-8 items-center">
           <SectionLabel>
             {heading} {count}
           </SectionLabel>
+          {tools}
         </div>
       ) : (
-        <h2 className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-sub">
-          <CheckIcon size={14} />
-          {t.home.todos} {count}
-        </h2>
+        <div className="mb-2 flex min-h-8 items-center">
+          <h2 className="flex items-center gap-2 text-[13px] font-semibold text-sub">
+            <CheckIcon size={14} />
+            {t.home.todos} {count}
+          </h2>
+          {tools}
+        </div>
       )}
       {error ? (
         <p className="px-1 text-[13px] text-muted">{error}</p>
@@ -118,17 +184,14 @@ export function OpenTodos({
                 title={t.digest.openSource}
                 className="max-w-[180px] shrink-0 truncate pt-0.5 text-[12px] text-sub hover:text-ink hover:underline"
               >
-                {recordingTitle(
-                  { id: a.recording_id, title: a.recording_title, created_at: a.recording_created_at, source_type: a.recording_source_type ?? "file", duration_ms: a.recording_duration_ms ?? 0, sample_rate: 0 },
-                  lang,
-                )}
+                {titleOf(a, lang)}
               </button>
             </li>
           ))}
-          {items.length > shown.length && (
+          {listed.length > shown.length && (
             <li className="border-t border-line px-4 py-2">
               <button onClick={() => setShowAll(true)} className="text-[12px] text-sub hover:text-ink">
-                {t.home.todosMore(items.length - shown.length)}
+                {t.home.todosMore(listed.length - shown.length)}
               </button>
             </li>
           )}
