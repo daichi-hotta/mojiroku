@@ -17,7 +17,8 @@ const drafts = new Map<string, LineDraft>();
 onLinesReplaced((recordingId, edits) => {
   const kept = drafts.get(recordingId);
   const edit = edits.find((e) => e.idx === kept?.idx);
-  if (kept && edit) keepLineDraft(recordingId, { ...kept, before: normalizeSegmentText(edit.after) });
+  // A correction of an earlier transcript stays out of date.
+  if (kept && edit && normalizeSegmentText(edit.before) === normalizeSegmentText(kept.before)) keepLineDraft(recordingId, { ...kept, before: normalizeSegmentText(edit.after) });
 });
 
 /** Remember the typed text of a recording. Text that changes nothing is forgotten. */

@@ -28,5 +28,8 @@ it("keeps the typed text when all lines are replaced, and when that is undone", 
   expect(lineDraft("a", [{ idx: 0, text: "new" }])?.draft).toBe("typed");
   linesReplaced("a", [{ idx: 0, before: "new", after: "old" }]);
   expect(lineDraft("a", lines)?.draft).toBe("typed");
+  // Transcribed again in the meantime: the line is another one.
+  linesReplaced("a", [{ idx: 0, before: "transcribed again", after: "new" }]);
+  expect(lineDraft("a", [{ idx: 0, text: "new" }])).toBeNull();
   dropLineDraft("a");
 });
