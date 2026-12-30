@@ -58,7 +58,7 @@ const TITLES: [&str; 17] = [
 ];
 const HONORIFICS: [&str; 6] = ["さん", "さま", "様", "氏", "くん", "ちゃん"];
 /// What can go on in hiragana after a name in hiragana: 「さくらとレオ」, but not 「まりこ」 for 「まり」.
-const PARTICLES: [&str; 5] = ["と", "や", "が", "の", "は"];
+const PARTICLES: [&str; 4] = ["と", "や", "が", "は"];
 /// Words in a name that others have too.
 const LATIN_TITLES: [&str; 6] = ["dr", "mr", "mrs", "ms", "prof", "san"];
 
@@ -123,7 +123,8 @@ impl Owners {
         }
         let text = name_key(owner);
         let chars: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
-        let words = latin_words(&text);
+        // Not the user: "self-service team".
+        let words = latin_words(&text.replace("self-", ""));
         let mut found = self.find(chars.len(), recording, |p, at| p.in_chars(&chars, at));
         found.extend(self.find(words.len(), recording, |p, at| p.in_words(&words, at)));
         let mut seen = HashSet::new();
@@ -225,10 +226,12 @@ impl Person {
 
     /// The name or a word of it.
     fn in_words(&self, text: &[String], at: usize) -> Option<(usize, bool)> {
-        if !self.words.is_empty() && text[at..].starts_with(&self.words) {
+        // Of 「J・スミス」 the "J" alone says nothing, and of "J. Smith" neither.
+        let is_initial = matches!(&self.words[..], [word] if word.chars().count() == 1);
+        let can_be_all = self.whole.is_empty() || !is_initial;
+        if !self.words.is_empty() && can_be_all && text[at..].starts_with(&self.words) {
             return Some((self.words.len(), self.whole.is_empty()));
         }
-        // Not the "J" of "J. Smith".
         let word = &text[at];
         let is_word = self.words.contains(word)
             && word.chars().count() > 1
@@ -238,7 +241,7 @@ impl Person {
 
     /// Whether the name at `at` is not a piece of another one: 「林」 in 「小林」 or 「林田」, 「久保」 in 「大久保」,
     /// 「キム」 in 「キムラ」. A longer name in kanji can have any word after it: 「佐藤本部長」. A team can have any
-    /// word before it: 「デザインチーム」.
+    /// word before it: 「デザインチーム」. With 「の」 after it, it only says whose: 「自分の上司」.
     fn stands_alone(&self, text: &[char], at: usize, length: usize) -> bool {
         let is_begun = at.checked_sub(1).is_some_and(|i| {
             let (before, first) = (text[i], text[at]);
@@ -248,12 +251,14 @@ impl Person {
             return false;
         }
         let rest: String = text[at + length..].iter().collect();
-        let mut titles = TITLES.iter().chain(&HONORIFICS);
-        let Some(after) = rest
-            .chars()
-            .next()
-            .filter(|_| !titles.any(|t| rest.starts_with(t)))
-        else {
+        let titles = TITLES.iter().chain(&HONORIFICS);
+        let title = titles
+            .filter(|t| rest.starts_with(**t))
+            .max_by_key(|t| t.len());
+        if rest[title.map_or(0, |t| t.len())..].starts_with('の') {
+            return false;
+        }
+        let Some(after) = rest.chars().next().filter(|_| title.is_none()) else {
             return true;
         };
         let last = text[at + length - 1];
@@ -312,6 +317,8 @@ mod tests {
                 ("自分", &["self"]),
                 ("自分（経理）", &["self"]),
                 ("自分とさくら", &["self"]),
+                ("自分の上司", &[]),
+                ("self-service team", &["everyone"]),
                 ("Me and Leo", &["self"]),
                 ("self", &["self"]),
                 ("James", &[]),
@@ -359,6 +366,9 @@ mod tests {
                 ("田中部長とさとう", &["田中一郎", "さとう"]),
                 ("さとうと田中", &["さとう", "田中一郎"]),
                 ("営業の田中さん（東京）", &["田中一郎"]),
+                ("田中さんの上司", &[]),
+                ("チームの田中", &["田中一郎"]),
+                ("J. Jones", &[]),
                 ("Smith, John and Kim", &["Smith, John", "Kim"]),
                 ("Kim and/or John", &["Smith, John", "Kim"]),
                 ("KIM; Lee", &["Kim"]),
