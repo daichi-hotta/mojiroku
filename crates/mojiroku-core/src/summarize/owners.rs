@@ -6,6 +6,7 @@
 use crate::merge::SELF_SPEAKER_ID;
 use crate::store::participant::{name_key, person_key};
 use std::collections::HashSet;
+use std::ops::Range;
 
 /// What the minutes call the user, and what [`Owners::people`] does.
 const SELF_WORDS: [&str; 3] = ["自分", "Me", SELF];
@@ -173,7 +174,7 @@ impl Owners {
         let is_named = |p: &&Person| p.key == key && p.recordings.contains(recording);
         if let Some(person) = self.0.iter().find(is_named) {
             // 「田中」 or 「田中（営業）」 here can be the 「田中さん」 or the 「田中 一郎」 of another recording.
-            let bare = without_brackets(&text).unwrap_or(text.clone());
+            let bare = around_brackets(&text).map_or(text.clone(), |(outside, _)| outside);
             let (bare_chars, bare_words) = (Text::new(&bare), latin_words(&bare));
             let can_be = |p: &Person| {
                 let (in_chars, in_words) = p.places(&bare_chars, &bare_words);
@@ -196,20 +197,24 @@ impl Owners {
                 is_clear: false,
             };
         }
-        // 「営業」 in 「鈴木（営業）」 only describes them, also where somebody is saved as 「田中 営業」. But
-        // 「田中チーム（鈴木、佐藤）」 and 「営業（鈴木）」 have their owners in the brackets.
-        if let Some(outside) = without_brackets(&text) {
-            let people = self.find(&outside, recording).people;
-            let is_here = |name: &String| {
-                let mut same = self.0.iter().filter(|p| p.shown == *name);
-                same.any(|p| p.is_word || p.recordings.contains(recording))
-            };
-            let (chars, words) = (Text::new(&outside), latin_words(&outside));
-            let is_team = |p: &Person| {
-                let (in_chars, in_words) = p.places(&chars, &words);
-                p.shown == EVERYONE && !(in_chars.is_empty() && in_words.is_empty())
-            };
-            if !people.is_empty() && people.iter().all(is_here) && !self.0.iter().any(is_team) {
+        // 「営業」 in 「鈴木（営業）」 only describes them, also where somebody is saved as 「田中 営業」. So beside
+        // somebody only complete names of this recording count in the brackets.
+        if let Some((outside, inside)) = around_brackets(&text) {
+            let mut people = self.find(&outside, recording).people;
+            if people.iter().any(|name| name != EVERYONE) {
+                let (chars, words) = (Text::new(&inside), latin_words(&inside));
+                let is_whole =
+                    |found: Option<(usize, Match)>| found.is_some_and(|f| f.1 == Match::All);
+                let is_inside = |p: &&Person| {
+                    (p.shown == SELF && p.is_word || p.recordings.contains(recording))
+                        && ((0..chars.chars.len()).any(|at| is_whole(p.in_chars(&chars, at)))
+                            || (0..words.len()).any(|at| is_whole(p.in_words(&words, at))))
+                };
+                for person in self.0.iter().filter(is_inside) {
+                    if !people.contains(&person.shown) {
+                        people.push(person.shown.clone());
+                    }
+                }
                 return Owner {
                     people,
                     is_clear: false,
@@ -222,10 +227,16 @@ impl Owners {
             let is_name = is_katakana(chars.chars[last - 1]) && is_katakana(chars.chars[at]);
             last == at || is_name && chars.chars[last..at].iter().all(|c| *c == '・')
         };
-        let in_chars = self.find_in(chars.chars.len(), recording, in_chars, is_dot);
+        let is_longer = |p: &Person, place: Range<usize>| {
+            p.whole.len() > place.len() && p.whole.starts_with(&chars.chars[place])
+        };
+        let in_chars = self.find_in(chars.chars.len(), recording, in_chars, is_longer, is_dot);
         let goes_on = words_that_go_on(&latin);
         let in_words = |p: &Person, at| p.in_words(&words, at);
-        let in_words = self.find_in(words.len(), recording, in_words, |last, at| {
+        let is_longer = |p: &Person, place: Range<usize>| {
+            p.words.len() > place.len() && p.words.starts_with(&words[place])
+        };
+        let in_words = self.find_in(words.len(), recording, in_words, is_longer, |last, at| {
             last == at && goes_on.contains(&at)
         });
         let mut is_clear = in_chars.is_sure
@@ -246,13 +257,14 @@ impl Owners {
     /// The longest name at each place, and of names as long as each other those of the same recording. A longer
     /// one from another recording does not hide somebody of this one: with "Sam" and "Lee" here, "Sam, Lee" is
     /// not only the "Sam Lee" of last week.
-    /// `matched` gives the length of what the text has of a name at a place, and `goes_on` whether the
-    /// end of one and the start of the next can be in one name.
+    /// `matched` gives the length of what the text has of a name at a place, `is_longer` whether a name begins
+    /// with what stands there, and `goes_on` whether the end of one and the start of the next can be in one name.
     fn find_in(
         &self,
         end: usize,
         recording: &str,
         matched: impl Fn(&Person, usize) -> Option<(usize, Match)>,
+        is_longer: impl Fn(&Person, Range<usize>) -> bool,
         goes_on: impl Fn(usize, usize) -> bool,
     ) -> Found {
         let mut found = Found {
@@ -288,7 +300,7 @@ impl Owners {
                     (rank.1 || p.is_word) && *kind != Match::Guess
                 } else {
                     // Somebody else whom it can mean: the 「田中 一郎」 of another recording.
-                    rank.0 < best.0 || names.contains(&p.shown)
+                    rank.0 < best.0 && !is_longer(p, at..at + best.0) || names.contains(&p.shown)
                 };
             }
             // "Sam Smith" is neither Sam Jones nor Lee Smith.
@@ -500,21 +512,22 @@ fn latin_words(text: &str) -> Vec<String> {
     words.filter(|w| !w.is_empty()).map(String::from).collect()
 }
 
-/// `text` without what is in brackets, if there are any.
-fn without_brackets(text: &str) -> Option<String> {
-    let (mut outside, mut depth) = (String::new(), 0);
+/// What is outside of the brackets and what is in them, if there are any.
+fn around_brackets(text: &str) -> Option<(String, String)> {
+    let (mut outside, mut inside, mut depth) = (String::new(), String::new(), 0);
     for c in text.chars() {
         match c {
             '(' | '[' | '【' => depth += 1,
             ')' | ']' | '】' => {
                 depth = i32::max(depth - 1, 0);
                 outside.push(' ');
+                inside.push(' ');
             }
             _ if depth == 0 => outside.push(c),
-            _ => {}
+            _ => inside.push(c),
         }
     }
-    text.contains(['(', '[', '【']).then_some(outside)
+    text.contains(['(', '[', '【']).then_some((outside, inside))
 }
 
 /// Which of the [`latin_words`] have nothing but a space, or a mark inside of names, before them.
@@ -786,6 +799,8 @@ mod tests {
             &[
                 ("営業（鈴木）", &["山田 営業", "鈴木"]),
                 ("田中チーム（鈴木、佐藤）", &["田中", "鈴木", "佐藤"]),
+                ("田中グループ（鈴木さん、佐藤）", &["田中", "鈴木", "佐藤"]),
+                ("田中 (with me)", &["田中", "self"]),
                 ("鈴木（営業）", &["鈴木"]),
             ],
         );
@@ -804,7 +819,13 @@ mod tests {
             ("r1", "Kim (Sales)"),
         ];
         let owners = Owners::new(&speakers.iter().map(own).collect::<Vec<_>>());
-        for owner in ["Sam Lee", "サム・リー", "田中（営業）"] {
+        for owner in [
+            "Sam Lee",
+            "サム・リー",
+            "田中（営業）",
+            "Sam Lee and Kim",
+            "サム・リーさん",
+        ] {
             assert!(!owners.find(owner, "r1").is_clear, "{owner}");
         }
         assert!(owners.find("Kim (Sales)", "r1").is_clear);

@@ -82,8 +82,9 @@ const LOOK_AT_LOCK: Duration = Duration::from_secs(1);
 const TAIL: Duration = Duration::from_millis(150);
 /// How often to look for a password field. On Windows the app in front has to answer that.
 const LOOK_FOR_PASSWORD: Duration = Duration::from_millis(if cfg!(windows) { 500 } else { 0 });
-/// A translation (ADR-0062) or automatic minutes (ADR-0089) give way within about a second.
-const TRANSLATION_GIVES_WAY: Duration = Duration::from_secs(5);
+/// A translation (ADR-0062) or automatic minutes (ADR-0089) give way within about a second. The first run of a
+/// model (`first_use.rs`) finishes loading Whisper before, which takes up to 10 seconds after an update.
+const OTHERS_GIVE_WAY: Duration = Duration::from_secs(15);
 /// How often the recording checks whether it has to end without the key.
 const LOOK_AROUND: Duration = Duration::from_millis(100);
 
@@ -585,7 +586,7 @@ fn dictate(
         let mut turn = permit.lock().unwrap_or_else(PoisonError::into_inner);
         // Whisper loads only once a translation has let go of the permit.
         if !matches!(*turn, DictationTurn::Held(_))
-            && (dictation.recv().is_err() || !turn.wait(TRANSLATION_GIVES_WAY))
+            && (dictation.recv().is_err() || !turn.wait(OTHERS_GIVE_WAY))
         {
             return Err(Problem::Working);
         }
@@ -751,7 +752,8 @@ fn ready(app: &AppHandle) -> Result<(PathBuf, Arc<SharedPermit>), Problem> {
     let mut shared = state.permit.lock().unwrap();
     let permit = match shared.upgrade() {
         Some(permit) => permit,
-        // A translation (ADR-0062) and automatic minutes (ADR-0089) give way while the user speaks.
+        // A translation (ADR-0062), automatic minutes (ADR-0089) and the first run of a model (ADR-0084)
+        // give way while the user speaks.
         // Other work does not.
         None => Arc::new(Mutex::new(claim_for_dictation().ok_or(Problem::Working)?)),
     };

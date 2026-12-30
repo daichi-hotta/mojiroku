@@ -170,7 +170,6 @@ pub fn run() {
             app.manage(scheduler::SchedulerState::new());
             scheduler::spawn(app.handle().clone());
             calls::spawn(app.handle().clone());
-            #[cfg(windows)]
             first_use::spawn(app.handle().clone());
             set_up_dictation(app);
             shortcuts::setup(app.handle(), &settings);

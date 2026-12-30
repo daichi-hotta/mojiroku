@@ -37,7 +37,8 @@ keys and types into other apps.
   models from the disk is not what takes long. ggml keeps no compiled programs itself, and we take it
   that the graphics driver compiles them at the first run and stores them. The app now does this run
   after the download, and once after each update of the app, with made-up sound and text. A recording,
-  a job or minutes end it, and it tries again later. Whisper runs inside the app and finishes loading
+  a job, minutes or a dictation end it, and it tries again later. A Mac does the same since 2026-12-30, only
+  with Whisper ([ADR-0065](ADR-0065_Dictate_into_other_apps_without_a_language_model.md)). Whisper runs inside the app and finishes loading
   first, which a transcript would have to wait for as well. The setup on the first day also fetches the
   model for the speakers, so that it can run ahead. The model of the minutes (up to 5.7 GB) still comes
   with the first minutes, and those pay for its first run too, unless the user fetches it in the

@@ -1,16 +1,19 @@
-//! Runs each local model once before the user needs it (Windows, ADR-0084).
+//! Runs each local model once before the user needs it (ADR-0084).
+//!
+//! On a Mac this is only Whisper: macOS compiles its programs for the graphics chip at the first run, and
+//! with a new bundle ID the first dictation took 10 seconds instead of 2 (ADR-0065).
 //!
 //! We take it that the graphics driver compiles the programs of a model at their first run and keeps
 //! them: on the first PC the first transcript and its minutes took over two minutes, the second ones
 //! under one. So the app does it after the download and once after each update, which can bring other
-//! programs. A recording, a job or minutes end it, and it tries again later. Only Whisper, which runs
-//! inside the app, finishes loading first. A transcript would have to wait for that just the same.
+//! programs. A recording, a job, minutes or a dictation end it, and it tries again later. Only Whisper,
+//! which runs inside the app, finishes loading first. A transcript would have to wait for that just the same.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use mojiroku_core::models::{self, DiarizationEngine};
+use mojiroku_core::models::{self, DiarizationEngine, TranscriptionEngine};
 use mojiroku_core::store::SqliteStore;
 use tauri::{AppHandle, Manager};
 use tokio::sync::Notify;
@@ -91,6 +94,14 @@ impl Work {
             Self::Speakers => models::NEMOTRON_DIAR_MODEL,
         }
     }
+
+    /// Whether it is a model of whisper.cpp, which is a part of the app.
+    fn is_whisper(self) -> bool {
+        let Self::Transcription(file) = self else {
+            return false;
+        };
+        models::select_whisper_model(Some(file)).engine == TranscriptionEngine::Whisper
+    }
 }
 
 /// What the next recording will use, in that order, as far as it is `ready` on the disk. `summary` is
@@ -127,6 +138,7 @@ fn next(app: &AppHandle, prepared: &Prepared) -> Result<Option<Work>, String> {
         |file: &str| crate::model_downloads::cached_snapshot(file, &models_dir).status == "ready";
     Ok(work(&cfg, summary.map(|model| model.file), ready)
         .into_iter()
+        .filter(|work| !cfg!(target_os = "macos") || work.is_whisper())
         .find(|work| !prepared.files.contains(work.file())))
 }
 
@@ -180,6 +192,8 @@ pub(crate) fn spawn(app: AppHandle) {
 /// `None` when it made room for other work.
 async fn run(app: &AppHandle, work: Work) -> Option<Result<(), String>> {
     let _permit = crate::commands::try_acquire_heavy_job()?;
+    // The user speaks on while a dictation waits, so it must not be refused.
+    let _gives_way = crate::commands::gives_way();
     crate::live_translation::unload(app).await;
     let _reserved = app
         .state::<crate::model_downloads::ModelReservations>()
@@ -277,6 +291,14 @@ mod tests {
             files(&cfg, |_| true),
             [models::DEFAULT_WHISPER_MODEL, models::COHERE_MODEL, SUMMARY]
         );
+    }
+
+    #[test]
+    fn only_whisper_is_a_part_of_the_app() {
+        assert!(Work::Transcription(models::DEFAULT_WHISPER_MODEL).is_whisper());
+        assert!(!Work::Transcription(models::COHERE_MODEL).is_whisper());
+        assert!(!Work::Speakers.is_whisper());
+        assert!(!Work::Summary(SUMMARY).is_whisper());
     }
 
     #[test]

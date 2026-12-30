@@ -2,7 +2,7 @@
 
 use super::{spoken_text, typed_text, without_slips, ENDS_SENTENCE};
 use crate::lang::Lang;
-use crate::merge::is_sure_end;
+use crate::merge::{in_quotation, needs_next_word, quotes, CLOSING};
 use crate::schemas::{Segment, Transcript};
 
 /// About two seconds of silence, of which the voice detection counts 0.2 on each side as speech. Between two
@@ -67,9 +67,21 @@ fn ends_paragraph(before: &[Segment], after: &[Segment], lang: Lang, spoken: boo
     let letters = line.chars().filter(|c| c.is_alphanumeric()).count();
     // `tidy_text` corrects nothing beyond the end of a sentence, so it can work on each part. An "um" is none.
     letters >= shortest(lang)
-        && text.ends_with(|c| ENDS_SENTENCE.contains(super::half(c)))
-        && is_sure_end((&text, &next))
+        && ends_sentence(&text, &next)
         && !without_slips(&next, lang).is_empty()
+}
+
+/// Whether the user ended a sentence before the pause: not "and I was thinking..." or 「行けますか？」 before
+/// 「と聞きました」.
+fn ends_sentence(text: &str, next: &str) -> bool {
+    let sentence = text.trim_end_matches(CLOSING);
+    let is_closed = sentence.len() < text.len();
+    let asks = sentence.ends_with(['?', '!', '？', '！']);
+    sentence.ends_with(|c| ENDS_SENTENCE.contains(super::half(c)))
+        && !sentence.ends_with("..")
+        && !needs_next_word(sentence, next)
+        && !in_quotation(text, next)
+        && !((is_closed || asks) && quotes(next))
 }
 
 fn joined(segments: &[Segment], lang: Lang) -> String {
@@ -162,6 +174,20 @@ mod tests {
         ];
         let text = dictated_text(&said(&parts), Lang::Ja, BOTH);
         assert_eq!(text, format!("{LONG_JA}行けますか？と聞きました。"));
+    }
+
+    #[test]
+    fn a_sentence_can_end_and_begin_in_many_ways() {
+        for (lang, long, last, next) in [
+            (Lang::Ja, LONG_JA, "以上です。", "ということで次の話です。"),
+            (Lang::Ja, LONG_JA, "「無理です。」", "次の話です。"),
+            (Lang::En, LONG_EN, "We meet at 3 p.m.", "Bring the plans."),
+            (Lang::En, LONG_EN, "That is all.", "iPhone users can wait."),
+        ] {
+            let transcript = said(&[(0.0, long), (0.5, last), (3.0, next)]);
+            let text = dictated_text(&transcript, lang, BOTH);
+            assert!(text.ends_with(&format!("{last}\n\n{next}")), "{text}");
+        }
     }
 
     #[test]
