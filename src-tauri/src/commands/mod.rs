@@ -607,6 +607,9 @@ fn copy_import(src: &std::path::Path, rec_dir: &std::path::Path, id: &str) -> Re
         return match mojiroku_core::audio::video::keep_sound(src, &rec_dir.join(id)) {
             Ok(Some(_)) => Ok(()),
             Ok(None) => Err("error.recording.no_sound".into()),
+            Err(mojiroku_core::error::CoreError::Audio(e)) => {
+                Err(format!("error.recording.video_broken: {e}"))
+            }
             Err(e) => Err(failed(&e)),
         };
     }
@@ -1008,7 +1011,7 @@ mod tests {
         std::fs::write(&broken, b"x").unwrap();
         assert!(copy_import(&broken, &dir, "c")
             .unwrap_err()
-            .starts_with("error.recording.copy_failed: "));
+            .starts_with("error.recording.video_broken: "));
         std::fs::remove_file(&broken).unwrap();
         let mut names: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()

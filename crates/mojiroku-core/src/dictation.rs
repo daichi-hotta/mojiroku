@@ -334,16 +334,19 @@ pub fn typed_text(spoken: &str, lang: Lang, breaks_lines: bool) -> String {
         Lang::En => LINE_BREAKS_EN,
     };
     let (mut out, mut rest) = (String::new(), spoken);
+    let mut new_sentence = true;
     // Anew after each line, or two commands count as one that was corrected.
-    while let Some(command) = next_line_break(rest, lang, breaks) {
-        let line = without_slips(&rest[..command.start], lang);
+    while let Some(command) = next_line_break(rest, new_sentence, lang, breaks) {
+        out.push_str(&without_slips(&rest[..command.start], lang));
+        let pause = command.pause.trim_end();
         // "Hi John," keeps its comma, 「田中様、」 only has one for the pause.
-        out.push_str(&match lang {
-            Lang::Ja if !ends_sentence(&command.pause) => line,
-            _ => line + command.pause.trim_end(),
+        out.push_str(match lang {
+            Lang::Ja => pause.trim_end_matches(['、', '，', ',']),
+            Lang::En => pause,
         });
         out.push_str(command.typed);
         rest = &rest[command.goes_on..];
+        new_sentence = command.new_sentence;
     }
     if rest.len() == spoken.len() {
         return tidy_text(spoken, lang);
@@ -358,12 +361,15 @@ struct LineBreak {
     /// What stands before it without the fillers.
     pause: String,
     typed: &'static str,
+    /// Whether a full stop stands behind it.
+    new_sentence: bool,
 }
 
 /// The first place where the user says one of `breaks` as a command: with a pause on both sides. Fillers beside it
-/// do not count, as in "John, um new line, uh, thanks".
+/// do not count, as in "John, um new line, uh, thanks". `new_sentence`: whether `text` begins one.
 fn next_line_break(
     text: &str,
+    new_sentence: bool,
     lang: Lang,
     breaks: &[(&'static [&'static str], &'static str)],
 ) -> Option<LineBreak> {
@@ -395,7 +401,7 @@ fn next_line_break(
             false => ("、。，．,.!?！？:：", "、。，．,.!！"),
         };
         let closing = ['」', '』', '”', '’', '"', ')', '）'];
-        let paused_before = first == 0
+        let paused_before = first == 0 && (new_sentence || words != HOMOPHONE_JA)
             || (first..=i).any(|at| {
                 gap(at)
                     .trim_end()
@@ -422,10 +428,14 @@ fn next_line_break(
                 false => joint(&before, after, lang, true).to_owned(),
             }
         });
-        let rest = own(end).trim_start_matches(|c: char| starts.contains(c) || c.is_whitespace());
+        let after = own(end);
+        let rest =
+            after.trim_start_matches(|c: char| starts.contains(c) || c == '…' || c.is_whitespace());
+        let taken = &after[..after.len() - rest.len()];
         Some(LineBreak {
             start: first.checked_sub(1).map_or(0, |before| said[before].end),
-            goes_on: said[end - 1].end + own(end).len() - rest.len(),
+            goes_on: said[end - 1].end + taken.len(),
+            new_sentence: ends_sentence(taken),
             pause: if first == 0 { String::new() } else { pause },
             typed,
         })
@@ -1380,6 +1390,13 @@ mod tests {
                 "Hi John, um new line, uh, thanks. Bye, new line um, John",
                 "Hi John,\nthanks. Bye,\nJohn",
             ),
+            (
+                Lang::Ja,
+                "件名は「会議」、改行。資料（最新版）、改行。以下の通り：改行。田中様、改行…えっと、次です。",
+                "件名は「会議」\n資料（最新版）\n以下の通り：\n田中様\n次です。",
+            ),
+            (Lang::Ja, "起業、改行、開業", "起業\n開業"),
+            (Lang::Ja, "起業、改行、開業。次です。", "起業\n開業。次です。"),
             (
                 Lang::Ja,
                 "ありがとう。改行。えっと改行。次です。",
