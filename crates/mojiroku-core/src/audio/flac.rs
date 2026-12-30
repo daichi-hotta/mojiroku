@@ -54,7 +54,7 @@ impl Pcm16Reader {
         let is_flac = start == b"fLaC";
         let (source, channels, sample_rate, bits) = if is_flac {
             let format = super::open_format(path)?;
-            let track = super::default_track(format.as_ref())?;
+            let track = super::sound_track(format.as_ref())?;
             let params = &track.codec_params;
             let (Some(channels), Some(rate), Some(bits)) =
                 (params.channels, params.sample_rate, params.bits_per_sample)

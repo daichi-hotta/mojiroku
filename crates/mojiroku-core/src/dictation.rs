@@ -323,78 +323,108 @@ pub fn typed_text(spoken: &str, lang: Lang, breaks_lines: bool) -> String {
     if !breaks_lines {
         return tidy_text(spoken, lang);
     }
-    let lines = break_lines(spoken, lang);
-    if !lines.contains('\n') {
-        return break_lines(&tidy_text(spoken, lang), lang);
-    }
-    // Before the fillers go, because one takes the pause beside it along: "John, um, new line". And after it,
-    // because one without a pause hides the command: "John, um new line".
-    let lines: Vec<String> = lines
-        .split('\n')
-        .map(|line| break_lines(&without_slips(line, lang), lang))
-        .collect();
-    lines.join("\n")
-}
-
-fn break_lines(text: &str, lang: Lang) -> String {
-    let said = tokens(text);
     let breaks = match lang {
         Lang::Ja => LINE_BREAKS_JA,
         Lang::En => LINE_BREAKS_EN,
     };
-    // Where the command at `i` ends, what is typed for it, and where the text goes on.
-    let break_at = |i: usize| {
-        breaks.iter().find_map(|&(words, typed)| {
-            let end = i + words.len();
-            let same = end <= said.len()
-                && (i..end).all(|j| said[j].text == words[j - i] && (j == i || !said[j].pause));
-            if !same || said[i].quoted {
-                return None;
+    let (mut out, mut rest) = (String::new(), spoken);
+    // Anew after each line, or two commands count as one that was corrected.
+    while let Some(command) = next_line_break(rest, lang, breaks) {
+        let line = without_slips(&rest[..command.start], lang);
+        // "Hi John," keeps its comma, 「田中様、」 only has one for the pause.
+        out.push_str(&match lang {
+            Lang::Ja if !ends_sentence(&command.pause) => line,
+            _ => line + command.pause.trim_end(),
+        });
+        out.push_str(command.typed);
+        rest = &rest[command.goes_on..];
+    }
+    if rest.len() == spoken.len() {
+        return tidy_text(spoken, lang);
+    }
+    out + &without_slips(rest, lang)
+}
+
+struct LineBreak {
+    /// Where the last word before it ends, in bytes, and where the text goes on.
+    start: usize,
+    goes_on: usize,
+    /// What stands before it without the fillers.
+    pause: String,
+    typed: &'static str,
+}
+
+/// The first place where the user says one of `breaks` as a command: with a pause on both sides. Fillers beside it
+/// do not count, as in "John, um new line, uh, thanks".
+fn next_line_break(
+    text: &str,
+    lang: Lang,
+    breaks: &[(&'static [&'static str], &'static str)],
+) -> Option<LineBreak> {
+    let said = tokens(text);
+    let cuts = cuts(text, &said, lang);
+    let filler = |at: usize| cuts.get(at)?.as_ref().filter(|cut| cut.filler);
+    let gap = |at: usize| {
+        let start = at.checked_sub(1).map_or(0, |before| said[before].end);
+        &text[start..said.get(at).map_or(text.len(), |token| token.start)]
+    };
+    let command_at = |i: usize, &(words, typed): &(&'static [&'static str], &'static str)| {
+        let end = i + words.len();
+        let same = end <= said.len()
+            && (i..end).all(|j| said[j].text == words[j - i] && (j == i || !said[j].pause));
+        if !same || said[i].quoted {
+            return None;
+        }
+        let mut first = i;
+        while let Some(at) = (0..first).find(|&at| filler(at).is_some_and(|cut| cut.end == first)) {
+            first = at;
+        }
+        let mut next = end;
+        while let Some(cut) = filler(next) {
+            next = cut.end;
+        }
+        let (ends, starts) = match words == HOMOPHONE_JA {
+            true => ("。", "。"),
+            // "New line?" is a question.
+            false => ("、。，．,.!?！？:：", "、。，．,.!！"),
+        };
+        let closing = ['」', '』', '”', '’', '"', ')', '）'];
+        let paused_before = first == 0
+            || (first..=i).any(|at| {
+                gap(at)
+                    .trim_end()
+                    .trim_end_matches(closing)
+                    .ends_with(|c| ends.contains(c))
+            });
+        // What the pause after token `at - 1` leaves for the next word: ".NET" and ".5" keep their dot.
+        let own = |at: usize| match said.get(at) {
+            Some(_) => gap(at).strip_suffix('.').unwrap_or(gap(at)),
+            None => gap(at),
+        };
+        let marks = |at: usize| own(at).trim_start().starts_with(|c| starts.contains(c));
+        let last = next == said.len() && gap(next).trim().is_empty();
+        let right_after = own(end).trim_start();
+        let paused_after = marks(end)
+            || (right_after.is_empty() || right_after.starts_with('…'))
+                && (last || (end + 1..=next).any(marks));
+        if !paused_before || !paused_after {
+            return None;
+        }
+        let pause = (first..=i).map(gap).fold(String::new(), |before, after| {
+            match before.trim().is_empty() {
+                true => after.to_owned(),
+                false => joint(&before, after, lang, true).to_owned(),
             }
-            let (before, after) = match words == HOMOPHONE_JA {
-                true => ("。", "。"),
-                // "New line?" is a question.
-                false => ("、。，．,.!?！？:：", "、。，．,.!！"),
-            };
-            let said_before = text[..said[i].start]
-                .trim_end()
-                .trim_end_matches(['」', '』', '”', '’', '"', ')', '）']);
-            // ".NET" and ".5" keep their dot.
-            let belongs_on = |rest: &str| {
-                rest.strip_prefix('.')
-                    .is_some_and(|word| word.starts_with(char::is_alphanumeric))
-            };
-            let rest = text[said[end - 1].end..].trim_start();
-            let mut went_on = rest;
-            while let Some(more) = went_on.strip_prefix(|c| after.contains(c)) {
-                if belongs_on(went_on) {
-                    break;
-                }
-                went_on = more;
-            }
-            let alone = (i == 0 || said_before.ends_with(|c| before.contains(c)))
-                && (rest.is_empty() || went_on.len() < rest.len());
-            alone.then(|| (end, typed, text.len() - went_on.trim_start().len()))
+        });
+        let rest = own(end).trim_start_matches(|c: char| starts.contains(c) || c.is_whitespace());
+        Some(LineBreak {
+            start: first.checked_sub(1).map_or(0, |before| said[before].end),
+            goes_on: said[end - 1].end + own(end).len() - rest.len(),
+            pause: if first == 0 { String::new() } else { pause },
+            typed,
         })
     };
-    let mut out = String::new();
-    let (mut i, mut from) = (0, 0);
-    while i < said.len() {
-        if let Some((end, typed, goes_on)) = break_at(i) {
-            let before = text[from..said[i].start.max(from)].trim_end();
-            // "Hi John," keeps its comma, 「田中様、」 only has one for the pause.
-            out.push_str(match lang {
-                Lang::Ja => before.trim_end_matches(['、', '，', ',']),
-                Lang::En => before,
-            });
-            out.push_str(typed);
-            (i, from) = (end, goes_on);
-            continue;
-        }
-        i += 1;
-    }
-    out.push_str(&text[from..]);
-    out
+    (0..said.len()).find_map(|i| breaks.iter().find_map(|words| command_at(i, words)))
 }
 
 /// What stands between two words after the fillers between them are gone. `before` and `after` are
@@ -523,6 +553,13 @@ fn tokens(source: &str) -> Vec<Token> {
                 .get(i + 1)
                 .is_none_or(|next| !next.1.is_alphanumeric())
     };
+    let inches = |i: usize| {
+        i > 0
+            && chars[i - 1].1.is_ascii_digit()
+            && chars
+                .get(i + 1)
+                .is_none_or(|next| !next.1.is_alphanumeric())
+    };
     let mut i = 0;
     while i < chars.len() {
         let (start, c) = chars[i];
@@ -532,8 +569,12 @@ fn tokens(source: &str) -> Vec<Token> {
             match c {
                 '「' | '『' | '“' => open += 1,
                 '」' | '』' | '”' => open = open.saturating_sub(1),
+                // 5" is a length, and "my parents'" opens nothing.
+                '"' if !double && inches(i) => {}
                 '"' => double = !double,
-                '\'' | '‘' if !single => single = (i + 1..chars.len()).any(closes),
+                '\'' | '‘' if !single && !(i > 0 && in_word(chars[i - 1].1)) => {
+                    single = (i + 1..chars.len()).any(closes)
+                }
                 '\'' | '’' => single = false,
                 _ => {}
             }
@@ -1319,6 +1360,41 @@ mod tests {
             ),
             (Lang::Ja, "「はい。」改行。次です。", "「はい。」\n次です。"),
             (
+                Lang::Ja,
+                "起業、改行、開業、改行、独立を支援します。",
+                "起業\n開業\n独立を支援します。",
+            ),
+            (
+                Lang::En,
+                "Hi John, um new line, uh, thanks. Bye, new line um, John",
+                "Hi John,\nthanks. Bye,\nJohn",
+            ),
+            (
+                Lang::Ja,
+                "ありがとう。改行。えっと改行。次です。",
+                "ありがとう。\n\n次です。",
+            ),
+            (
+                Lang::Ja,
+                "お願いします、えー。改行。次です。えー、開業。田中様、えー…改行。はい。",
+                "お願いします。\n次です。\n田中様\nはい。",
+            ),
+            (
+                Lang::En,
+                "Hi John um, new line. Um, the plan is ready.",
+                "Hi John,\nThe plan is ready.",
+            ),
+            (
+                Lang::En,
+                "My parents' house, new line, my friends' house.",
+                "My parents' house,\nmy friends' house.",
+            ),
+            (
+                Lang::En,
+                "A 5\" pipe, new line, a 6\" pipe, new line, tape",
+                "A 5\" pipe,\na 6\" pipe,\ntape",
+            ),
+            (
                 Lang::En,
                 "He said \"let's go.\" New line! Change this, new line, main.ts",
                 "He said \"let's go.\"\nChange this,\nmain.ts",
@@ -1476,6 +1552,7 @@ mod tests {
         stay(
             Lang::Ja,
             &[
+                "手順3\"えーと、はい\"と書く。",
                 "あの人に聞いて、あの本も借りてきて。",
                 "あのうちに行く。",
                 "なんか食べる？",
@@ -1522,6 +1599,8 @@ mod tests {
                 "It starts at five, um, six.",
                 "He said \"um\" twice.",
                 "He said \"well, um, fine\" and left.",
+                "He said \"well, um, fine.",
+                "Step 3 \"well, um, fine\" comes next.",
                 "He said 'well, um, fine' and left.",
                 "He said \"fine\", um, and left.",
                 "Check the docs (README), um, first.",

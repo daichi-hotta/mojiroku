@@ -680,6 +680,8 @@ fn dictate(
     // The text went where the user is now, which may be a password too. And they may have turned the
     // history off.
     has_password |= in_password_field;
+    // Only 「改行」 leaves nothing to show in the history.
+    let samples = samples.filter(|_| !text.trim().is_empty());
     let samples = samples
         .filter(|_| !has_password && load_settings(app).is_ok_and(|now| now.dictation_history));
     if let Some(samples) = samples {

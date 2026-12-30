@@ -173,20 +173,33 @@ pub fn parse_meetings_answer(raw: &str, count: usize, lang: Lang) -> MeetingsAns
     }
 }
 
+/// A full stop after these ends no sentence.
+const ABBREVIATIONS_EN: &[&str] = &[
+    "apr", "aug", "co", "corp", "dec", "dr", "feb", "inc", "jan", "ltd", "mr", "mrs", "ms", "no",
+    "nov", "oct", "prof", "sep", "sept", "st", "vs",
+];
+
 /// Whether a further sentence or a contrast follows. A wrong guess only shows or hides a warning.
 fn goes_on(behind: &str) -> bool {
     let next_sentence = behind.match_indices(". ").any(|(i, _)| {
-        // Not after "Inc.", "Mr." or "U.S.".
-        let word = behind[..i].rsplit(' ').next().unwrap_or_default();
-        (word.is_empty() || word.len() > 3)
-            && behind[i + 2..].starts_with(|c: char| c.is_uppercase() || c.is_numeric())
+        let word = behind[..i]
+            .rsplit(|c: char| !c.is_alphanumeric() && c != '.')
+            .next()
+            .unwrap_or_default();
+        // Not after "Mr.", "U.S." or "A.".
+        let short = ABBREVIATIONS_EN.contains(&word.to_lowercase().as_str())
+            || word.split('.').all(|part| part.len() == 1);
+        !short
+            && behind[i + 2..]
+                .trim_start()
+                .starts_with(|c: char| c.is_uppercase() || c.is_numeric())
     });
     let after = |end| behind.split_once(end).map_or("", |(_, more)| more);
     next_sentence
         || ['。', '\n', ';', '；']
             .into_iter()
             .any(|end| after(end).contains(char::is_alphabetic))
-        || behind.starts_with(['が', 'け'])
+        || behind.trim_start().starts_with(['が', 'け'])
         || [" but ", "however", "although", "ただし", "ですが"]
             .into_iter()
             .any(|word| behind.contains(word))
@@ -355,12 +368,36 @@ mod tests {
             "The minutes of these meetings do not say when, where or how.",
             "The minutes of these meetings do not say who approved the 50,000 yen or 3.5% rule.",
             "The minutes of these meetings do not say whether Acme Inc. signed or Mr. Sato did.",
+            "The minutes of these meetings do not say whether Acme Corp. Japan or the U.S. Army did.",
+            "The minutes of these meetings do not say whether it is on Nov. 5 (Mr. Sato or Ms. Ito).",
         ] {
             let a = parse_meetings_answer(raw, 3, Lang::En);
             assert_eq!((a.text.as_str(), a.found), (raw, false));
         }
         let raw = "選んだ会議の議事録には見つかりませんでしたが、予算は 5 万円です [2]。";
         assert_eq!(parse_meetings_answer(raw, 3, Lang::Ja).meetings, [2]);
+        // No meeting to show: these get the warning.
+        for (raw, lang) in [
+            (
+                "The minutes of these meetings do not say who approved the 3.50. The budget is 50,000.",
+                Lang::En,
+            ),
+            (
+                "The minutes of these meetings do not say who. The budget is 50,000.",
+                Lang::En,
+            ),
+            (
+                "The minutes of these meetings do not say. [9] The budget is 50,000.",
+                Lang::En,
+            ),
+            (
+                "選んだ会議の議事録には見つかりませんでした [9]が、予算は 5 万円です。",
+                Lang::Ja,
+            ),
+        ] {
+            let a = parse_meetings_answer(raw, 3, lang);
+            assert!(a.found && a.meetings.is_empty(), "{raw}");
+        }
         for (raw, lang) in [
             (
                 "The minutes of these meetings do not say when; the budget is 50,000 [2].",

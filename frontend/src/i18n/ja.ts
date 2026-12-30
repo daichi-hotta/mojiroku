@@ -74,7 +74,7 @@ const ja = {
     },
     file: {
       title: "音声ファイル",
-      desc: "録音済みのファイルを文字起こし",
+      desc: "録音や動画のファイルを文字起こし",
     },
     busyDesc: "会議の記録中は使えません",
     upcoming: "これからの予定",
@@ -96,7 +96,7 @@ const ja = {
     otherFilesSkipped: "対応していないファイルは追加していません",
     filesAdded: (n: number) => `${n}件のファイルを追加しました`,
     moreFilesFailed: (n: number) => `ほか${n}件のファイルも追加できませんでした`,
-    audioFilterName: "音声ファイル",
+    audioFilterName: "音声・動画ファイル",
     dictationHint: {
       text: "声でほかのアプリに入力できます。キーを押しながら話すだけです。",
       open: "見てみる",
@@ -1105,6 +1105,7 @@ const ja = {
     "error.recording.audio_write": "ファイルを書き出せませんでした",
     "error.recording.export_into_app_data": "アプリのデータフォルダには書き出せません。別の場所を選んでください",
     "error.recording.unsupported_file": "対応していないファイル形式です",
+    "error.recording.no_sound": "この動画には、取り込める音声がありません",
     "error.recording.not_a_file": "通常のファイルではないため取り込めません（フォルダなどは選べません）",
     "error.system_audio.busy": "すでにシステム音声をキャプチャ中です",
     "error.system_audio.permission":

@@ -30,7 +30,7 @@ Include history, export, local summaries, and optional cloud summaries with a us
 
 | ID | Feature | Expected behavior | Phase |
 |---|---|---|---|
-| FR-1 | Import | Open MP3, WAV, M4A, and similar audio formats | 1 |
+| FR-1 | Import | Open MP3, WAV, M4A, and similar audio formats, and the sound of MP4 and MOV videos | 1 |
 | FR-2 | Transcribe | Run `whisper.cpp` via `whisper-rs` with large-v3 for Japanese using Core ML or Metal | 1 |
 | FR-3 | Summarize | Generate minutes, summaries, and action items with a local GGUF model by default | 1 |
 | FR-4 | Edit and export | Edit transcripts and minutes, copy to clipboard, or export Markdown, TXT, and DOCX | 1 |

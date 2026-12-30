@@ -28,9 +28,9 @@ export function upcomingEvents(evs: CalendarEvent[], now: number): CalendarEvent
   });
 }
 
-// Keep in sync with the Rust import allowlist.
-const AUDIO_EXT = ["mp3", "wav", "m4a", "aac", "aiff", "flac", "ogg"];
-const isAudio = (p: string) => AUDIO_EXT.some((x) => p.toLowerCase().endsWith(`.${x}`));
+// Keep in sync with the Rust import allowlist. The app keeps only the sound of a video (ADR-0097).
+const IMPORT_EXT = ["mp3", "wav", "m4a", "aac", "aiff", "flac", "ogg", "mp4", "m4v", "mov"];
+const canImport = (p: string) => IMPORT_EXT.some((x) => p.toLowerCase().endsWith(`.${x}`));
 /** Failed files that get a message of their own. */
 const FAILURES_SHOWN = 3;
 const fileName = (p: string) => p.split(/[\\/]/).pop() || p;
@@ -125,7 +125,7 @@ export function HomeView() {
     const selected = await open({
       multiple: true,
       directory: false,
-      filters: [{ name: t.home.audioFilterName, extensions: AUDIO_EXT }],
+      filters: [{ name: t.home.audioFilterName, extensions: IMPORT_EXT }],
     });
     if (selected?.length) void runFiles(selected);
   }, [runFiles, t]);
@@ -141,8 +141,8 @@ export function HomeView() {
         setDragOver(false);
         if (isAddingFiles()) return; // Ignore drops while busy.
         const { paths } = e.payload;
-        const audio = paths.filter(isAudio);
-        if (audio.length > 0) void runFiles(audio, audio.length < paths.length);
+        const files = paths.filter(canImport);
+        if (files.length > 0) void runFiles(files, files.length < paths.length);
         else if (paths.length > 0)
           toast(t.home.unsupportedFile, "error");
       }

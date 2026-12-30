@@ -4,6 +4,7 @@
 
 pub mod flac;
 pub mod silence;
+pub mod video;
 
 use std::fs::File;
 use std::path::Path;
@@ -34,12 +35,10 @@ pub fn decode_to_pcm16k_mono<P: AsRef<Path>>(path: P) -> Result<Vec<f32>> {
 fn decode_to_mono_f32<P: AsRef<Path>>(path: P) -> Result<(Vec<f32>, u32)> {
     let mut format = open_format(path.as_ref())?;
 
-    let track = default_track(format.as_ref())?;
+    let track = sound_track(format.as_ref())?;
     let mut track_id = track.id;
-    let src_rate = track
-        .codec_params
-        .sample_rate
-        .ok_or_else(|| CoreError::Audio("unknown sample rate".into()))?;
+    // As decoded: the header of an MP4 file has no room for more than 65,535 Hz.
+    let mut src_rate = None;
     let mut decoder = make_decoder(track)?;
 
     let mut mono: Vec<f32> = Vec::new();
@@ -53,12 +52,7 @@ fn decode_to_mono_f32<P: AsRef<Path>>(path: P) -> Result<(Vec<f32>, u32)> {
             // Rebuild the decoder when chained Ogg streams change tracks. Reject sample rate
             // changes.
             Err(SymphoniaError::ResetRequired) => {
-                let track = default_track(format.as_ref())?;
-                if track.codec_params.sample_rate != Some(src_rate) {
-                    return Err(CoreError::Audio(
-                        "chained stream changes the sample rate".into(),
-                    ));
-                }
+                let track = sound_track(format.as_ref())?;
                 track_id = track.id;
                 decoder = make_decoder(track)?;
                 continue;
@@ -72,6 +66,9 @@ fn decode_to_mono_f32<P: AsRef<Path>>(path: P) -> Result<(Vec<f32>, u32)> {
             Ok(decoded) => {
                 let spec = *decoded.spec();
                 let channels = spec.channels.count().max(1);
+                if *src_rate.get_or_insert(spec.rate) != spec.rate {
+                    return Err(CoreError::Audio("the sample rate changes".into()));
+                }
                 // Convert any sample format to interleaved f32 in [-1,1].
                 let mut sbuf = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
                 sbuf.copy_interleaved_ref(decoded);
@@ -86,7 +83,7 @@ fn decode_to_mono_f32<P: AsRef<Path>>(path: P) -> Result<(Vec<f32>, u32)> {
         }
     }
 
-    Ok((mono, src_rate))
+    Ok((mono, src_rate.unwrap_or(WHISPER_SAMPLE_RATE)))
 }
 
 fn open_format(path: &Path) -> Result<Box<dyn FormatReader>> {
@@ -109,10 +106,14 @@ fn open_format(path: &Path) -> Result<Box<dyn FormatReader>> {
     Ok(probed.format)
 }
 
-fn default_track(format: &dyn FormatReader) -> Result<&Track> {
+/// The default track, or the first one that can be decoded: a video often starts with the picture.
+fn sound_track(format: &dyn FormatReader) -> Result<&Track> {
     format
         .default_track()
-        .ok_or_else(|| CoreError::Audio("no default track".into()))
+        .into_iter()
+        .chain(format.tracks())
+        .find(|track| track.codec_params.sample_rate.is_some() && make_decoder(track).is_ok())
+        .ok_or_else(|| CoreError::Audio("no sound that can be decoded".into()))
 }
 
 fn make_decoder(track: &Track) -> Result<Box<dyn Decoder>> {

@@ -4,6 +4,7 @@ import { Button, ConfirmDialog, Popover, Spinner, Toggle } from "@/components/ui
 import { translateError, useI18n } from "@/i18n";
 import { useApp } from "@/lib/app";
 import { formatModelBytes } from "@/lib/modelStorage";
+import { forgetDeletions } from "@/lib/asks";
 import { closeBackup, listRecordingAudio, makeBackup, openBackup, restoreBackup, stopBackup } from "@/lib/tauri";
 import { recordingsRestored, runBackupWork, setFoundBackup, useBackupWork, useFoundBackup } from "./backupWork";
 
@@ -55,6 +56,7 @@ export function BackupRow() {
       try {
         // The terms and templates can have changed since the question.
         const words = await restoreBackup();
+        forgetDeletions();
         const back = { ...words, recordings: what.recordings };
         const left = notBack(words);
         const anything = back.recordings + back.terms + back.templates > 0;
