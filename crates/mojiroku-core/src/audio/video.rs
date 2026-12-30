@@ -8,7 +8,7 @@ use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{CodecParameters, CODEC_TYPE_AAC};
+use symphonia::core::codecs::{CodecParameters, Decoder, CODEC_TYPE_AAC};
 use symphonia::core::errors::Error as SymphoniaError;
 use symphonia::core::formats::{FormatReader, Packet};
 
@@ -16,6 +16,10 @@ use crate::error::{CoreError, Result};
 
 /// Packets that stand together in the M4A file, about a second.
 const CHUNK: usize = 50;
+/// Sound in one AAC packet, in samples for each channel.
+const AAC_PACKET: u32 = 1024;
+/// A WAV file counts its bytes with 32 bits. Some room is left for its header.
+const MAX_WAV_SAMPLES: u32 = (u32::MAX - 1024) / 2;
 
 fn io(e: std::io::Error) -> CoreError {
     CoreError::Io(e.to_string())
@@ -24,17 +28,33 @@ fn io(e: std::io::Error) -> CoreError {
 /// Write the sound of `video` as `stem` with the ending .m4a or .wav. With several sound tracks it is the first
 /// one that can be read. `None` if there is none.
 pub fn keep_sound(video: &Path, stem: &Path) -> Result<Option<PathBuf>> {
-    let mut format = super::open_format(video)?;
+    let format = super::open_format(video)?;
     let Ok(track) = super::sound_track(format.as_ref()) else {
         return Ok(None);
     };
     let (id, params) = (track.id, track.codec_params.clone());
     let as_it_is = params.codec == CODEC_TYPE_AAC && params.extra_data.is_some();
     let out = stem.with_extension(if as_it_is { "m4a" } else { "wav" });
-    let written = match as_it_is {
-        true => write_m4a(format.as_mut(), id, &params, &out),
-        false => write_wav(format.as_mut(), id, &params, &out),
+    let mut sound = Sound {
+        format,
+        id,
+        played: 0,
     };
+    let written = match as_it_is {
+        true => write_m4a(&mut sound, &params, &out),
+        false => write_wav(&mut sound, &params, &out),
+    }
+    .and_then(|any| {
+        // A download that stopped halfway has less than its index promises. One frame of a picture is no loss.
+        let (promised, a_second) = (
+            params.n_frames.unwrap_or_default(),
+            params.time_base.map_or(0, |base| u64::from(base.denom)),
+        );
+        match any && sound.played + a_second < promised {
+            true => Err(CoreError::Audio("the end of the video is missing".into())),
+            false => Ok(any),
+        }
+    });
     match written {
         Ok(true) => Ok(Some(out)),
         other => {
@@ -44,33 +64,48 @@ pub fn keep_sound(video: &Path, stem: &Path) -> Result<Option<PathBuf>> {
     }
 }
 
-/// The next packet of track `id`, without those of the picture. `None` at the end.
-fn next_packet(format: &mut dyn FormatReader, id: u32) -> Result<Option<Packet>> {
-    loop {
-        match format.next_packet() {
-            Ok(packet) if packet.track_id() == id => return Ok(Some(packet)),
-            Ok(_) => {}
-            Err(SymphoniaError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
-                return Ok(None)
+/// The packets of one track, without those of the picture.
+struct Sound {
+    format: Box<dyn FormatReader>,
+    id: u32,
+    /// How long the packets so far play, in ticks of the video.
+    played: u64,
+}
+
+impl Sound {
+    /// `None` at the end.
+    fn next_packet(&mut self) -> Result<Option<Packet>> {
+        loop {
+            match self.format.next_packet() {
+                Ok(packet) if packet.track_id() == self.id => {
+                    self.played += packet.dur;
+                    return Ok(Some(packet));
+                }
+                Ok(_) => {}
+                Err(SymphoniaError::IoError(e))
+                    if e.kind() == std::io::ErrorKind::UnexpectedEof =>
+                {
+                    return Ok(None)
+                }
+                Err(e) => return Err(CoreError::Audio(format!("read video: {e}"))),
             }
-            Err(e) => return Err(CoreError::Audio(format!("read video: {e}"))),
         }
     }
 }
 
-/// False if the track is empty.
-fn write_wav(
-    format: &mut dyn FormatReader,
-    id: u32,
-    params: &CodecParameters,
-    out: &Path,
-) -> Result<bool> {
-    let wav_error = |e: hound::Error| CoreError::Audio(format!("write wav: {e}"));
-    let mut decoder = symphonia::default::get_codecs()
+fn decoder_of(params: &CodecParameters) -> Result<Box<dyn Decoder>> {
+    symphonia::default::get_codecs()
         .make(params, &Default::default())
-        .map_err(|e| CoreError::Audio(format!("make decoder: {e}")))?;
+        .map_err(|e| CoreError::Audio(format!("make decoder: {e}")))
+}
+
+/// False if the track is empty.
+fn write_wav(sound: &mut Sound, params: &CodecParameters, out: &Path) -> Result<bool> {
+    let wav_error = |e: hound::Error| CoreError::Audio(format!("write wav: {e}"));
+    let mut decoder = decoder_of(params)?;
     let mut wav = None;
-    while let Some(packet) = next_packet(format, id)? {
+    let mut room = MAX_WAV_SAMPLES as usize;
+    while let Some(packet) = sound.next_packet()? {
         let decoded = match decoder.decode(&packet) {
             Ok(decoded) => decoded,
             // Skip damaged packets, as the transcription does.
@@ -89,6 +124,9 @@ fn write_wav(
         }
         let mut samples = SampleBuffer::<i16>::new(decoded.capacity() as u64, spec);
         samples.copy_interleaved_ref(decoded);
+        room = room
+            .checked_sub(samples.len())
+            .ok_or_else(|| CoreError::Audio("too long for a WAV file".into()))?;
         for sample in samples.samples() {
             wav.as_mut()
                 .map_or(Ok(()), |wav| wav.write_sample(*sample))
@@ -102,32 +140,34 @@ fn write_wav(
 }
 
 /// False if the track is empty.
-fn write_m4a(
-    format: &mut dyn FormatReader,
-    id: u32,
-    params: &CodecParameters,
-    out: &Path,
-) -> Result<bool> {
+fn write_m4a(sound: &mut Sound, params: &CodecParameters, out: &Path) -> Result<bool> {
     let mut file = BufWriter::new(File::create(out).map_err(io)?);
     let start = atom(b"ftyp", &[b"M4A \0\0\0\0M4A mp42isom"]);
     file.write_all(&start).map_err(io)?;
     // A 64-bit length, written at the end.
     file.write_all(b"\0\0\0\x01mdat\0\0\0\0\0\0\0\0")
         .map_err(io)?;
-    let mut packets: Vec<(u32, u32)> = Vec::new();
+    let mut sizes = Vec::new();
     let mut length = 16;
-    while let Some(packet) = next_packet(format, id)? {
+    let mut decoder = decoder_of(params)?;
+    let mut rate = None;
+    while let Some(packet) = sound.next_packet()? {
         file.write_all(&packet.data).map_err(io)?;
         length += packet.data.len() as u64;
-        packets.push((packet.data.len() as u32, packet.dur as u32));
+        sizes.push(packet.data.len() as u32);
+        if rate.is_none() {
+            // The header has no room for more than 65,535 Hz.
+            rate = decoder.decode(&packet).ok().map(|sound| sound.spec().rate);
+        }
     }
-    file.write_all(&index(params, &packets, start.len() as u64 + 16))
+    let Some(rate) = rate else { return Ok(false) };
+    file.write_all(&index(params, rate, &sizes, start.len() as u64 + 16))
         .map_err(io)?;
     file.seek(SeekFrom::Start(start.len() as u64 + 8))
         .map_err(io)?;
     file.write_all(&length.to_be_bytes()).map_err(io)?;
     file.flush().map_err(io)?;
-    Ok(!packets.is_empty())
+    Ok(true)
 }
 
 /// One box of an MP4 file (ISO/IEC 14496-12).
@@ -143,25 +183,14 @@ fn words(values: &[u32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_be_bytes()).collect()
 }
 
-/// The box that says where each packet is, how long it plays and how it is encoded.
-fn index(params: &CodecParameters, packets: &[(u32, u32)], first: u64) -> Vec<u8> {
-    let rate = params.sample_rate.unwrap_or_default();
-    // Ticks per second, as in the video.
-    let scale = params.time_base.map_or(rate, |base| base.denom);
+/// The box that says where each packet is, how long it plays and how it is encoded. All of them play equally long,
+/// also where the sound of the video has a gap: the transcription does not see that gap, and the player has to
+/// agree with it.
+fn index(params: &CodecParameters, rate: u32, sizes: &[u32], first: u64) -> Vec<u8> {
     let channels = params.channels.map_or(2, |c| c.count()) as u32;
-    let ticks: u64 = packets.iter().map(|(_, ticks)| u64::from(*ticks)).sum();
+    let count = sizes.len() as u32;
+    let ticks = u64::from(count) * u64::from(AAC_PACKET);
     let long = |ticks: u64| ticks.to_be_bytes();
-
-    // How long the packets play, as runs of the same length.
-    let mut runs: Vec<(u32, u32)> = Vec::new();
-    for (_, ticks) in packets {
-        match runs.last_mut() {
-            Some((count, same)) if same == ticks => *count += 1,
-            _ => runs.push((1, *ticks)),
-        }
-    }
-    let runs: Vec<u32> = runs.into_iter().flat_map(|(n, ticks)| [n, ticks]).collect();
-    let sizes: Vec<u32> = packets.iter().map(|(size, _)| *size).collect();
 
     // Where the chunks start, and how many packets they have: all the same, but perhaps not the last.
     let mut at = first;
@@ -183,17 +212,14 @@ fn index(params: &CodecParameters, packets: &[(u32, u32)], first: u64) -> Vec<u8
                 b"stsd",
                 &[&words(&[0, 1]), &aac_entry(params, channels, rate)],
             ),
-            &atom(
-                b"stts",
-                &[&words(&[0, runs.len() as u32 / 2]), &words(&runs)],
-            ),
+            &atom(b"stts", &[&words(&[0, 1, count, AAC_PACKET])]),
             &atom(
                 b"stsc",
                 &[&words(&[0, in_chunks.len() as u32 / 3]), &words(&in_chunks)],
             ),
             &atom(
                 b"stsz",
-                &[&words(&[0, 0, sizes.len() as u32]), &words(&sizes)],
+                &[&words(&[0, 0, sizes.len() as u32]), &words(sizes)],
             ),
             &atom(b"co64", &[&words(&[0, chunks]), &starts]),
         ],
@@ -233,7 +259,7 @@ fn index(params: &CodecParameters, packets: &[(u32, u32)], first: u64) -> Vec<u8
                         b"mdhd",
                         &[
                             &version_1,
-                            &words(&[scale]),
+                            &words(&[rate]),
                             &long(ticks),
                             &words(&[0x55c4_0000]),
                         ],
@@ -248,7 +274,7 @@ fn index(params: &CodecParameters, packets: &[(u32, u32)], first: u64) -> Vec<u8
         b"mvhd",
         &[
             &version_1,
-            &words(&[scale]),
+            &words(&[rate]),
             &long(ticks),
             &words(&[0x1_0000, 0x0100_0000, 0, 0]),
             &matrix,
@@ -302,14 +328,15 @@ mod tests {
         dir
     }
 
-    fn packets(path: &Path) -> Vec<(u64, u64, Box<[u8]>)> {
-        let mut format = crate::audio::open_format(path).unwrap();
+    fn packets(path: &Path) -> Vec<Box<[u8]>> {
+        let format = crate::audio::open_format(path).unwrap();
         let id = crate::audio::sound_track(format.as_ref()).unwrap().id;
-        let mut all = Vec::new();
-        while let Some(p) = next_packet(format.as_mut(), id).unwrap() {
-            all.push((p.ts, p.dur, p.data));
-        }
-        all
+        let mut sound = Sound {
+            format,
+            id,
+            played: 0,
+        };
+        std::iter::from_fn(|| sound.next_packet().unwrap().map(|packet| packet.data)).collect()
     }
 
     /// Made with `ffmpeg -f lavfi -i testsrc -f lavfi -i sine=440`: the picture is the first track.
@@ -320,6 +347,8 @@ mod tests {
             // Nothing here decodes the first of its two sound tracks.
             ("video-opus-aac.mp4", "a.m4a"),
             ("video-aac.mp4", "a.m4a"),
+            // Its header says 0 Hz, because 96,000 do not fit.
+            ("video-96k.mp4", "a.m4a"),
             ("video-pcm.mov", "a.wav"),
         ] {
             let video = fixture(name);
@@ -329,7 +358,8 @@ mod tests {
             assert!(sound == decode_to_pcm16k_mono(&video).unwrap(), "{name}");
             assert!(sound.len() > 15_000 && sound.iter().any(|s| s.abs() > 0.05));
         }
-        // Bytes and times. There are more packets than in one chunk.
+        // There are more packets than in one chunk.
+        keep_sound(&fixture("video-aac.mp4"), &dir.join("a")).unwrap();
         let same = packets(&dir.join("a.m4a"));
         assert!(same.len() > CHUNK && same == packets(&fixture("video-aac.mp4")));
         std::fs::remove_dir_all(&dir).unwrap();
@@ -348,6 +378,10 @@ mod tests {
         assert_eq!(keep_sound(&path, &dir.join("a")).unwrap(), None);
         // Not a video at all.
         std::fs::write(&path, b"nothing").unwrap();
+        assert!(keep_sound(&path, &dir.join("a")).is_err());
+        // The index is at the start, but the copy of the file stopped halfway.
+        let whole = std::fs::read(fixture("video-96k.mp4")).unwrap();
+        std::fs::write(&path, &whole[..whole.len() / 2]).unwrap();
         assert!(keep_sound(&path, &dir.join("a")).is_err());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(&dir).unwrap();

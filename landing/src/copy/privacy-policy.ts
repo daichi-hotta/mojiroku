@@ -218,7 +218,7 @@ export const ja: PrivacyPolicyCopy = {
       {
         host: "選んだフォルダの同期サービス（iCloud Drive など）",
         when: "議事録を保存するフォルダやバックアップの保存先として、同期サービスの対象になっているフォルダを選んだとき",
-        what: "そのフォルダに保存した議事録のファイル（タイトル、日付、長さ、録音の種類、タグ、話者名、議事録・要約、文字起こし）。バックアップの場合は、録音に関するデータベースの内容すべて（メモ、参加者の名前、声の特徴量を含む）、設定の「用語」と要約テンプレート、含めることを選んだ音声。mojiroku はフォルダに保存するのみで、外部への送信は同期サービス側が行います",
+        what: "そのフォルダに保存した議事録のファイル（タイトル、日付、長さ、録音の種類、タグ、話者名、議事録・要約、文字起こし）。バックアップの場合は、録音に関するデータベースの内容すべて（メモ、参加者の名前、声の特徴量を含む）と、含めることを選んだ音声。mojiroku はフォルダに保存するのみで、外部への送信は同期サービス側が行います",
         trigger: "設定でフォルダを選んだとき（以降は議事録を作るたび、または内容が変わったときに自動）と、履歴で録音を選んでフォルダに保存したとき。バックアップは作るたび",
       },
       {
@@ -565,7 +565,7 @@ export const en: PrivacyPolicyCopy = {
       {
         host: "The service that syncs a folder you choose (such as iCloud Drive)",
         when: "When you choose a folder for minutes, or a place for a backup, that such a service syncs",
-        what: "The files with the minutes saved there: the title, the date, the length, the kind of recording, the tags, speaker names, minutes and summaries, and the transcript. For a backup, everything the database holds about your recordings, including notes, the names of participants and the voice embeddings, the terms and the summary templates from Settings, and the audio if you include it. mojiroku only saves them in the folder; the service sends them on",
+        what: "The files with the minutes saved there: the title, the date, the length, the kind of recording, the tags, speaker names, minutes and summaries, and the transcript. For a backup, everything the database holds about your recordings, including notes, the names of participants and the voice embeddings, and the audio if you include it. mojiroku only saves them in the folder; the service sends them on",
         trigger: "Once you choose the folder; from then on automatically, whenever minutes are made or their content changes, and each time you save selected recordings to the folder from the history. For a backup, each time you make one",
       },
       {

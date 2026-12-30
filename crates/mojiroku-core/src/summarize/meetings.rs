@@ -175,17 +175,20 @@ pub fn parse_meetings_answer(raw: &str, count: usize, lang: Lang) -> MeetingsAns
 
 /// A full stop after these ends no sentence.
 const ABBREVIATIONS_EN: &[&str] = &[
-    "co", "corp", "dr", "inc", "ltd", "mr", "mrs", "ms", "no", "prof", "st", "vs",
+    "apr", "aug", "co", "corp", "dec", "dr", "feb", "inc", "jan", "ltd", "mr", "mrs", "ms", "no",
+    "nov", "oct", "prof", "sep", "sept", "st", "vs",
 ];
 
 /// Whether a further sentence or a contrast follows. A wrong guess only shows or hides a warning.
 fn goes_on(behind: &str) -> bool {
     let next_sentence = behind.match_indices(". ").any(|(i, _)| {
-        let word = behind[..i].rsplit(' ').next().unwrap_or_default();
+        let word = behind[..i]
+            .rsplit(|c: char| !c.is_alphanumeric() && c != '.')
+            .next()
+            .unwrap_or_default();
         // Not after "Mr.", "U.S." or "A.".
         let short = ABBREVIATIONS_EN.contains(&word.to_lowercase().as_str())
-            || word.contains('.')
-            || word.len() == 1;
+            || word.split('.').all(|part| part.len() == 1);
         !short
             && behind[i + 2..]
                 .trim_start()
@@ -366,6 +369,7 @@ mod tests {
             "The minutes of these meetings do not say who approved the 50,000 yen or 3.5% rule.",
             "The minutes of these meetings do not say whether Acme Inc. signed or Mr. Sato did.",
             "The minutes of these meetings do not say whether Acme Corp. Japan or the U.S. Army did.",
+            "The minutes of these meetings do not say whether it is on Nov. 5 (Mr. Sato or Ms. Ito).",
         ] {
             let a = parse_meetings_answer(raw, 3, Lang::En);
             assert_eq!((a.text.as_str(), a.found), (raw, false));
@@ -374,6 +378,10 @@ mod tests {
         assert_eq!(parse_meetings_answer(raw, 3, Lang::Ja).meetings, [2]);
         // No meeting to show: these get the warning.
         for (raw, lang) in [
+            (
+                "The minutes of these meetings do not say who approved the 3.50. The budget is 50,000.",
+                Lang::En,
+            ),
             (
                 "The minutes of these meetings do not say who. The budget is 50,000.",
                 Lang::En,
