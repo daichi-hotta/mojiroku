@@ -42,7 +42,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
-use mojiroku_core::dictation::{line_break_terms, spoken_text, typed_text};
+use mojiroku_core::dictation::{dictated_text, line_break_terms, spoken_text, LineBreaks};
 use mojiroku_core::lang::Lang;
 use mojiroku_core::models::live_transcription_models_ready;
 use tauri::{AppHandle, Emitter, Manager};
@@ -575,7 +575,7 @@ fn dictate(
     // Only a press that is no shortcut and not too short waits for the permit, and so stops a
     // translation. Dropping `dictating` without a word means it was neither.
     let (dictating, dictation) = mpsc::channel::<()>();
-    let breaks_lines = settings.dictation_line_breaks;
+    let breaks = line_breaks(&settings);
     let (audio, terms) = (microphone.reader(), terms(settings, lang));
     // Whether the user typed a password at any time between the press and the end.
     let mut has_password = starts_with_password.is_some_and(|answer| answer.join().unwrap_or(true));
@@ -589,7 +589,7 @@ fn dictate(
         {
             return Err(Problem::Working);
         }
-        let listener = Listener::load(audio, &models_dir, &terms, lang, keeps_history)
+        let listener = Listener::load(audio, &models_dir, &terms, lang, breaks, keeps_history)
             .and_then(|listener| listener.listen(&spoke, &transcribed))
             .map_err(|_| Problem::Transcription)?;
         drop(turn);
@@ -665,11 +665,10 @@ fn dictate(
     let (transcript, samples) = listener.finish().map_err(|_| Problem::Transcription)?;
     // Other work must not wait until the user is back at a locked Mac.
     drop(permit);
-    let spoken = spoken_text(&transcript, lang);
-    if spoken.is_empty() {
+    if spoken_text(&transcript, lang).is_empty() {
         return Err(Problem::NothingHeard);
     }
-    let text = typed_text(&spoken, lang, breaks_lines);
+    let text = dictated_text(&transcript, lang, breaks);
     has_password |= keeps_history && is_password_field();
     let Pasted {
         is_typed,
@@ -712,6 +711,13 @@ fn dictate(
         return Err(Problem::Administrator);
     }
     Err(problem)
+}
+
+fn line_breaks(settings: &Settings) -> LineBreaks {
+    LineBreaks {
+        spoken: settings.dictation_line_breaks,
+        paragraphs: settings.dictation_paragraphs,
+    }
 }
 
 /// What Whisper gets as terms.

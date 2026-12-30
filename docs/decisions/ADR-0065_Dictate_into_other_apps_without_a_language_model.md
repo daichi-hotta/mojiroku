@@ -134,6 +134,15 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   sides, so 「改行してください」 and "a brand-new line" stay. Whisper writes the homophone 「開業」 for 「改行」, so
   「改行」 goes to it as a term, and 「開業」 counts too, but only as a whole sentence. Whoever answers with this
   one word loses it. It is off by default, because a pasted new line can run a command in a terminal.
+- **An empty line at a long pause in a long text, only when it is switched on** (added 2026-12-30). Long
+  dictations came out as one block. `dictated_text` starts a paragraph where the user is silent for about
+  two seconds after the end of a sentence and the paragraph so far, or the line since a spoken 「改行」, has 60
+  letters (120 in English). So a pause for thought inside a sentence and short sentences with pauses between
+  them change nothing. No model decides what belongs together. In three synthetic dictations of 35 to 55
+  seconds (two Japanese, one English), each transcribed in one piece, with two such pauses each and one more
+  inside a sentence, a paragraph began at five of the six and nowhere else. At the sixth, Whisper had stopped
+  writing full stops. The words stayed the same. With real voices it is not measured. It is off by default
+  for the same reason as above.
 - **A small display at the bottom of the screen** shows that mojiroku listens, that it works, and what
   went wrong. It replaces notifications, which many users turn off. It is a native panel, because it must
   not take the keyboard from the app that gets the text, and has to show over a full-screen app.

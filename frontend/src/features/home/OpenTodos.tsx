@@ -103,7 +103,8 @@ export function OpenTodos({
   const people = items.flatMap((a) => a.people).filter((name) => name !== "everyone");
   const names = [...people, "self", ...(chosenOwner === null ? [] : [chosenOwner])];
   const spelling = new Map(names.reverse().map((name) => [personKey(name), name]));
-  const owners = [...spelling.values()].sort((a, b) => a.localeCompare(b, lang));
+  const others = [...spelling.values()].filter((name) => name !== "self");
+  const owners = ["self", ...others.sort((a, b) => a.localeCompare(b, lang))];
   const owner = heading === undefined && chosenOwner !== null ? (spelling.get(personKey(chosenOwner)) ?? null) : null;
   const ofOwner = (a: OpenActionItem) => a.people.some((name) => name === "everyone" || personKey(name) === personKey(owner ?? ""));
   // Where the minutes name somebody unknown, that can be the chosen person, for example under an old name.

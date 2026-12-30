@@ -105,6 +105,14 @@ export function DictationSettings({
             onChange={(v) => void save({ dictation_line_breaks: v })}
           />
         )}
+        {enabled && (
+          <ToggleRow
+            title={td.paragraphs}
+            desc={td.paragraphsDesc}
+            checked={cfg.dictation_paragraphs}
+            onChange={(v) => void save({ dictation_paragraphs: v })}
+          />
+        )}
         <ToggleRow
           title={td.history}
           desc={td.historyDesc}

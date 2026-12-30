@@ -5,12 +5,14 @@
 //! whatever can also be meant stays as it was spoken.
 
 mod history;
+mod paragraphs;
 
 use std::ops::Range;
 
 use crate::lang::Lang;
 use crate::Transcript;
 pub use history::{remove_old_audio, Dictation, DictationHistory};
+pub use paragraphs::{dictated_text, LineBreaks};
 
 /// Words that are always fillers. A Japanese one starts after a pause or one of [`BEFORE_FILLER_JA`],
 /// because 「へえーと」 has another 「えーと」 in it.
@@ -214,9 +216,12 @@ pub fn spoken_text(transcript: &Transcript, lang: Lang) -> String {
     let mut text = String::new();
     for segment in &transcript.segments {
         let next = segment.text.trim();
-        // "README" and "file" must not become one word in Japanese either.
+        // "README" and "file" must not become one word in Japanese either, nor "Thank you." and "See you."
+        // stand without a space.
         let two_words = text.ends_with(|c: char| c.is_ascii_alphanumeric())
-            && next.starts_with(|c: char| c.is_ascii_alphanumeric());
+            && next.starts_with(|c: char| c.is_ascii_alphanumeric())
+            || text.ends_with(['.', '!', '?', ','])
+                && next.starts_with(|c: char| c.is_ascii_alphabetic());
         if !text.is_empty() && !next.is_empty() && (lang == Lang::En || two_words) {
             text.push(' ');
         }
@@ -338,7 +343,7 @@ pub fn line_break_terms(lang: Lang) -> &'static [&'static str] {
 
 /// What is typed for a [`spoken_text`]: [`tidy_text`], and with `breaks_lines` a new line where the user said
 /// 「改行」, "new line" or "new paragraph" with a pause on both sides.
-pub fn typed_text(spoken: &str, lang: Lang, breaks_lines: bool) -> String {
+fn typed_text(spoken: &str, lang: Lang, breaks_lines: bool) -> String {
     if !breaks_lines {
         return tidy_text(spoken, lang);
     }
@@ -1531,6 +1536,18 @@ mod tests {
         assert_eq!(spoken_text(&transcript, Lang::En), "one two three");
         assert_eq!(spoken_text(&transcript, Lang::Ja), "one two three");
         assert_eq!(spoken_text(&Transcript::default(), Lang::Ja), "");
+        let transcript = Transcript {
+            language: None,
+            segments: vec![
+                segment("Thank you."),
+                segment("See you."),
+                segment("では。"),
+            ],
+        };
+        assert_eq!(
+            spoken_text(&transcript, Lang::Ja),
+            "Thank you. See you.では。"
+        );
     }
 
     #[test]

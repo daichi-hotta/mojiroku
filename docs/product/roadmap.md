@@ -38,6 +38,7 @@ Most of the original beta and Studio redesign scope has shipped or merged to `de
 | Playback memory | On `develop` | Playback keeps its speed, and goes on where it stopped in a recording. |
 | Skip silence | On `develop` | Playback can jump over parts of three seconds or more without a transcript line. |
 | Spoken line breaks | On `develop` | Dictation can start a new line where the user says 「改行」 or "new line" ([ADR-0065](../decisions/ADR-0065_Dictate_into_other_apps_without_a_language_model.md)). |
+| Paragraphs in dictation | On `develop` | A long dictation can start a paragraph where the user pauses between two sentences ([ADR-0065](../decisions/ADR-0065_Dictate_into_other_apps_without_a_language_model.md)). |
 | Backup | On `develop` | Settings copies the history, the terms and the summary templates to a folder, with or without the audio, and brings back what the app does not have ([ADR-0094](../decisions/ADR-0094_Copy_the_history_to_a_folder_and_bring_back_only_what_is_missing.md)). |
 | Remove a passage | On `develop` | Chosen lines go from a transcript, and their audio becomes silent ([ADR-0095](../decisions/ADR-0095_Remove_a_passage_by_silencing_it.md)). |
 | Windows support | On `develop` | Recording, transcription, minutes and dictation work ([ADR-0084](../decisions/ADR-0084_Build_mojiroku_for_Windows_without_dictation_first.md), [ADR-0093](../decisions/ADR-0093_Dictate_into_other_apps_on_Windows.md)). It goes out through the Microsoft Store ([ADR-0087](../decisions/ADR-0087_Offer_mojiroku_for_Windows_in_the_Microsoft_Store.md), #194). |

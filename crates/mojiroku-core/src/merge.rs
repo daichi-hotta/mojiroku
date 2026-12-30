@@ -126,7 +126,8 @@ const STARTS_WITH_TO: [&str; 18] = [
     "ってことは",
 ];
 
-fn is_sure_end((before, after): (&str, &str)) -> bool {
+/// Whether a sentence ends between the two. `before` has to end with its mark.
+pub(crate) fn is_sure_end((before, after): (&str, &str)) -> bool {
     let sentence = before.trim_end_matches(CLOSING);
     let next = after.trim_start();
     // 「行けますか？」と聞いた, and not 「どうでしたか？とても良かった」.
