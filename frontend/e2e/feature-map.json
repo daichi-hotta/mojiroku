@@ -1301,6 +1301,18 @@
       "args": { "start_meeting_recording": { "withoutMic": false } },
       "expect": ["role=button[name=/^Stop/]"]
     },
+    { "id": "tray.record-while-typing", "screen": "settings-models", "action": "Open the recording that started from the menu bar icon while a text was typed",
+      "steps": [{"fill": "role=textbox[name=\"New term\"]", "value": "Kisaragi"}, {"emit": "tray://record", "payload": true}, {"called": "start_meeting_recording"}, {"click": "role=status >> role=button[name=\"Open\"]"}],
+      "commands": ["start_meeting_recording"],
+      "expect": ["role=button[name=/^Stop/]"],
+      "absent": ["role=textbox[name=\"New term\"]"]
+    },
+    { "id": "tray.denied-while-typing", "screen": "home-denied", "action": "Open the permission steps after a start from the menu bar icon while a text was typed",
+      "steps": [{"click": "role=button[name=\"Settings\"]"}, {"click": "role=button[name=\"AI models\"]"}, {"fill": "role=textbox[name=\"New term\"]", "value": "Kisaragi"}, {"emit": "tray://record", "payload": true}, {"click": "role=status >> role=button[name=\"Open\"]"}],
+      "commands": [],
+      "notCommands": ["start_meeting_recording"],
+      "expect": ["role=button[name=\"Open System Settings\"]"]
+    },
     { "id": "tray.stop", "screen": "home", "action": "Stop and save the running recording from the menu bar icon",
       "steps": [{"emit": "tray://record", "payload": true}, {"called": "start_meeting_recording"}, {"settle": true}, {"emit": "tray://record", "payload": false}],
       "commands": ["stop_meeting_recording"]
