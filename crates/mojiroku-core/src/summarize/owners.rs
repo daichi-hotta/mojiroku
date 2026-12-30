@@ -61,6 +61,8 @@ const HONORIFICS: [&str; 6] = ["さん", "さま", "様", "氏", "くん", "ち�
 const PARTICLES: [&str; 4] = ["と", "や", "が", "は"];
 /// What can stand between two owners, or beside one, and is nobody.
 const JOINS: [&str; 5] = ["and", "or", "both", "及び", "および"];
+/// 「全員（田中以外）」 is everybody but the one with the name.
+const EXCEPT: [&str; 6] = ["以外", "除", "except", "excluding", "without", "but"];
 /// "Team lead" is one person.
 const LEADERS: [&str; 3] = ["lead", "leader", "manager"];
 /// Words in a name that others have too.
@@ -70,7 +72,7 @@ pub(crate) struct Owner {
     /// Everybody whom it can mean, each once: the user as `self`, others by name. A team is `everyone`, but
     /// not beside somebody, whom it only describes: 「田中（営業チーム）」.
     pub people: Vec<String>,
-    /// Whether nobody else can be meant.
+    /// Whether nobody else can be meant: the text has only names of this recording in it, and none is a guess.
     pub is_clear: bool,
 }
 
@@ -80,12 +82,20 @@ struct Text {
     breaks: HashSet<usize>,
 }
 
-/// Who was found, which places they take, and whether somebody of this recording may be hidden by a longer
-/// name from another one.
+/// How much of a name the text has.
+#[derive(Clone, Copy, PartialEq)]
+enum Match {
+    /// Perhaps the family name of a name without a space.
+    Guess,
+    Part,
+    All,
+}
+
+/// Who was found, which places they take, and whether each is somebody of this recording and no guess.
 struct Found {
     names: Vec<String>,
     taken: HashSet<usize>,
-    hides: bool,
+    is_sure: bool,
 }
 
 /// The people who can own a to-do.
@@ -152,14 +162,23 @@ impl Owners {
         let text = name_key(owner);
         // Not the user: "self-service team".
         let words = latin_words(&text.replace("self-", ""));
+        let excepts = |word: &&str| {
+            words.iter().any(|w| w == word) || !word.is_ascii() && text.contains(*word)
+        };
+        if EXCEPT.iter().any(excepts) {
+            return Owner {
+                people: Vec::new(),
+                is_clear: false,
+            };
+        }
         let text = Text::new(&text);
         let in_chars = self.find_in(text.chars.len(), recording, |p, at| p.in_chars(&text, at));
         let in_words = self.find_in(words.len(), recording, |p, at| p.in_words(&words, at));
         let is_nobody =
             |word: &String| JOINS.contains(&word.as_str()) || LATIN_TITLES.contains(&word.as_str());
         let mut rest = words.iter().enumerate();
-        let mut is_clear = !in_chars.hides
-            && !in_words.hides
+        let mut is_clear = in_chars.is_sure
+            && in_words.is_sure
             && !text.says_more(&in_chars.taken)
             && rest.all(|(at, word)| in_words.taken.contains(&at) || is_nobody(word));
         let mut people = in_chars.names;
@@ -177,17 +196,17 @@ impl Owners {
     /// The longest name at each place, and of names as long as each other those of the same recording. A longer
     /// one from another recording does not hide somebody of this one: with "Sam" and "Lee" here, "Sam, Lee" is
     /// not only the "Sam Lee" of last week.
-    /// `matched` gives the length of the name at a place, and whether it is all of it.
+    /// `matched` gives the length of what the text has of a name at a place.
     fn find_in(
         &self,
         end: usize,
         recording: &str,
-        matched: impl Fn(&Person, usize) -> Option<(usize, bool)>,
+        matched: impl Fn(&Person, usize) -> Option<(usize, Match)>,
     ) -> Found {
         let mut found = Found {
             names: Vec::new(),
             taken: HashSet::new(),
-            hides: false,
+            is_sure: true,
         };
         let mut at = 0;
         while at < end {
@@ -195,21 +214,24 @@ impl Owners {
                 .0
                 .iter()
                 .filter_map(|p| {
-                    let (length, is_all) = matched(p, at)?;
+                    let (length, kind) = matched(p, at)?;
                     let is_here = p.recordings.contains(recording);
-                    Some(((length, is_here, is_here && is_all), &p.shown))
+                    let rank = (length, is_here, is_here && kind == Match::All);
+                    Some((rank, kind, &p.shown))
                 })
                 .collect();
-            let Some(best) = ranked.iter().map(|(rank, _)| *rank).max() else {
+            let Some(best) = ranked.iter().map(|(rank, ..)| *rank).max() else {
                 at += 1;
                 continue;
             };
-            let here = || ranked.iter().map(|(rank, _)| *rank).filter(|rank| rank.1);
-            let all_here = here().filter(|rank| rank.2).max();
-            found.hides |= !best.1 && all_here.is_none() && here().next().is_some();
+            let ranks = ranked.iter().map(|(rank, ..)| *rank);
+            let all_here = ranks.filter(|rank| rank.2).max();
             let is_found = |rank| rank == best || Some(rank) == all_here;
-            let names = ranked.iter().filter(|(rank, _)| is_found(*rank));
-            found.names.extend(names.map(|(_, name)| (*name).clone()));
+            for (rank, kind, name) in ranked.iter().filter(|(rank, ..)| is_found(*rank)) {
+                let is_known = rank.1 || [SELF, EVERYONE].contains(&name.as_str());
+                found.is_sure &= is_known && *kind != Match::Guess;
+                found.names.push((*name).clone());
+            }
             let length = all_here.filter(|_| !best.1).unwrap_or(best).0;
             found.taken.extend(at..at + length);
             at += length;
@@ -231,25 +253,31 @@ impl Text {
         Self { chars, breaks }
     }
 
-    /// Whether something in Japanese is left beside the names at `taken`, other than titles and joins.
+    /// Whether something in Japanese is left beside the names at `taken`, other than their titles and joins. A
+    /// title of its own is somebody: 「自分と社長」.
     fn says_more(&self, taken: &HashSet<usize>) -> bool {
-        let is_left = |(at, c): (usize, &char)| {
-            let is_left = !taken.contains(&at) && is_japanese(*c);
-            if is_left {
-                *c
-            } else {
-                ' '
+        let is_left = |at: &usize| !taken.contains(at) && is_japanese(self.chars[*at]);
+        let mut at = 0;
+        while at < self.chars.len() {
+            let part: String = (at..self.chars.len())
+                .take_while(is_left)
+                .map(|i| self.chars[i])
+                .collect();
+            let mut rest = part.as_str();
+            if at > 0 && taken.contains(&(at - 1)) {
+                let mut titles = TITLES.iter().chain(&HONORIFICS);
+                while let Some(after) = titles.find_map(|title| rest.strip_prefix(*title)) {
+                    rest = after;
+                    titles = TITLES.iter().chain(&HONORIFICS);
+                }
             }
-        };
-        let left: String = self.chars.iter().enumerate().map(is_left).collect();
-        let nobody = TITLES.iter().chain(&HONORIFICS);
-        let nobody: Vec<_> = nobody.chain(&PARTICLES).chain(&JOINS).collect();
-        left.split(' ').any(|mut part| {
-            while let Some(rest) = nobody.iter().find_map(|word| part.strip_prefix(**word)) {
-                part = rest;
+            let mut joins = PARTICLES.iter().chain(&JOINS);
+            if !rest.is_empty() && !joins.any(|join| rest == *join) {
+                return true;
             }
-            !part.is_empty()
-        })
+            at += part.chars().count() + 1;
+        }
+        false
     }
 }
 
@@ -287,7 +315,7 @@ impl Person {
 
     /// The name, a part of it, or the family name of 「佐藤花子」. Where that ends is not known, so it is what
     /// the text has in common with the beginning of the name.
-    fn in_chars(&self, text: &Text, at: usize) -> Option<(usize, bool)> {
+    fn in_chars(&self, text: &Text, at: usize) -> Option<(usize, Match)> {
         if self.whole.is_empty() {
             return None;
         }
@@ -295,20 +323,21 @@ impl Person {
             text.chars[at..].starts_with(name) && self.stands_alone(text, at, name.len())
         };
         if has(&self.whole) {
-            return Some((self.whole.len(), true));
+            return Some((self.whole.len(), Match::All));
         }
         if let Some(part) = self.parts.iter().filter(|p| has(p)).max_by_key(|p| p.len()) {
-            return Some((part.len(), false));
+            return Some((part.len(), Match::Part));
         }
         let both = self.whole.iter().zip(&text.chars[at..]);
         let common = both.take_while(|(a, b)| a == b && is_kanji(**a)).count();
-        let is_family_name =
-            self.parts.len() == 1 && common > 0 && self.stands_alone(text, at, common);
-        is_family_name.then_some((common, false))
+        // Not of the words for the user and a team, which are in no recording.
+        let has_family_name = self.parts.len() == 1 && !self.recordings.is_empty();
+        let is_family_name = has_family_name && common > 0 && self.stands_alone(text, at, common);
+        is_family_name.then_some((common, Match::Guess))
     }
 
     /// The name or a word of it.
-    fn in_words(&self, text: &[String], at: usize) -> Option<(usize, bool)> {
+    fn in_words(&self, text: &[String], at: usize) -> Option<(usize, Match)> {
         let next = text.get(at + 1).map_or("", |word| word);
         if self.shown == EVERYONE && LEADERS.contains(&next) {
             return None;
@@ -317,18 +346,20 @@ impl Person {
         let is_initial = matches!(&self.words[..], [word] if word.chars().count() == 1);
         let can_be_all = self.whole.is_empty() || !is_initial;
         if !self.words.is_empty() && can_be_all && text[at..].starts_with(&self.words) {
-            return Some((self.words.len(), self.whole.is_empty()));
+            let is_all = self.whole.is_empty();
+            let kind = if is_all { Match::All } else { Match::Part };
+            return Some((self.words.len(), kind));
         }
         let word = &text[at];
         let is_word = self.words.contains(word)
             && word.chars().count() > 1
             && !LATIN_TITLES.contains(&word.as_str());
-        is_word.then_some((1, false))
+        is_word.then_some((1, Match::Part))
     }
 
-    /// Whether the name at `at` is not a piece of another one: 「林」 in 「小林」 or 「林田」, 「久保」 in 「大久保」,
-    /// 「キム」 in 「キムラ」. A longer name in kanji can have any word after it: 「佐藤本部長」. A team can have any
-    /// word before it: 「デザインチーム」. With 「の」 after it, it only says whose: 「自分の上司」.
+    /// Whether the name at `at` is not a piece of another one: 「林」 in 「小林」, 「久保」 in 「久保田」, 「キム」 in
+    /// 「キムラ」, 「りこ」 in 「まりこ」. A team can have any word before it: 「デザインチーム」. With 「の」 after it, it
+    /// only says whose: 「自分の上司」.
     fn stands_alone(&self, text: &Text, at: usize, length: usize) -> bool {
         let Text {
             chars: text,
@@ -337,7 +368,9 @@ impl Person {
         let before = at.checked_sub(1).filter(|_| !breaks.contains(&at));
         let is_begun = before.is_some_and(|i| {
             let (before, first) = (text[i], text[at]);
-            is_kanji(before) && is_kanji(first) || is_katakana(before) && is_katakana(first)
+            is_kanji(before) && is_kanji(first)
+                || is_katakana(before) && is_katakana(first)
+                || is_hiragana(before) && is_hiragana(first) && !"とやがはの".contains(before)
         });
         if is_begun && self.shown != EVERYONE {
             return false;
@@ -361,7 +394,7 @@ impl Person {
         };
         let last = text[at + length - 1];
         let goes_on = is_katakana(last) && is_katakana(after)
-            || length == 1 && is_kanji(after)
+            || is_kanji(last) && is_kanji(after)
             || is_hiragana(last)
                 && is_hiragana(after)
                 && !PARTICLES.iter().any(|p| rest.starts_with(p));
@@ -426,6 +459,8 @@ mod tests {
                 ("皆様", &["everyone"]),
                 ("みなさん", &["everyone"]),
                 ("皆川さん", &[]),
+                ("鈴木健一", &[]),
+                ("健一さん", &[]),
                 ("みなみさん", &[]),
                 ("デザインチーム", &["everyone"]),
                 ("プロジェクトメンバー", &["everyone"]),
@@ -483,7 +518,8 @@ mod tests {
                 ("林田", &[]),
                 ("佐々木", &["佐々木"]),
                 ("R&D", &[]),
-                ("全員（田中以外）", &["田中一郎"]),
+                ("全員（田中以外）", &[]),
+                ("Everyone except Kim", &[]),
                 ("デザインチームの田中さん", &["田中一郎"]),
                 ("Kim (Design team)", &["Kim"]),
                 ("Both Kim and 佐々木", &["Kim", "佐々木"]),
@@ -569,6 +605,8 @@ mod tests {
                 ("さとう", &["さとうさん"]),
                 ("花子", &["佐藤 花子（営業）"]),
                 ("大久保さん", &[]),
+                ("久保田さん", &[]),
+                ("ひまりさん", &[]),
                 ("久保さん", &["久保"]),
                 ("まりこさん", &[]),
                 ("まりとみな", &["まり", "みな"]),
@@ -584,7 +622,9 @@ mod tests {
             ("r1", "Lee Park"),
             ("r1", "佐藤 花子"),
             ("r1", "田中"),
+            ("r1", "森田"),
             ("r2", "Sam Lee"),
+            ("r2", "Leo"),
         ];
         let owners = Owners::new(&speakers.iter().map(own).collect::<Vec<_>>());
         let clear = [
@@ -610,6 +650,11 @@ mod tests {
             "Suzuki",
             "",
             "田中（営業チーム）",
+            "自分と社長",
+            "田中と部長",
+            // A guess, and a name that somebody has only in another recording.
+            "森さん",
+            "Leo",
             // Only the "Sam Lee" of the other recording is found.
             "Sam, Lee",
         ];

@@ -130,6 +130,7 @@ export function OpenTodos({
               setChosenOwner(e.target.value || null);
               setOwnTodos(e.target.value === "self");
               setShowUnsure(false);
+              setShowAll(false);
             }}
             className={cx(
               "max-w-[180px] appearance-none truncate rounded-full border py-1 pl-3 pr-7 text-[12px] transition-colors",
