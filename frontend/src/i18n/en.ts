@@ -1108,6 +1108,8 @@ const en: Dict = {
     "error.recording.audio_write": "Couldn't write the file",
     "error.recording.export_into_app_data": "Files can't be exported into the app's data folder. Choose another place",
     "error.recording.unsupported_file": "Unsupported file type",
+    "error.recording.video_broken":
+      "Couldn't read the video. It may be cut off or damaged. Get the file again",
     "error.recording.no_sound": "This video has no sound that mojiroku can read",
     "error.recording.not_a_file": "Only regular files can be imported (folders and similar items are not supported)",
     "error.system_audio.busy": "Already capturing system audio",

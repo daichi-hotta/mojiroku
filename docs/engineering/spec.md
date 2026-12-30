@@ -149,6 +149,8 @@ For lectures and webinars (#347), pass `withoutMic: true` to `start_meeting_reco
 
 「一時停止」 (Pause) leaves out the sound of the running recording until 「再開」 (Resume): the app stores silence in its place ([ADR-0091](../decisions/ADR-0091_Record_silence_during_a_pause.md)).
 
+When the live captions have shown nothing new for 15 minutes, a notification asks once whether the recording was forgotten. The time starts again when somebody talks, after a pause, and when the captions could not follow. Without the caption model there is no such notification.
+
 While the job queue is empty and nothing is recorded, the app replaces `<id>-mic.wav` and `<id>-system.wav` by FLAC files with the same samples, one at a time (`smaller_tracks.rs`, [ADR-0090](../decisions/ADR-0090_Keep_the_tracks_of_a_meeting_as_FLAC.md)). Look a track up with `audio_storage::track`, which knows both names. The file for playback, `<id>.wav`, stays.
 
 ## 8. Summary providers

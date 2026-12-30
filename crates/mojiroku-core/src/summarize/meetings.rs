@@ -175,8 +175,8 @@ pub fn parse_meetings_answer(raw: &str, count: usize, lang: Lang) -> MeetingsAns
 
 /// A full stop after these ends no sentence.
 const ABBREVIATIONS_EN: &[&str] = &[
-    "apr", "aug", "co", "corp", "dec", "dr", "feb", "inc", "jan", "ltd", "mr", "mrs", "ms", "no",
-    "nov", "oct", "prof", "sep", "sept", "st", "vs",
+    "apr", "aug", "co", "corp", "dec", "dr", "feb", "fig", "inc", "jan", "jr", "jul", "jun", "ltd",
+    "mar", "mr", "mrs", "ms", "no", "nov", "oct", "prof", "sep", "sept", "sr", "st", "vs",
 ];
 
 /// Whether a further sentence or a contrast follows. A wrong guess only shows or hides a warning.
@@ -188,7 +188,9 @@ fn goes_on(behind: &str) -> bool {
             .unwrap_or_default();
         // Not after "Mr.", "U.S." or "A.".
         let short = ABBREVIATIONS_EN.contains(&word.to_lowercase().as_str())
-            || word.split('.').all(|part| part.len() == 1);
+            || word
+                .split('.')
+                .all(|part| part.len() == 1 && part.starts_with(|c: char| c.is_ascii_alphabetic()));
         !short
             && behind[i + 2..]
                 .trim_start()
@@ -370,6 +372,7 @@ mod tests {
             "The minutes of these meetings do not say whether Acme Inc. signed or Mr. Sato did.",
             "The minutes of these meetings do not say whether Acme Corp. Japan or the U.S. Army did.",
             "The minutes of these meetings do not say whether it is on Nov. 5 (Mr. Sato or Ms. Ito).",
+            "The minutes of these meetings do not say whether it is on Mar. 5 or in Fig. 3.",
         ] {
             let a = parse_meetings_answer(raw, 3, Lang::En);
             assert_eq!((a.text.as_str(), a.found), (raw, false));
@@ -379,7 +382,7 @@ mod tests {
         // No meeting to show: these get the warning.
         for (raw, lang) in [
             (
-                "The minutes of these meetings do not say who approved the 3.50. The budget is 50,000.",
+                "The minutes of these meetings do not say who approved the 3.5. The budget is 50,000.",
                 Lang::En,
             ),
             (

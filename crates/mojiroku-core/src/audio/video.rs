@@ -50,7 +50,7 @@ pub fn keep_sound(video: &Path, stem: &Path) -> Result<Option<PathBuf>> {
             params.n_frames.unwrap_or_default(),
             params.time_base.map_or(0, |base| u64::from(base.denom)),
         );
-        match any && sound.played + a_second < promised {
+        match sound.played + a_second < promised {
             true => Err(CoreError::Audio("the end of the video is missing".into())),
             false => Ok(any),
         }

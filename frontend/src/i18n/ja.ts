@@ -1105,6 +1105,8 @@ const ja = {
     "error.recording.audio_write": "ファイルを書き出せませんでした",
     "error.recording.export_into_app_data": "アプリのデータフォルダには書き出せません。別の場所を選んでください",
     "error.recording.unsupported_file": "対応していないファイル形式です",
+    "error.recording.video_broken":
+      "動画を読み込めませんでした。途中で切れているか、壊れている可能性があります。ファイルをもう一度入手してください",
     "error.recording.no_sound": "この動画には、取り込める音声がありません",
     "error.recording.not_a_file": "通常のファイルではないため取り込めません（フォルダなどは選べません）",
     "error.system_audio.busy": "すでにシステム音声をキャプチャ中です",
