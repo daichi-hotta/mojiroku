@@ -66,22 +66,6 @@ IN_ROOM = ("同席者", "In-room ")  # room::is_room_label
 PROGRESS_WORDS = ("DL中", "生成中", "待っています", "作成しています")
 
 
-def before_silence(samples, rate: int, at_least: float = 0.4) -> list[tuple[float, float, list[int]]]:
-    """Each run of exact zeros after some sound: its start and length in seconds, and how loud the sound was in the
-    last 0.1, 1, 5 and 20 ms before it. The app tells a cut from a fade by that (capture_loss.rs)."""
-    found, start = [], None
-    for i in range(len(samples) + 1):
-        if i < len(samples) and samples[i] == 0:
-            start = i if start is None else start
-            continue
-        if start and i - start >= at_least * rate:
-            spans = [max(1, int(rate * ms / 1000)) for ms in (0.1, 1, 5, 20)]
-            loudest = [max(abs(s) for s in samples[max(0, start - span): start]) for span in spans]
-            found.append((start / rate, (i - start) / rate, loudest))
-        start = None
-    return found
-
-
 def alerts(lines: list[str]) -> list[str]:
     """Text inside role="alert" elements; the app uses that role only for errors."""
     found, depth = [], None
@@ -312,10 +296,7 @@ class Run:
         half = rate // 2
         shares = [samples[i: i + half].count(0) / half for i in range(0, len(samples) - half + 1, half)]
         picture = "".join("X" if share > 0.99 else str(int(share * 10)) for share in shares)
-        cuts = "; ".join(f"{at:.2f} s for {long:.2f} s after {', '.join(map(str, loudest))}"
-                         for at, long, loudest in before_silence(samples, rate))
-        return (f"{len(samples) / rate:.0f} s, tenths of zeros in each half second: {picture};"
-                f" zeros from (loudest of 32768 in the last 0.1, 1, 5 and 20 ms): {cuts}")
+        return f"{len(samples) / rate:.0f} s, tenths of zeros in each half second: {picture}"
 
     def meeting(self, records: list[dict], audio: Path, seconds: float, full: bool = True) -> None:
         """Play the clips as the other side of a meeting; the microphone stays silent.
@@ -365,9 +346,10 @@ class Run:
         self.step("Meeting transcript", f"{len(segments)} segments, CER {result['rate']:.3f}"
                   f" (limit {args.max_cer_ja}), speakers {sorted(map(str, speakers))}")
         (self.work / "meeting-transcript.txt").write_text(hypothesis + "\n", encoding="utf-8")
-        again = (self.work / "app.log").read_text(encoding="utf-8", errors="replace").count(SET_UP_AGAIN)
+        log = (self.work / "app.log").read_text(encoding="utf-8", errors="replace")
+        again = [line[line.index(SET_UP_AGAIN):] for line in log.splitlines() if SET_UP_AGAIN in line]
         self.step("Sound after the player's pause",
-                  f"capture set up again {again} times; system track {self.system_track(recording_id)}")
+                  f"capture set up again {len(again)} times; system track {self.system_track(recording_id)}; {again}")
         if result["rate"] > args.max_cer_ja:
             self.fail(f"meeting CER {result['rate']:.3f} is over {args.max_cer_ja}")
         if not speakers - {None}:

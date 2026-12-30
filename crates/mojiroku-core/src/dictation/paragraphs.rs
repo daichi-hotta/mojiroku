@@ -73,11 +73,18 @@ fn ends_paragraph(before: &[Segment], after: &[Segment], lang: Lang, spoken: boo
 
 /// Whether the user ended a sentence before the pause. A paragraph too few is better than one inside a sentence.
 fn ends_sentence(text: &str, next: &str) -> bool {
-    // After a full stop and a pause they need no comma to begin a sentence.
-    let goes_over = ["ということで", "というわけで"];
+    // The pause stands between the two like a space: "OK!" is no part of a name here.
+    let is_end = |next: &str| is_sure_end((text, &format!(" {next}")));
+    // After a full stop and a pause they need no comma to begin a sentence. 「ということです」 begins none.
+    let goes_over = ["ということで", "というわけで"].iter().any(|word| {
+        next.strip_prefix(word).is_some_and(|rest| {
+            !rest.starts_with(['す', 'し', 'は', 'も', 'あ'])
+                && !rest.starts_with("ござ")
+                && is_end(rest)
+        })
+    });
     text.ends_with(|c| ENDS_SENTENCE.contains(super::half(c)))
-        && (is_sure_end((text, next))
-            || text.ends_with('。') && goes_over.iter().any(|word| next.starts_with(word)))
+        && (is_end(next) || text.ends_with('。') && goes_over)
 }
 
 fn joined(segments: &[Segment], lang: Lang) -> String {
@@ -177,8 +184,12 @@ mod tests {
         for (long, last, next, is_new) in [
             (LONG_JA, "以上です。", "ということで次の話です。", true),
             (LONG_JA, "明日は行けない。", "と言っていました。", false),
+            (LONG_JA, "明日は来られない。", "ということです。", false),
+            (LONG_JA, "全員は無理です。", "というわけではない。", false),
+            (LONG_JA, "OK!", "次の話です。", true),
             (LONG_JA, "「無理です。」", "の一言でした。", false),
             (LONG_EN, "That is all.", "The next point is short.", true),
+            (LONG_EN, "That is great!", "The next point is short.", true),
             (LONG_EN, "We meet at 3 p.m.", "on Monday.", false),
             (LONG_EN, "\"Can you come?\"", "she asked me.", false),
         ] {
