@@ -5,7 +5,7 @@ import { translateError, useI18n } from "@/i18n";
 import { onRestored } from "@/features/backup/backupWork";
 import { formatModelBytes } from "@/lib/modelStorage";
 import { listRecordingAudio, listRecordingRows } from "@/lib/tauri";
-import { formatDateShort, recordingTitle } from "@/lib/types";
+import { formatDateShort, recordingTitle, startOf } from "@/lib/types";
 import { DeleteAudioDialog, type AudioToDelete } from "./DeleteAudioDialog";
 
 /** Enough to free most of the space; the rest follows once these are gone. */
@@ -27,7 +27,7 @@ export function AudioStorage({ visible }: { visible: boolean }) {
           const row = byId.get(id);
           if (!row) return [];
           const { recording, segment_count } = row;
-          return [{ id, bytes, name: recordingTitle(recording, lang), date: formatDateShort(recording.created_at, lang), hasTranscript: segment_count > 0 }];
+          return [{ id, bytes, name: recordingTitle(recording, lang), date: formatDateShort(startOf(recording), lang), hasTranscript: segment_count > 0 }];
         }),
       );
       setError(null);

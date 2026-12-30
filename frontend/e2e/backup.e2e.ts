@@ -240,3 +240,18 @@ test("two refused changes at the same time leave the saved terms on the screen",
   await expect(terms).toHaveCount(1);
   await expect(terms).toHaveValue("Aoi");
 });
+
+test("a change that is saved right after a refused one leaves its own rows and no error", async ({ page }) => {
+  const main = await settings(page, "termsunread=slow");
+  const terms = main.getByRole("list", { name: "Terms" }).getByRole("textbox");
+  await main.getByRole("textbox", { name: "New term" }).fill("Aoi");
+  await page.keyboard.press("Enter");
+  await main.getByRole("button", { name: "Delete Mojiroku" }).click();
+  // The first change is refused, and the settings are replaced before the second one is answered.
+  // In the page, because the second answer comes 400 ms after the first.
+  await page.waitForFunction(() => document.body.innerText.includes("The settings could not be read."), null, { polling: "raf" });
+  await replaceSettings(page);
+  await expect(terms).toHaveCount(1);
+  await expect(terms).toHaveValue("Aoi");
+  await expect(main.getByText("The settings could not be read.")).toHaveCount(0);
+});

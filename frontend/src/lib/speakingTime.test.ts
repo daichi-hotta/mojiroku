@@ -34,6 +34,10 @@ describe("distinctColors", () => {
     expect(colors.get("self")).toBe(3);
     expect(distinctColors(["self", "S1"]).get("self")).toBe(2);
   });
+  it("moves only speakers whose own colour is taken", () => {
+    const colors = distinctColors(["S9", "S1", "S2"]);
+    expect([colors.get("S1"), colors.get("S2"), colors.get("S9")]).toEqual([0, 1, 2]);
+  });
   it("gives colours twice only when there are more people than colours", () => {
     const ids = Array.from({ length: 9 }, (_, i) => `S${i + 1}`);
     expect(new Set(distinctColors(ids.slice(0, 8)).values()).size).toBe(8);

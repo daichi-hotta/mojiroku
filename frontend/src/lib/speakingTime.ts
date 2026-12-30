@@ -32,18 +32,25 @@ export function speakingTimes(segments: Pick<Segment, "start_ms" | "end_ms" | "s
 }
 
 /**
- * A place in the palette for each speaker, all different while there are enough. Detected speakers keep the colour
- * they have elsewhere, and of the others, such as the user, one that would share a colour takes the next free one.
+ * A place in the palette for each speaker, all different while there are enough. Those who have a colour of their
+ * own elsewhere keep it, detected speakers before others such as the user. The rest takes the next free ones.
  */
 export function distinctColors(speakerIds: string[]): Map<string, number> {
   const detected = (id: string) => /^S\d+$/.test(id);
   const colors = new Map<string, number>();
   const taken = new Set<number>();
-  for (const id of [...speakerIds].sort((a, b) => Number(detected(b)) - Number(detected(a)))) {
-    let color = speakerIndex(id);
-    for (let i = 0; taken.has(color) && i < SPEAKER_PALETTE.length; i++) color = (color + 1) % SPEAKER_PALETTE.length;
+  const give = (id: string, color: number) => {
     taken.add(color);
     colors.set(id, color);
+  };
+  const number = (id: string) => (detected(id) ? Number(id.slice(1)) : Infinity);
+  const ids = [...speakerIds].sort((a, b) => (number(a) === number(b) ? 0 : number(a) - number(b)));
+  for (const id of ids) if (!taken.has(speakerIndex(id))) give(id, speakerIndex(id));
+  for (const id of ids) {
+    if (colors.has(id)) continue;
+    let color = speakerIndex(id);
+    for (let i = 0; taken.has(color) && i < SPEAKER_PALETTE.length; i++) color = (color + 1) % SPEAKER_PALETTE.length;
+    give(id, color);
   }
   return colors;
 }

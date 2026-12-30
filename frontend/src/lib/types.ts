@@ -620,7 +620,7 @@ export function recordingTitle(rec: Recording, lang: Lang, now: number = Date.no
   const title = rec.title?.trim();
   if (title && !DEFAULT_TITLES.has(title)) return title;
   const f = dicts[lang].format;
-  const d = new Date(rec.created_at);
+  const d = recordingStart(rec);
   const when = Number.isNaN(d.getTime())
     ? rec.created_at
     : d.toLocaleString(bcp47(lang), {
@@ -657,10 +657,10 @@ export function monthOf(rec: Pick<Recording, "created_at" | "duration_ms" | "sou
   return `${d.getFullYear().toString().padStart(4, "0")}-${(d.getMonth() + 1).toString().padStart(2, "0")}`;
 }
 
-/** The day on which a recording began, as in its header. */
-export function formatRecordingDay(rec: Pick<Recording, "created_at" | "duration_ms" | "source_type">, lang: Lang): string {
+/** `recordingStart` in the form of `created_at`, which stays when it is unreadable. */
+export function startOf(rec: Pick<Recording, "created_at" | "duration_ms" | "source_type">): string {
   const d = recordingStart(rec);
-  return Number.isNaN(d.getTime()) ? rec.created_at : formatDateWeekday(d.toISOString(), lang);
+  return Number.isNaN(d.getTime()) ? rec.created_at : d.toISOString();
 }
 
 /** The name of a month from `monthOf`. */

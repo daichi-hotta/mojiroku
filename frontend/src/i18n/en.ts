@@ -859,6 +859,7 @@ const en: Dict = {
         applies: "A change applies to recordings and files added after it.",
         long: "The list is long, so terms near the end may not be used",
         newTerm: "New term",
+        left: (terms: string[]) => `There is room for 100 terms, so these were not kept: ${terms.join(", ")}`,
         add: "Add",
         edit: (term: string) => `Edit ${term}`,
       },

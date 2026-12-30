@@ -21,13 +21,19 @@ export const termsMayBeCut = (terms: string[], language: "ja" | "en") => {
   return new TextEncoder().encode(terms.join(separator)).length > 223;
 };
 
+const cannotRead = (e: unknown) => String(e).startsWith("error.settings.read_failed");
+
 /** As in Rust (MAX_TERMS in settings.rs). */
 const MAX_TERMS = 100;
 
-/** The terms on the screen, which no file has, with those that a backup brought. Null when they are too many together. */
-export const withRestored = (shown: string[], restored: string[]): string[] | null => {
-  const both = [...new Set([...shown, ...restored])];
-  return both.length > MAX_TERMS ? null : both;
+/**
+ * The terms on the screen, which no file has, with those that a backup brought. The latter are saved already, so when
+ * there are too many, those from the screen that no longer fit are `left`.
+ */
+export const withRestored = (shown: string[], restored: string[]): { terms: string[]; left: string[] } => {
+  const own = shown.filter((term) => !restored.includes(term));
+  const fit = Math.max(0, MAX_TERMS - restored.length);
+  return { terms: [...own.slice(0, fit), ...restored], left: own.slice(fit) };
 };
 
 const key = (e: KeyboardEvent) => editorKey({ key: e.key, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode });
@@ -49,6 +55,8 @@ export function Terms({ visible }: { visible: boolean }) {
   const unread = useRef(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<unknown>(null);
+  // Terms that had no room beside those of a backup.
+  const [left, setLeft] = useState<string[]>([]);
 
   useEffect(() => {
     getSettings().then((s) => (setSaved(s), fresh((confirmed.current = s.dictionary))), setError);
@@ -70,11 +78,10 @@ export function Terms({ visible }: { visible: boolean }) {
         void getSettings().then((s) => {
           if (s.dictionary.length === 0) return;
           setSaved(s);
-          const both = unread.current ? withRestored(confirmed.current, s.dictionary) : s.dictionary;
-          // Too many: what is saved wins, or every later change would be refused.
-          if (both === null) (unread.current = false), setError("error.settings.dictionary_too_long");
-          confirmed.current = both ?? s.dictionary;
-          merge(confirmed.current);
+          const { terms, left } = unread.current ? withRestored(confirmed.current, s.dictionary) : { terms: s.dictionary, left: [] };
+          setLeft(left);
+          confirmed.current = terms;
+          merge(terms);
         }, setError);
       }),
     [],
@@ -86,10 +93,16 @@ export function Terms({ visible }: { visible: boolean }) {
 
   // One after the other: after unread settings a change is compared with what the one before it saved.
   const last = useRef<Promise<unknown>>(Promise.resolve());
+  const waiting = useRef(0);
   const save = (next: Row[]): Promise<boolean> => {
     setRows(next);
     setError(null);
-    const saving = last.current.then(() => send(terms, next.map((r) => r.term)));
+    setLeft([]);
+    waiting.current++;
+    const saving = last.current.then(() => {
+      waiting.current--;
+      return send(terms, next.map((r) => r.term));
+    });
     last.current = saving;
     return saving;
   };
@@ -107,11 +120,13 @@ export function Terms({ visible }: { visible: boolean }) {
       unread.current = false;
       confirmed.current = dictionary;
       setSaved((cur) => cur && { ...cur, dictionary });
-      if (dictionary.join("\n") !== after.join("\n")) merge(dictionary);
+      // A refusal just before may have put other rows there. With a further change on its way, the rows are those of it.
+      if (waiting.current === 0) merge(dictionary);
+      setError((cur: unknown) => (cannotRead(cur) ? null : cur));
       return true;
     } catch (e) {
       setError(e);
-      if (String(e).startsWith("error.settings.read_failed")) unread.current = true;
+      if (cannotRead(e)) unread.current = true;
       // Nothing was changed. New rows, so that the fields show it.
       fresh(confirmed.current);
       return false;
@@ -134,7 +149,12 @@ export function Terms({ visible }: { visible: boolean }) {
   };
 
   if (!saved && !error) return null;
-  const alert = error !== null && <p role="alert" className="mt-2 ml-0.5 text-[12px] text-red">{translateError(error, t)}</p>;
+  const alert = (error !== null || left.length > 0) && (
+    <div role="alert" className="mt-2 ml-0.5 text-[12px] text-red">
+      {error !== null && <p>{translateError(error, t)}</p>}
+      {left.length > 0 && <p>{tt.left(left)}</p>}
+    </div>
+  );
   // Prevent edits after a failed load to avoid overwriting unseen terms.
   if (!saved)
     return (

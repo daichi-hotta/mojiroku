@@ -207,7 +207,9 @@ function SourceAudioPlayer({
   const skip = (deltaMs: number) => {
     const a = audioRef.current;
     if (!a) return;
-    seekTo(stepOver(skipQuiet ? quiet : [], a.currentTime * 1000, deltaMs));
+    // Before the audio is loaded the player does not stand at the saved place yet.
+    const waiting = !loaded.current && !sought.current && recordingId ? getPlayerPlace(recordingId) : null;
+    seekTo(stepOver(skipQuiet ? quiet : [], waiting ?? a.currentTime * 1000, deltaMs));
   };
 
   const followPlayback = (a: HTMLAudioElement) => {
@@ -288,8 +290,10 @@ function SourceAudioPlayer({
         onEmptied={resetMedia}
         onError={resetMedia}
         onTimeUpdate={(e) => followPlayback(e.currentTarget)}
-        onPlay={() => {
+        onPlay={(e) => {
           played.current = true;
+          // Before the page follows the playback, or it would start at the beginning.
+          setCurrentMs(e.currentTarget.currentTime * 1000);
           setPlaying(true);
         }}
         onPause={(e) => {
