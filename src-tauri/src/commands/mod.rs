@@ -184,8 +184,8 @@ async fn acquire_counted(
         .expect("HEAVY_ML_JOB semaphore は close しない")
 }
 
-/// Set while a transcript translation or automatic minutes hold `HEAVY_ML_JOB`. Only such a holder
-/// gives way to a dictation (ADR-0062, ADR-0089, Issue #458).
+/// Set while a transcript translation, automatic minutes or the first run of a model hold `HEAVY_ML_JOB`. Only
+/// such a holder gives way to a dictation (ADR-0062, ADR-0089, ADR-0084, Issue #458).
 static HOLDER_GIVES_WAY: AtomicBool = AtomicBool::new(false);
 
 /// Tells dictation that the holder of the permit gives way, until it is dropped. Drop it before the
