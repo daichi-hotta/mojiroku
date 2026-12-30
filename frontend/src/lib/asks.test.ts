@@ -10,6 +10,7 @@ import {
   clampQuestion,
   clearStoppedAsk,
   forgetAnswers,
+  forgetDeletions,
   forgetRecording,
   isAsking,
   lastAsked,
@@ -199,5 +200,11 @@ describe("asks", () => {
     expect(lastAsked()).toBeNull();
     pending.get("meetings")!.reject("ask.cancelled");
     await fourth;
+    // It came back from a backup.
+    forgetDeletions();
+    const fifth = askAbout(before, "again?");
+    expect(lastAsked()).toBe(before);
+    pending.get("meetings")!.reject("ask.cancelled");
+    await fifth;
   });
 });

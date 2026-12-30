@@ -119,6 +119,9 @@ export function forgetRecording(recordingId: string): void {
   forgetAnswers(recordingId);
 }
 
+/** After recordings came back from a backup: questions about them may be offered again. */
+export const forgetDeletions = () => deleted.clear();
+
 /**
  * Reject blank questions or concurrent requests on this recording.
  */
