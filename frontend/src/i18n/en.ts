@@ -395,6 +395,7 @@ const en: Dict = {
     draftFooter: "The live view is a draft. Saving rebuilds it.",
     silentWarning: "The microphone isn’t picking up any sound. Check that it isn’t muted and that the right input device is selected.",
     discarded: "Recording discarded",
+    started: "Recording started",
     saved: "Recording saved",
     stopAndSaveOnly: "Stop & save audio only",
   },

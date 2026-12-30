@@ -18,6 +18,7 @@ import { useApp } from "@/lib/app";
 import { changedOnPage } from "@/lib/minutesFolder";
 import { cx } from "@/lib/cx";
 import { nameKey, namesake, personKey } from "@/lib/participants";
+import { useUnsavedText } from "@/lib/unsavedText";
 import { translateError, useI18n } from "@/i18n";
 import { ConfirmDialog, Toggle } from "@/components/ui";
 import { CheckIcon, PlayIcon } from "@/components/icons";
@@ -274,6 +275,7 @@ function NamePopover({
   const { t, lang } = useI18n();
   const copy = t.detail.speakerName;
   const [draft, setDraft] = useState(speaker.display_name ?? "");
+  useUnsavedText(draft !== (speaker.display_name ?? ""));
   const [library, setLibrary] = useState<LibrarySpeaker[]>([]);
   const [participants, setParticipants] = useState<string[]>([]);
   const [suggestion, setSuggestion] = useState<SpeakerMatchSuggestion | null>(null);

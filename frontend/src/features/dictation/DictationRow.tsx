@@ -6,6 +6,7 @@ import { cx } from "@/lib/cx";
 import { copyText } from "@/lib/share";
 import { cancelDictationAgain, correctDictation, getSettings, transcribeDictationAgain } from "@/lib/tauri";
 import { formatClock, type Dictation } from "@/lib/types";
+import { useUnsavedText } from "@/lib/unsavedText";
 import { editorKey, markMatches } from "@/components/composite";
 import { CopyIcon, PauseIcon, PencilIcon, RefreshIcon, SpeakerIcon, TrashIcon } from "@/components/icons";
 import { Button, IconButton, MoreMenu, Spinner } from "@/components/ui";
@@ -42,6 +43,7 @@ export function DictationRow({
   const td = t.dictation;
   const { id, text } = dictation;
   const [draft, setDraft] = useState<string | null>(null);
+  useUnsavedText(draft !== null);
   const [saving, setSaving] = useState(false);
   // The second transcript: null until it is asked for, then "running" until its text is there.
   const [again, setAgain] = useState<"running" | { text: string } | null>(null);

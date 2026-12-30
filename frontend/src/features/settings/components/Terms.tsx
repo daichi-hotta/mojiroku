@@ -4,6 +4,7 @@ import { translateError, useI18n } from "@/i18n";
 import { editorKey } from "@/components/composite";
 import { changeTerms, getSettings } from "@/lib/tauri";
 import { effectiveTranscribeLanguage, type Settings } from "@/lib/types";
+import { useUnsavedText } from "@/lib/unsavedText";
 import { Button } from "@/components/ui";
 import { onRestored } from "@/features/backup/backupWork";
 import { GroupLabel, SettingsCard } from "../SettingsView";
@@ -55,6 +56,7 @@ export function Terms({ visible }: { visible: boolean }) {
   // The settings could not be read. Whatever replaces them does not have the terms on the screen.
   const unread = useRef(false);
   const [draft, setDraft] = useState("");
+  useUnsavedText(draft.trim() !== "");
   const [error, setError] = useState<unknown>(null);
   // Terms that had no room beside those of a backup.
   const [left, setLeft] = useState<string[]>([]);

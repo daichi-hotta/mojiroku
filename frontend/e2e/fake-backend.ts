@@ -1395,7 +1395,11 @@ export function createHandlers(): Record<string, Handler> {
     // Plugins called through IPC by @tauri-apps/plugin-* packages
     "plugin:app|version": () => "0.7.1",
     // `?files=1`: the user chooses three files (#610).
-    "plugin:dialog|open": () => (urlFlag("files") ? ["One", "Two", "Three"] : ["Lecture"]).map((name) => `/Users/test/${name}.m4a`),
+    // `?slowdialog=1` leaves the dialog open until the test emits `e2e://release-dialog`.
+    "plugin:dialog|open": async () => {
+      if (urlFlag("slowdialog")) await new Promise((resolve) => void listen("e2e://release-dialog", resolve));
+      return (urlFlag("files") ? ["One", "Two", "Three"] : ["Lecture"]).map((name) => `/Users/test/${name}.m4a`);
+    },
     "plugin:opener|open_url": () => null,
     "plugin:process|restart": () => null,
     // `?update=1` in the page URL simulates a newer release.

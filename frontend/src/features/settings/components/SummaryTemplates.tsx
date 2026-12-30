@@ -4,6 +4,7 @@ import { useApp } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
 import { addSummaryTemplate, deleteSummaryTemplate, listSummaryTemplates, updateSummaryTemplate } from "@/lib/tauri";
 import type { CustomTemplate, SummaryTemplate } from "@/lib/types";
+import { useUnsavedText } from "@/lib/unsavedText";
 import { Button, ConfirmDialog, Modal, ModalHeader } from "@/components/ui";
 import { onRestored } from "@/features/backup/backupWork";
 import { GroupLabel, SettingsCard } from "../SettingsView";
@@ -21,6 +22,7 @@ export function SummaryTemplates({ visible }: { visible: boolean }) {
   const [list, setList] = useState<{ builtin: SummaryTemplate[]; custom: CustomTemplate[] } | null>(null);
   const [listError, setListError] = useState<unknown>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  useUnsavedText(draft !== null);
   const [saveError, setSaveError] = useState<unknown>(null);
   const [confirm, setConfirm] = useState<CustomTemplate | null>(null);
   // Serialize saves and deletes. Keep form and confirmation separate.
