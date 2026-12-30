@@ -9,7 +9,7 @@
 // System fonts like Hiragino keep Japanese text searchable and selectable. Tell users to choose Save
 // as PDF in the macOS print dialog.
 import { dicts } from "@/i18n";
-import { exportBaseName } from "./share";
+import { exportBaseName, localDay } from "./share";
 import {
   speakerName,
   speakingSpeakerNames,
@@ -22,8 +22,8 @@ import { templateLabel } from "./templates";
 const PRINT_ROOT_ID = "mojiroku-print-root";
 const PRINT_STYLE_ID = "mojiroku-print-style";
 
-/** Escape HTML special characters. */
-function esc(s: string): string {
+/** Escape HTML and XML special characters. */
+export function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
@@ -123,7 +123,7 @@ function mdToHtml(md: string): string {
 /**
  * Strip a duplicate leading section heading.
  */
-function stripRedundantTitle(md: string, label: string): string {
+export function stripRedundantTitle(md: string, label: string): string {
   const lines = md.split(/\r?\n/);
   let i = 0;
   while (i < lines.length && lines[i].trim() === "") i++;
@@ -161,6 +161,19 @@ ${root} .transcript { margin-top: 6pt; }
 `;
 }
 
+/** Title, and the line with date, length and speakers. Plain text. */
+export function meetingHead(detail: RecordingDetail, lang: Lang): { title: string; meta: string } {
+  const { format: f, output: o } = dicts[lang];
+  const r = detail.recording;
+  const date = localDay(r);
+  const durMin = Math.round(r.duration_ms / 60000);
+  const speakers = speakingSpeakerNames(detail).join(f.listSeparator);
+  return {
+    title: r.title?.trim() || o.fallbackTitle,
+    meta: [date, f.durationMin(durMin), speakers].filter(Boolean).join(" · "),
+  };
+}
+
 /**
  * Meeting title, metadata, summaries and transcript.
  */
@@ -169,13 +182,7 @@ export function meetingPrintBody(
   lang: Lang,
   custom?: CustomTemplate[] | null,
 ): string {
-  const { format: f, output: o } = dicts[lang];
-  const r = detail.recording;
-  const title = esc(r.title?.trim() || o.fallbackTitle);
-  const date = r.created_at.slice(0, 10);
-  const durMin = Math.round(r.duration_ms / 60000);
-  const speakers = speakingSpeakerNames(detail).join(f.listSeparator);
-  const meta = esc([date, f.durationMin(durMin), speakers].filter(Boolean).join(" · "));
+  const { title, meta } = meetingHead(detail, lang);
 
   const summaries = detail.summaries
     .map((s) => {
@@ -195,8 +202,8 @@ export function meetingPrintBody(
     })
     .join("\n");
 
-  return `<h1>${title}</h1>
-<p class="meta">${meta}</p>
+  return `<h1>${esc(title)}</h1>
+<p class="meta">${esc(meta)}</p>
 ${summaries}
 <section class="transcript"><h2>${dicts[lang].output.transcriptHeading}</h2>
 ${turns}

@@ -1,4 +1,5 @@
 // Rules for the names of a recording's participants, the same as `clean_participants` in Rust.
+import type { Speaker } from "./types";
 
 /** Why a name was not added. */
 export interface ParticipantProblem {
@@ -29,6 +30,20 @@ export const nameKey = (name: string) => name.normalize("NFKC").toLowerCase();
 
 /** Whether two names mean one person: 「佐藤 花子」 and 「佐藤花子」 do. The same as `person_key` in Rust. */
 export const personKey = (name: string) => nameKey(name).replace(/\s/g, "");
+
+/** Whether it is the label of a person in the same room (ADR-0085). The same as `is_room_label` in Rust. */
+const isRoomLabel = (label: string) => /^(同席者|In-room )/.test(label);
+
+/**
+ * The only other speaker with this name, if the two can be joined (#606): neither is the user, and both
+ * or none are in the same room.
+ */
+export function namesake(speakers: Speaker[], id: string, name: string): Speaker | null {
+  const named = speakers.find((s) => s.id === id);
+  const others = speakers.filter((s) => s.id !== id && personKey(s.display_name ?? "") === personKey(name));
+  if (!named || others.length !== 1 || [id, others[0].id].includes("self")) return null;
+  return isRoomLabel(named.label) === isRoomLabel(others[0].label) ? others[0] : null;
+}
 
 /** Whether the name, or a word of it, begins with the text, which is a [nameKey]. */
 const beginsWord = (name: string, text: string) => ` ${nameKey(name)}`.includes(` ${text}`);

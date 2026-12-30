@@ -5,6 +5,8 @@ import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef } from "react";
 import type {
   AskAnswer,
+  AskedMeeting,
+  MeetingsAnswer,
   CalendarEvent,
   ClaudeMcpStatus,
   CustomTemplate,
@@ -23,7 +25,8 @@ import type {
   SearchHit,
   SeriesDigest,
   Settings,
-  SilentEvent,
+  SavedEventChoice,
+  SourceType,
   Speaker,
   StartJobResult,
   StartingMeeting,
@@ -31,6 +34,7 @@ import type {
   SummaryTemplate,
   Transcript,
 } from "./types";
+import { isMeetingSource } from "./types";
 
 // Commands
 
@@ -75,6 +79,10 @@ export const transcribeFile = (path: string, diarize: boolean, recordOnly = fals
 
 /** Start mic capture on the default cpal device. */
 export const startMicRecording = () => invoke<void>("start_mic_recording");
+/** Leave out the sound of the running recording, or take it in again (ADR-0091). */
+export const pauseRecording = (paused: boolean) => invoke<void>("pause_recording", { paused });
+/** How long the sound of the running recording is by now, in ms. */
+export const recordingPosition = () => invoke<number>("recording_position");
 /** Discard mic recording (#113). */
 export const cancelMicRecording = () => invoke<void>("cancel_mic_recording");
 
@@ -87,6 +95,7 @@ export const stopMicRecording = (
   translations: SavedLiveTranslation[] = [],
   recordOnly = false,
   participants: string[] = [],
+  note = "",
 ) =>
   invoke<StartJobResult>("stop_mic_recording", {
     diarize,
@@ -94,21 +103,28 @@ export const stopMicRecording = (
     translations,
     recordOnly,
     participants,
+    note,
   });
 
-/** Generate summaries locally or via a provider. */
-export const summarize = (
-  transcript: Transcript,
-  recordingId: string,
-  templateId: string,
-) => invoke<SavedSummary>("summarize", { transcript, recordingId, templateId });
+/** Generate summaries locally or via a provider. With `automatic`, only with the local AI: otherwise it
+ * rejects as cancelled. It also stops when the user needs the heavy work for something else (ADR-0089). */
+export const summarize = (transcript: Transcript, recordingId: string, templateId: string, automatic = false) =>
+  invoke<SavedSummary>("summarize", { transcript, recordingId, templateId, automatic });
 
 /** Result of summarize. */
-export type SavedSummary = Summary & { summary_id: number };
+/** `undo`: a version before it is kept. */
+export type SavedSummary = Summary & { summary_id: number; undo: boolean };
+
+/** Save minutes corrected by hand (#591). Refused when `before` is no longer the saved text. */
+export const editSummary = (recordingId: string, templateId: string, before: string, content: string) =>
+  invoke<SavedSummary>("edit_summary", { recordingId, templateId, before, content });
 
 /** What `summarize` rejects with after `cancelSummarize` (Issue #223). Not an error to show. */
 export const SUMMARIZE_CANCELLED = "summarize.cancelled";
-export const isSummarizeCancelled = (e: unknown) => String(e) === SUMMARIZE_CANCELLED;
+/** Automatic minutes made room for other work. `AutoMinutes` starts them again. */
+const SUMMARIZE_GAVE_WAY = "summarize.gave_way";
+export const gaveWay = (e: unknown) => String(e) === SUMMARIZE_GAVE_WAY;
+export const isSummarizeCancelled = (e: unknown) => String(e) === SUMMARIZE_CANCELLED || gaveWay(e);
 
 /** Cancel generation without saving. */
 export const cancelSummarize = (recordingId: string) => invoke<boolean>("cancel_summarize", { recordingId });
@@ -117,7 +133,11 @@ export const cancelSummarize = (recordingId: string) => invoke<boolean>("cancel_
 export const askRecording = (recordingId: string, question: string) =>
   invoke<AskAnswer>("ask_recording", { recordingId, question });
 
-/** What `askRecording` rejects with after `cancelAsk`. Not an error to show. */
+/** Answers from the minutes of these recordings, the oldest first. */
+export const askMeetings = (meetings: AskedMeeting[], question: string) =>
+  invoke<MeetingsAnswer>("ask_meetings", { meetings, question });
+
+/** What `askRecording` and `askMeetings` reject with after `cancelAsk`. Not an error to show. */
 export const ASK_CANCELLED = "ask.cancelled";
 export const isAskCancelled = (e: unknown) => String(e) === ASK_CANCELLED;
 
@@ -155,6 +175,13 @@ export const getRecording = (id: string) =>
 /** Delete recording and related data via cascading foreign keys. */
 export const deleteRecording = (id: string) => invoke<void>("delete_recording", { id });
 
+/** Bytes of saved audio per recording, the largest first (#626). */
+export const listRecordingAudio = () =>
+  invoke<{ recordingId: string; bytes: number }[]>("list_recording_audio");
+
+/** Delete only the audio; the transcript and the minutes stay. Returns the bytes freed. */
+export const deleteRecordingAudio = (id: string) => invoke<number>("delete_recording_audio", { id });
+
 // Background jobs (ADR-0024)
 
 /**
@@ -191,7 +218,23 @@ export const liveTranslationSupported = () => invoke<boolean>("live_translation_
 
 export const recordingAudioSrc = async (id: string): Promise<string | null> => {
   const path = await invoke<string | null>("recording_audio_src", { id });
-  return path ? convertFileSrc(path) : null;
+  const cut = cuts.get(id);
+  return path ? convertFileSrc(path) + (cut ? `?cut=${cut}` : "") : null;
+};
+/** How often a passage was taken out. Without another address the player would go on with the sound it has. */
+const cuts = new Map<string, number>();
+
+/** Silence the audio of these times (null: to its end) and delete the lines in them, `lines` of them. It cannot be undone (ADR-0095). */
+export const removePassage = async (recordingId: string, startMs: number, endMs: number | null, lines: number): Promise<void> => {
+  const soundChanged = () => cuts.set(recordingId, (cuts.get(recordingId) ?? 0) + 1);
+  try {
+    await invoke<void>("remove_passage", { recordingId, startMs, endMs, lines });
+    soundChanged();
+  } catch (e) {
+    // Some or all of the files can be silent then. Any other refusal changed nothing.
+    if (/^error\.passage\.(audio|half|lines)/.test(String(e))) soundChanged();
+    throw e;
+  }
 };
 
 /**
@@ -223,6 +266,13 @@ export const updateSegmentText = (recordingId: string, segmentIdx: number, text:
   invoke<boolean>("update_segment_text", { recordingId, segmentIdx, text });
 
 /**
+ * Edit several transcript segments, all or none, and get the number that changed. Refused with
+ * `error.segment.changed` when a line no longer has the text `before`; swap the two to undo (#617).
+ */
+export const updateSegmentTexts = (recordingId: string, edits: { idx: number; before: string; after: string }[]) =>
+  invoke<number>("update_segment_texts", { recordingId, edits });
+
+/**
  * Toggle task completion.
  */
 export const setActionItemDone = (recordingId: string, templateId: string, index: number, text: string, done: boolean) =>
@@ -244,6 +294,10 @@ export const renameSpeaker = (
   speakerId: string,
   displayName: string | null,
 ) => invoke<void>("rename_speaker", { recordingId, speakerId, displayName });
+
+/** Join two speakers who are one person: `from` goes away and `into` stays (#602). */
+export const mergeSpeakers = (recordingId: string, from: string, into: string) =>
+  invoke<void>("merge_speakers", { recordingId, from, into });
 
 // Cross-meeting voiceprint library (ADR-0018)
 
@@ -309,6 +363,8 @@ export const getSettings = () => invoke<Settings>("get_settings");
 /** Persist to settings.json. */
 export const setSettings = (settings: Settings) =>
   invoke<void>("set_settings", { settings });
+/** Changes the terms from the list `before` to `after`; `setSettings` leaves them alone. Returns the saved ones, also with what a backup brought meanwhile. */
+export const changeTerms = (before: string[], after: string[]) => invoke<string[]>("change_terms", { before, after });
 
 /** Save credentials in Keychain. */
 export const setSecret = (name: string, value: string) =>
@@ -331,10 +387,26 @@ export const exportTextFile = (
 ) => invoke<boolean>("export_text_file", { defaultName, ext, filterName, content });
 
 /**
+ * Save a Word file via a native save dialog. `documentBody` is the inner XML of `<w:body>`
+ * without `<w:sectPr>`. False when the dialog was cancelled.
+ */
+export const exportDocx = (
+  defaultName: string,
+  documentBody: string,
+  title: string,
+  lang: "ja" | "en",
+) => invoke<boolean>("export_docx", { defaultName, documentBody, title, lang });
+
+/**
  * Available WAV export tracks.
  */
 export type AudioExportKind = "recording" | "mixed" | "mic" | "system";
-export type AudioExports = { kinds: AudioExportKind[]; notWav: boolean };
+export type AudioExports = { kinds: AudioExportKind[]; notWav: boolean; canCut: boolean };
+/** Whether the work finds the files it reads. A meeting is transcribed from its tracks, not from the mix for playback. */
+export function audioServes(work: "transcribe" | "diarize", source: SourceType, { kinds, notWav }: AudioExports): boolean {
+  if (!isMeetingSource(source)) return kinds.length > 0 || notWav;
+  return kinds.includes("system") || (work === "transcribe" && source === "live" && kinds.includes("mic"));
+}
 export const recordingAudioExports = (id: string) =>
   invoke<AudioExports>("recording_audio_exports", { id });
 
@@ -376,11 +448,11 @@ export const clearPendingMeeting = (id: string) => invoke<void>("clear_pending_m
 export const rememberEventChoice = (series: string, title: string, choice: EventChoice) =>
   invoke<void>("remember_event_choice", { series, title, choice });
 
-/** Recurring events the user chose not to be asked about, newest first. */
-export const listSilentEvents = () => invoke<SilentEvent[]>("list_silent_events");
+/** Recurring events with a saved choice, newest first. */
+export const listEventChoices = () => invoke<SavedEventChoice[]>("list_event_choices");
 
 /** Forget the choice so the rules decide again. */
-export const askAboutEvent = (series: string) => invoke<void>("ask_about_event", { series });
+export const forgetEventChoice = (series: string) => invoke<void>("forget_event_choice", { series });
 
 /**
  * The title and the guests of the calendar event in progress.
@@ -491,8 +563,9 @@ export const stopMeetingRecording = (
   translations: SavedLiveTranslation[] = [],
   recordOnly = false,
   participants: string[] = [],
+  note = "",
 ) =>
-  invoke<StartJobResult>("stop_meeting_recording", { title: title ?? null, translations, recordOnly, participants });
+  invoke<StartJobResult>("stop_meeting_recording", { title: title ?? null, translations, recordOnly, participants, note });
 
 export const listLiveTranslations = (id: string) =>
   invoke<SavedLiveTranslation[]>("list_live_translations", { id });
@@ -508,6 +581,21 @@ export const getParticipants = (recordingId: string) =>
 /** Replace the whole list. Resolves with the cleaned names (trimmed, without repeats). */
 export const setParticipants = (recordingId: string, names: string[]) =>
   invoke<string[]>("set_participants", { recordingId, names });
+
+/** The tags of a recording. */
+export const getTags = (recordingId: string) => invoke<string[]>("get_tags", { recordingId });
+/** Returns the tags as saved: a tag used elsewhere takes the spelling it has there. */
+/** Puts one tag on or takes it off. Returns all tags of the recording. */
+export const setTag = (recordingId: string, tag: string, on: boolean) => invoke<string[]>("set_tag", { recordingId, tag, on });
+/** Every tag in use, the most used first. */
+export const listTags = () => invoke<string[]>("list_tags");
+
+/** What the user wrote to a recording, empty without a note (Issue #644). */
+export const getRecordingNote = (recordingId: string) => invoke<string>("get_recording_note", { recordingId });
+
+/** Replace the whole note. A text of only white space removes it. */
+export const setRecordingNote = (recordingId: string, content: string) =>
+  invoke<void>("set_recording_note", { recordingId, content });
 
 // Events
 
@@ -585,6 +673,78 @@ export const useMeetingLive = (handler: (lines: LiveLine[]) => void) =>
  */
 export const useMeetingStarting = (handler: (m: StartingMeeting) => void) =>
   useTauriEvent<StartingMeeting>("meeting://starting", handler);
+
+/** A click on the entry of the menu bar icon that starts (true) or stops a recording (#630). */
+export const useTrayRecord = (handler: (start: boolean) => void) => useTauriEvent<boolean>("tray://record", handler);
+
+/** A click on the entry beside it that pauses (true) or resumes the running recording (ADR-0091). */
+export const useTrayPause = (handler: (paused: boolean) => void) => useTauriEvent<boolean>("tray://pause", handler);
+
+/** Tells Rust that a screen waits for keys to choose, or does so no longer. */
+export const askForKeys = (ask: boolean) => invoke<void>("ask_for_keys", { ask });
+
+/** Meanwhile, pressed keys that already have a purpose come this way, because the web view never sees them. */
+export const useRegisteredKeys = (handler: (keys: string) => void) => useTauriEvent<string>("shortcuts://pressed", handler);
+
+export interface MadeBackup {
+  /** The name of its folder. */
+  name: string;
+  /** Why the terms or the summary templates are not in it. */
+  problems: string[];
+}
+/** Asks for a place and makes a backup there. Null when the user cancelled. */
+export const makeBackup = (audio: boolean) => invoke<MadeBackup | null>("make_backup", { audio });
+export interface MissingHere {
+  recordings: number;
+  /** Those of them whose audio is not in the backup. */
+  withoutAudio: number;
+  terms: number;
+  templates: number;
+  /** Those for which the app has no room. */
+  termsLeft: number;
+  templatesLeft: number;
+  /** The terms and templates of the backup cannot be read. */
+  wordsDamaged: boolean;
+  /** Some could not be read when the backup was made, so they are not in it. */
+  wordsIncomplete: boolean;
+  /** Why terms or templates of the backup cannot be compared with those here. They are not counted. */
+  problems: string[];
+}
+/** What came back beside the recordings. `problems`: why terms or templates did not. */
+export type RestoredWords = Pick<MissingHere, "terms" | "templates" | "termsLeft" | "templatesLeft" | "problems">;
+/** Asks for a backup. How much of it is not here, or null when the user cancelled. */
+export const openBackup = () => invoke<MissingHere | null>("open_backup");
+/** Brings back what `openBackup` found, the recordings first. */
+export const restoreBackup = () => invoke<RestoredWords>("restore_backup");
+export const closeBackup = () => invoke<void>("close_backup");
+export const stopBackup = () => invoke<boolean>("stop_backup");
+export const onBackupProgress = (handler: (p: Progress) => void) =>
+  listen<Progress>("backup://progress", (e) => handler(e.payload));
+
+/** Asks for the folder that keeps the minutes. Null when the user cancelled. */
+export const chooseMinutesFolder = () => invoke<string | null>("choose_minutes_folder");
+export const forgetMinutesFolder = () => invoke<void>("forget_minutes_folder");
+/** Remembers that the file of a recording has to be written. Only `newMinutes` makes a file where there is none. */
+export const oweMinutesFile = (recordingId: string, newMinutes: boolean) =>
+  invoke<void>("owe_minutes_file", { recordingId, newMinutes });
+/** The recordings whose file has to be written. */
+/** `revision`: the text read after this has every change up to it. `date`: the day in the name of its file. */
+export interface OwedMinutes {
+  recording_id: string;
+  revision: number;
+  date: string | null;
+}
+export const owedMinutesFiles = () => invoke<OwedMinutes[]>("owed_minutes_files");
+/** Brings the file of a recording up to date. `date`: YYYY-MM-DD, for the name of a new file. Whether the folder has it now. */
+export const saveMinutesFile = (recordingId: string, revision: number, date: string, content: string) =>
+  invoke<boolean>("save_minutes_file", { recordingId, revision, date, content });
+
+/** Whether macOS gives the app the saved keys that start and stop a recording. */
+export const recordShortcutWorks = () => invoke<boolean>("record_shortcut_works");
+
+/** What these entries offer now. */
+export const setTrayRecording = (recording: boolean, paused: boolean, enabled: boolean) =>
+  invoke<void>("set_tray_recording", { recording, paused, enabled });
 
 /** The call of a prompt is over (ADR-0081). Its payload is the id of that prompt. */
 export const useCallOver = (handler: (id: string) => void) => useTauriEvent<string>("meeting://call-over", handler);

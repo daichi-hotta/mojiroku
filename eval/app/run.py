@@ -284,7 +284,14 @@ class Run:
 
     def system_track(self, recording_id: str) -> str:
         """Where the saved sound of the other side holds exact zeros: that is lost sound or a pause."""
-        with wave.open(str(DATA_DIR / "recordings" / f"{recording_id}-system.wav")) as track:
+        saved = DATA_DIR / "recordings" / f"{recording_id}-system.wav"
+        if not saved.exists():
+            # The app keeps it as FLAC with the same samples once it has nothing else to do (ADR-0090).
+            decoded = self.work / "system-track.wav"
+            subprocess.run(["afconvert", "-f", "WAVE", "-d", "LEI16", str(saved.with_suffix(".flac")), str(decoded)],
+                           check=True)
+            saved = decoded
+        with wave.open(str(saved)) as track:
             samples, rate = array.array("h", track.readframes(track.getnframes())), track.getframerate()
         half = rate // 2
         shares = [samples[i: i + half].count(0) / half for i in range(0, len(samples) - half + 1, half)]
@@ -339,9 +346,10 @@ class Run:
         self.step("Meeting transcript", f"{len(segments)} segments, CER {result['rate']:.3f}"
                   f" (limit {args.max_cer_ja}), speakers {sorted(map(str, speakers))}")
         (self.work / "meeting-transcript.txt").write_text(hypothesis + "\n", encoding="utf-8")
-        again = (self.work / "app.log").read_text(encoding="utf-8", errors="replace").count(SET_UP_AGAIN)
+        log = (self.work / "app.log").read_text(encoding="utf-8", errors="replace")
+        again = [line[line.index(SET_UP_AGAIN):] for line in log.splitlines() if SET_UP_AGAIN in line]
         self.step("Sound after the player's pause",
-                  f"capture set up again {again} times; system track {self.system_track(recording_id)}")
+                  f"capture set up again {len(again)} times; system track {self.system_track(recording_id)}; {again}")
         if result["rate"] > args.max_cer_ja:
             self.fail(f"meeting CER {result['rate']:.3f} is over {args.max_cer_ja}")
         if not speakers - {None}:
@@ -506,6 +514,10 @@ class Run:
             return db.execute("SELECT id, status, error FROM jobs WHERE recording_id = ? AND kind != 'title'"
                               " ORDER BY created_at DESC LIMIT 1", (recording_id,)).fetchone()
 
+    def jobs_left(self) -> int:
+        with self.db() as db:
+            return db.execute("SELECT COUNT(*) FROM jobs WHERE status IN ('pending', 'running')").fetchone()[0]
+
     def crosstalk(self, own: list[dict], other: list[dict]) -> None:
         """Check that the app drops the speakers' bleed from the user's track (ADR-0050).
 
@@ -544,11 +556,25 @@ class Run:
         if job[1] != "canceled":
             self.fail(f"the transcription ended as {job[1]} before it could be stopped")
         recordings = DATA_DIR / "recordings"
+        # With no job left, also none for a title, the app makes the tracks smaller (ADR-0090). Not
+        # under its hands.
+        deadline = time.monotonic() + 600
+        while self.jobs_left():
+            if time.monotonic() > deadline:
+                self.fail("another job did not end within 600 s")
+            time.sleep(3)
+        deadline = time.monotonic() + 60
+        for name in ("mic", "system"):
+            target = recordings / f"{recording_id}-{name}"
+            while target.with_suffix(".wav").exists() or not target.with_suffix(".flac").exists():
+                if time.monotonic() > deadline:
+                    left = sorted(p.name for p in recordings.glob(f"{recording_id}*"))
+                    self.fail(f"the {name} track is not kept as FLAC within 60 s: {left}")
+                time.sleep(1)
         for name, path in (("mic", mic_wav), ("system", system_wav)):
-            target = recordings / f"{recording_id}-{name}.wav"
-            if not target.exists():
-                self.fail(f"the meeting was saved without its {name} track ({target.name})")
-            shutil.copyfile(path, target)
+            target = recordings / f"{recording_id}-{name}"
+            target.with_suffix(".flac").unlink()
+            shutil.copyfile(path, target.with_suffix(".wav"))
         with self.db() as db:
             offset = db.execute("SELECT mic_offset_ms FROM recordings WHERE id = ?", (recording_id,)).fetchone()[0]
         self.step("Replace the meeting's tracks", f"canceled job {job[0]}, mic_offset_ms {offset}")

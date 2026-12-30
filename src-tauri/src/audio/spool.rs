@@ -31,6 +31,8 @@ pub struct SharedPcm {
     first_push_at: std::sync::OnceLock<std::time::Instant>,
     /// Peak absolute amplitude since take_peak.
     peak_bits: AtomicU32,
+    /// Odd while paused, one more for every change.
+    pauses: AtomicU32,
 }
 
 struct PcmInner {
@@ -48,7 +50,27 @@ impl SharedPcm {
             }),
             first_push_at: std::sync::OnceLock::new(),
             peak_bits: AtomicU32::new(0),
+            pauses: AtomicU32::new(0),
         }
+    }
+
+    /// While paused, silence takes the place of the sound, so nothing of it reaches the disk or the
+    /// live captions, and the times of both tracks stay right (ADR-0091).
+    pub fn set_paused(&self, paused: bool) {
+        // Not in the middle of a push.
+        let _pcm = self.inner.lock();
+        if paused != self.is_paused() {
+            self.pauses.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.pause_number() % 2 == 1
+    }
+
+    /// Another number for each pause.
+    pub fn pause_number(&self) -> u32 {
+        self.pauses.load(Ordering::Relaxed)
     }
 
     /// Return and reset the peak since the last call.
@@ -58,16 +80,31 @@ impl SharedPcm {
 
     /// Append from the audio callback without I/O.
     pub fn push(&self, samples: &[f32]) {
+        self.append(samples, true);
+    }
+
+    /// For sound that waited since it came, and was silenced then if it came in a pause.
+    #[cfg(any(windows, test))]
+    pub fn push_waited(&self, samples: &[f32]) {
+        self.append(samples, false);
+    }
+
+    fn append(&self, samples: &[f32], silence_a_pause: bool) {
         if samples.is_empty() {
             return;
         }
         let _ = self.first_push_at.set(std::time::Instant::now());
+        let Ok(mut g) = self.inner.lock() else { return };
+        if silence_a_pause && self.is_paused() {
+            let len = g.data.len() + samples.len();
+            g.data.resize(len, 0.0);
+            return;
+        }
+        g.data.extend_from_slice(samples);
+        drop(g);
         let peak = samples.iter().fold(0f32, |m, &x| m.max(x.abs())).min(1.0);
         if peak.is_finite() {
             self.peak_bits.fetch_max(peak.to_bits(), Ordering::Relaxed);
-        }
-        if let Ok(mut g) = self.inner.lock() {
-            g.data.extend_from_slice(samples);
         }
     }
 
@@ -89,12 +126,17 @@ impl SharedPcm {
     }
 
     /// Drop what was recorded before this absolute index.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only dictation uses it
     pub fn forget_before(&self, index: u64) {
         let mut g = self.inner.lock().unwrap();
         let count = (index.saturating_sub(g.base) as usize).min(g.data.len());
         g.data.drain(..count);
         g.base += count as u64;
+    }
+
+    /// How many samples came so far.
+    pub fn len_so_far(&self) -> u64 {
+        let g = self.inner.lock().unwrap();
+        g.base + g.data.len() as u64
     }
 
     /// Read from absolute index from_abs.
@@ -201,11 +243,26 @@ mod tests {
     }
 
     #[test]
+    fn a_pause_keeps_the_time_and_not_the_sound() {
+        let p = SharedPcm::new();
+        p.push(&[0.1, 0.2]);
+        p.set_paused(true);
+        p.take_peak();
+        p.push(&[0.9, 0.9, 0.9]);
+        assert_eq!(p.take_peak(), 0.0);
+        p.push_waited(&[0.4]);
+        p.set_paused(false);
+        p.push(&[0.3]);
+        assert_eq!(p.take_flush_chunk(0), [0.1, 0.2, 0.0, 0.0, 0.0, 0.4, 0.3]);
+    }
+
+    #[test]
     fn shared_pcm_flush_keeps_tail_and_advances_base() {
         let p = SharedPcm::new();
         p.push(&[0.1; 100]);
         // Keep 30 and drain the first 70
         assert_eq!(p.take_flush_chunk(30).len(), 70);
+        assert_eq!(p.len_so_far(), 100);
         // No excess when 30 remain.
         assert!(p.take_flush_chunk(30).is_empty());
         // Drain everything with keep_tail=0.

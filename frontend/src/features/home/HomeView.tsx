@@ -5,13 +5,14 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useApp } from "@/lib/app";
 import { ModelSetupCard } from "@/features/setup/ModelSetup";
 import { cx } from "@/lib/cx";
-import { isWindows } from "@/lib/platform";
 import { translateError, useI18n } from "@/i18n";
 import { getSettings, listCalendarEvents, transcribeFile } from "@/lib/tauri";
 import { closeDictationHint, getDiarizePref, getDictationHintClosed } from "@/lib/prefs";
+import { isAddingFiles, isHomeOpen, setAddingFiles, useAddingFiles } from "@/lib/fileImport";
 import { useElapsed } from "@/lib/useElapsed";
 import { formatEventTime, formatTimestamp, type CalendarEvent } from "@/lib/types";
 import { Button, IconButton, Toggle } from "@/components/ui";
+import { RecordingDot } from "@/components/composite";
 import { CalendarIcon, DictationIcon, FileAudioIcon, MicIcon, VideoIcon, XIcon } from "@/components/icons";
 import { OpenTodos } from "./OpenTodos";
 
@@ -27,12 +28,15 @@ export function upcomingEvents(evs: CalendarEvent[], now: number): CalendarEvent
   });
 }
 
-// Keep in sync with the Rust import allowlist.
-const AUDIO_EXT = ["mp3", "wav", "m4a", "aac", "aiff", "flac", "ogg"];
-const isAudio = (p: string) => AUDIO_EXT.some((x) => p.toLowerCase().endsWith(`.${x}`));
+// Keep in sync with the Rust import allowlist. The app keeps only the sound of a video (ADR-0097).
+const IMPORT_EXT = ["mp3", "wav", "m4a", "aac", "aiff", "flac", "ogg", "mp4", "m4v", "mov"];
+const canImport = (p: string) => IMPORT_EXT.some((x) => p.toLowerCase().endsWith(`.${x}`));
+/** Failed files that get a message of their own. */
+const FAILURES_SHOWN = 3;
+const fileName = (p: string) => p.split(/[\\/]/).pop() || p;
 
 export function HomeView() {
-  const { navigate, toast, refreshRecents, meeting, meetingStarting, startMic, startMeeting } = useApp();
+  const { navigate, toast, refreshRecents, meeting, recordingNow, meetingStarting, startMic, startMeeting, withoutMic, setWithoutMic } = useApp();
   const { t, lang } = useI18n();
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   useEffect(() => {
@@ -54,18 +58,12 @@ export function HomeView() {
   // Save audio now and transcribe later (ADR-0024).
   const [recordOnly, setRecordOnly] = useState(false);
   // Exclude mic audio for online meetings only (#349).
-  const [withoutMic, setWithoutMic] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const busy = useAddingFiles();
   const [dragOver, setDragOver] = useState(false);
 
   // Read current recording state from drag handlers.
   const recordOnlyRef = useRef(recordOnly);
   recordOnlyRef.current = recordOnly;
-  const busyRef = useRef(busy);
-  busyRef.current = busy;
-  // Block imports during capture.
-  const meetingActiveRef = useRef<false | "meeting" | "mic">(false);
-  meetingActiveRef.current = meeting.status !== "idle" && (meeting.micOnly ? "mic" : "meeting");
 
   // Start idle meetings and open the meeting screen.
   const beginMeeting = useCallback(async (event?: CalendarEvent) => {
@@ -79,38 +77,57 @@ export function HomeView() {
     if (r === "started" || r === "denied") navigate({ view: "meeting" });
   }, [meeting.status, meeting.micOnly, startMeeting, navigate, toast, t, withoutMic]);
 
-  const runFile = useCallback(
-    async (path: string) => {
-      if (meetingActiveRef.current) {
-        toast(meetingActiveRef.current === "mic" ? t.home.micBusy : t.home.meetingBusy, "info");
+  /** `skipped`: files of other types came with these and are left out. */
+  const runFiles = useCallback(
+    async (paths: string[], skipped = false) => {
+      // No import during a recording. It can have started with its keys while the file dialog was open.
+      const now = recordingNow();
+      if (now) {
+        toast(now === "mic" ? t.home.micBusy : t.home.meetingBusy, "info");
         return;
       }
-      // Set the ref synchronously to prevent duplicate starts.
-      if (busyRef.current) return;
-      busyRef.current = true;
-      setBusy(true);
-      try {
-        const res = await transcribeFile(path, getDiarizePref(), recordOnlyRef.current);
-        refreshRecents();
-        navigate({ view: "detail", id: res.recording_id });
-      } catch (e) {
-        toast(translateError(e, t), "error");
-      } finally {
-        busyRef.current = false;
-        setBusy(false);
+      if (isAddingFiles()) return;
+      setAddingFiles(true);
+      // The same choices for every file, also when they change meanwhile.
+      const diarize = getDiarizePref();
+      const recordOnly = recordOnlyRef.current;
+      const several = paths.length > 1;
+      const added: string[] = [];
+      const failed: string[] = [];
+      for (const path of paths) {
+        try {
+          added.push((await transcribeFile(path, diarize, recordOnly)).recording_id);
+          refreshRecents();
+        } catch (e) {
+          const reason = translateError(e, t);
+          failed.push(several ? `${fileName(path)}: ${reason}` : reason);
+        }
       }
+      setAddingFiles(false);
+      // Only now, or they are gone before the last file is copied. Nothing else shows these files.
+      failed.slice(0, FAILURES_SHOWN).forEach((message) => toast(message, "error"));
+      if (failed.length > FAILURES_SHOWN) toast(t.home.moreFilesFailed(failed.length - FAILURES_SHOWN), "error");
+      if (skipped) toast(t.home.otherFilesSkipped, "info");
+      if (added.length === 0) return;
+      if (!several && !recordingNow()) {
+        navigate({ view: "detail", id: added[0] });
+        return;
+      }
+      toast(t.home.filesAdded(added.length), "success");
+      // Copying several files takes a while. Whoever left Home meanwhile stays where they are.
+      if (isHomeOpen()) navigate({ view: "history" });
     },
-    [navigate, toast, refreshRecents, t],
+    [navigate, toast, refreshRecents, recordingNow, t],
   );
 
   const pickFile = useCallback(async () => {
     const selected = await open({
-      multiple: false,
+      multiple: true,
       directory: false,
-      filters: [{ name: t.home.audioFilterName, extensions: AUDIO_EXT }],
+      filters: [{ name: t.home.audioFilterName, extensions: IMPORT_EXT }],
     });
-    if (typeof selected === "string") runFile(selected);
-  }, [runFile, t]);
+    if (selected?.length) void runFiles(selected);
+  }, [runFiles, t]);
 
   // Handle OS file drops through Tauri.
   useEffect(() => {
@@ -121,10 +138,11 @@ export function HomeView() {
       else if (e.payload.type === "leave") setDragOver(false);
       else if (e.payload.type === "drop") {
         setDragOver(false);
-        if (busyRef.current) return; // Ignore drops while busy.
-        const p = e.payload.paths.find(isAudio);
-        if (p) runFile(p);
-        else if (e.payload.paths.length > 0)
+        if (isAddingFiles()) return; // Ignore drops while busy.
+        const { paths } = e.payload;
+        const files = paths.filter(canImport);
+        if (files.length > 0) void runFiles(files, files.length < paths.length);
+        else if (paths.length > 0)
           toast(t.home.unsupportedFile, "error");
       }
     });
@@ -132,7 +150,7 @@ export function HomeView() {
       active = false;
       unlistenP.then((un) => un());
     };
-  }, [runFile, toast, t]);
+  }, [runFiles, toast, t]);
 
   const beginMic = useCallback(async () => {
     if (meeting.status !== "idle") {
@@ -177,8 +195,8 @@ export function HomeView() {
               <span className="block text-[15px] font-bold text-ink">{t.home.online.title}</span>
               {recording ? (
                 <span className="mt-1 flex items-center gap-2 text-[12px] text-muted">
-                  <span className="h-2 w-2 animate-mjpulse rounded-full bg-live ring-[3px] ring-live/20" />
-                  {t.home.online.recording} · <span className="font-mono tnum">{elapsed}</span>
+                  <RecordingDot paused={!!meeting.paused} />
+                  {meeting.paused ? t.recording.paused : t.home.online.recording} · <span className="font-mono tnum">{elapsed}</span>
                 </span>
               ) : (
                 <span className="mt-1 block text-[12px] leading-relaxed text-muted">{t.home.online.desc}</span>
@@ -255,7 +273,7 @@ export function HomeView() {
         </div>
       </section>
 
-      {dictationHint && !isWindows && (
+      {dictationHint && (
         <div className="flex items-center gap-3 rounded-card border border-border bg-surface-2 py-2 pl-4 pr-2 text-[13px] text-body">
           <DictationIcon size={16} className="shrink-0 text-brand-light" />
           <span className="min-w-0 flex-1">{t.home.dictationHint.text}</span>

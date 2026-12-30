@@ -6,12 +6,10 @@ use std::time::{Duration, SystemTime};
 use chrono::Utc;
 use mojiroku_core::audio::decode_to_pcm16k_mono;
 use mojiroku_core::cancel;
-use mojiroku_core::dictation::{
-    remove_old_audio, spoken_text, tidy_text, Dictation, DictationHistory,
-};
+use mojiroku_core::dictation::{dictated_text, remove_old_audio, Dictation, DictationHistory};
 use mojiroku_core::lang::Lang;
 use mojiroku_core::models::{DEFAULT_VAD_MODEL, DEFAULT_WHISPER_MODEL};
-use mojiroku_core::stt::{SttEngine, WhisperStt};
+use mojiroku_core::stt::WhisperStt;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::commands::transcription::{until_cancelled, SidecarStop};
@@ -20,8 +18,6 @@ use crate::commands::{
     resolve_models_dir,
 };
 use crate::jobs::JOB_CANCELED;
-
-use super::away;
 
 /// Tells the dictation page to read the history again. Has no content.
 const CHANGED: &str = "dictations://changed";
@@ -35,18 +31,6 @@ const PAGE: u32 = 50;
 /// One stop flag for each second transcript.
 #[derive(Default)]
 pub(crate) struct AgainCancels(cancel::Registry);
-
-#[link(name = "Carbon", kind = "framework")]
-extern "C" {
-    fn IsSecureEventInputEnabled() -> u8;
-}
-
-/// Whether the user types a password now, as far as macOS knows. The one that unlocks the Mac does not
-/// count: nothing is dictated there.
-pub(super) fn is_password_field() -> bool {
-    // SAFETY: takes nothing and only reads.
-    unsafe { IsSecureEventInputEnabled() != 0 && !away::is_locked() }
-}
 
 /// Opens the history and removes old audio, now and as long as mojiroku runs. Dictation works without
 /// the history too, and the audio goes even if the history cannot be opened.
@@ -153,7 +137,9 @@ pub(crate) async fn transcribe_dictation_again(
     let lang = history(&app)?.lang(&id).map_err(core_err)?;
     let lang = lang.ok_or("error.dictation.gone")?;
     let models = resolve_models_dir(&app)?;
-    let terms = load_settings(&app)?.dictionary;
+    let settings = load_settings(&app)?;
+    let breaks = super::line_breaks(&settings);
+    let terms = super::terms(settings, lang);
     let stop = SidecarStop {
         ticket: &ticket,
         // There is no sidecar to wait for. Whisper stops by itself through the flag, and lets go of
@@ -174,8 +160,8 @@ pub(crate) async fn transcribe_dictation_again(
                 .for_whole_recordings()
                 .with_required_vad()
                 .with_terms(&terms)
-                .transcribe(&samples, Some(lang.code()))?;
-            Ok(tidy_text(&spoken_text(&transcript, lang), lang))
+                .transcribe_to_pauses(&samples, Some(lang.code()), breaks.paragraphs)?;
+            Ok(dictated_text(&transcript, lang, breaks))
         })
         .await
         .map_err(|error| error.to_string())?

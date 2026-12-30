@@ -39,11 +39,16 @@ export interface OpenActionItem {
   recording_created_at: string;
   /** Recording source type. */
   recording_source_type?: SourceType;
+  recording_duration_ms?: number;
   template_id: string;
   /** Index within Summary.action_items. */
   index: number;
   text: string;
   assignee: string | null;
+  /** Whom `assignee` can mean: "self" for the user, "everyone" for a team, and names of speakers. */
+  people: string[];
+  /** Whether nobody but `people` can be meant. */
+  owner_is_clear: boolean;
   due: string | null;
 }
 
@@ -117,6 +122,8 @@ export interface StartJobResult {
   recording_id: string;
   /** No job ID for audio-only saves. */
   job_id: string | null;
+  /** Why the note of the user was not saved with the recording (#644). */
+  note_error?: string;
 }
 
 /** Background title generation after transcription (#4). */
@@ -159,6 +166,27 @@ export interface AskAnswer {
   sources: AskSource[];
   found: boolean;
   omitted: { start_ms: number; end_ms: number } | null;
+}
+
+/** Answer from ask_meetings (ADR-0096). */
+export interface MeetingsAnswer {
+  text: string;
+  found: boolean;
+  /** `number` stands in brackets in the text. */
+  meetings: { number: number; recording_id: string; stale: boolean }[];
+  /** How many of the oldest were not read. */
+  left_out: number;
+  /** A part of the others was not read either. */
+  cut: boolean;
+}
+
+/** A recording of a question about several. */
+export interface AskedMeeting {
+  recording_id: string;
+  day: string;
+  title: string;
+  /** From an audio file: `day` is the one on which it was added, and says so. */
+  imported: boolean;
 }
 
 export interface AskSource {
@@ -223,6 +251,10 @@ export interface RecordingRow {
   speaker_count: number;
   summary_count: number;
   latest_job: { kind: string; status: string; error: string | null } | null;
+  /** Tags of the user. */
+  tags: string[];
+  /** IDs of the people of the speaker library who are linked to a speaker. */
+  people: string[];
 }
 
 /** List state gives active work precedence over failures. */
@@ -258,6 +290,8 @@ export function recordingState(row: RecordingRow): RecordingState {
 export interface SearchHit {
   recording: Recording;
   snippet: string;
+  /** Only the note of the user has the words (#644). */
+  in_note?: boolean;
 }
 
 /**
@@ -287,6 +321,8 @@ export interface Settings {
   /** Meeting notifications are opt-in. */
   auto_record_prompt: boolean;
   call_record_prompt: boolean;
+  /** The keys that start and stop a recording from any app, such as "Control+Alt+KeyR". Empty: none. */
+  record_shortcut: string;
   /**
    * Explicit local summary model (catalog file name). "" = automatic, chosen from the
    * Mac's memory and the models already on disk (ADR-0030). Distinct from the BYOK `model`.
@@ -298,6 +334,10 @@ export interface Settings {
   diarization_model: string;
   /** Name speakers whose voice clearly matches the speaker library (Issue #227, ADR-0058). */
   auto_name_speakers: boolean;
+  /** Make minutes automatically after transcription, only with the local AI (ADR-0089). */
+  auto_minutes: boolean;
+  /** Where minutes are kept as Markdown files, empty for nowhere. Rust ignores a change made here. */
+  minutes_folder: string;
   /** Terms Whisper should write correctly, top first: up to 100 of 50 characters (Issue #188, ADR-0059). */
   dictionary: string[];
   /** Type into other apps by voice while the shortcut is held (ADR-0065). */
@@ -308,6 +348,9 @@ export interface Settings {
   dictation_sounds: boolean;
   /** Keep the dictated text, and its audio for three days (ADR-0072). */
   dictation_history: boolean;
+  /** Type a new line where the user says "new line". */
+  dictation_line_breaks: boolean;
+  dictation_paragraphs: boolean;
   /** The user has been told that dictations are kept. */
   dictation_history_told: boolean;
 }
@@ -419,11 +462,12 @@ export interface StartingMeeting {
   app?: string | null;
 }
 
-/** The user's prompt choice for a recurring event (#500), and a series set to silent. */
+/** The user's prompt choice for a recurring event (#500), and a series with its choice. */
 export type EventChoice = "online" | "in_person" | "silent";
-export interface SilentEvent {
+export interface SavedEventChoice {
   series: string;
   title: string;
+  choice: EventChoice;
 }
 
 // Speaker colors
@@ -595,27 +639,63 @@ export function formatDateTime(iso: string, lang: Lang): string {
 // Default backend titles for untitled mic recordings and meetings.
 const DEFAULT_TITLES = new Set(["録音", "Recording", "会議", "Meeting", "Mac の音声", "Mac audio", "PC の音声", "PC audio"]);
 
-export function recordingTitle(rec: Recording, lang: Lang): string {
+/** For a format: the year of a date outside the current year, and none in it. */
+const otherYear = (d: Date, now: number, timeZone?: string): "numeric" | undefined => {
+  const year = (x: Date | number) => new Intl.DateTimeFormat("en-US", { year: "numeric", timeZone }).format(x);
+  return year(d) === year(now) ? undefined : "numeric";
+};
+
+export function recordingTitle(rec: Recording, lang: Lang, now: number = Date.now()): string {
   const title = rec.title?.trim();
   if (title && !DEFAULT_TITLES.has(title)) return title;
   const f = dicts[lang].format;
-  const d = new Date(rec.created_at);
+  const d = recordingStart(rec);
   const when = Number.isNaN(d.getTime())
     ? rec.created_at
-    : d.toLocaleString(bcp47(lang), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    : d.toLocaleString(bcp47(lang), {
+        year: otherYear(d, now),
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
   return f.untitledTitle(f.sourceKind[rec.source_type] ?? f.sourceKind.file, when);
 }
 
-/** Localized month and day from UTC. */
-/** History date including weekday. */
-export function formatDateWeekday(iso: string, lang: Lang): string {
+/** History date including weekday, with the year outside the current one. */
+export function formatDateWeekday(iso: string, lang: Lang, now: number = Date.now()): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
+  const year = otherYear(d, now);
   if (lang === "ja") {
     const wd = d.toLocaleDateString("ja-JP", { weekday: "short" });
-    return `${d.getMonth() + 1}月${d.getDate()}日（${wd}）`;
+    return `${year ? `${d.getFullYear()}年` : ""}${d.getMonth() + 1}月${d.getDate()}日（${wd}）`;
   }
-  return d.toLocaleDateString(bcp47(lang), { weekday: "short", month: "short", day: "numeric" });
+  return d.toLocaleDateString(bcp47(lang), {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year,
+  });
+}
+
+/** The month in which a recording began, in the local zone, such as 2026-09. Null for an unreadable date. */
+export function monthOf(rec: Pick<Recording, "created_at" | "duration_ms" | "source_type">): string | null {
+  const d = recordingStart(rec);
+  if (Number.isNaN(d.getTime())) return null;
+  return `${d.getFullYear().toString().padStart(4, "0")}-${(d.getMonth() + 1).toString().padStart(2, "0")}`;
+}
+
+/** `recordingStart` in the form of `created_at`, which stays when it is unreadable. */
+export function startOf(rec: Pick<Recording, "created_at" | "duration_ms" | "source_type">): string {
+  const d = recordingStart(rec);
+  return Number.isNaN(d.getTime()) ? rec.created_at : d.toISOString();
+}
+
+/** The name of a month from `monthOf`. */
+export function formatMonth(month: string, lang: Lang): string {
+  const [year, number] = month.split("-").map(Number);
+  return new Date(year, number - 1, 1).toLocaleDateString(bcp47(lang), { year: "numeric", month: "long" });
 }
 
 /** The time of day in the local zone, such as 09:05. */
@@ -632,7 +712,13 @@ export function formatDay(iso: string, lang: Lang, now: number = Date.now()): st
   const midnight = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.round((midnight(new Date(now)) - midnight(d)) / 86_400_000);
   const f = dicts[lang].format;
-  return days === 0 ? f.today : days === 1 ? f.yesterday : formatDateWeekday(iso, lang);
+  return days === 0 ? f.today : days === 1 ? f.yesterday : formatDateWeekday(iso, lang, now);
+}
+
+/** `created_at` of a recording made in the app is its end. A file has only that one time. */
+export function recordingStart(rec: Pick<Recording, "created_at" | "duration_ms" | "source_type">): Date {
+  const end = new Date(rec.created_at);
+  return rec.source_type !== "file" && rec.duration_ms > 0 ? new Date(end.getTime() - rec.duration_ms) : end;
 }
 
 /**
@@ -648,23 +734,24 @@ export function formatRecordingSpan(
   rec: Pick<Recording, "created_at" | "duration_ms" | "source_type">,
   lang: Lang,
   timeZone?: string,
+  now: number = Date.now(),
 ): string {
   const end = new Date(rec.created_at);
   if (Number.isNaN(end.getTime())) return rec.created_at;
-  const recorded = rec.source_type !== "file" && rec.duration_ms > 0;
-  const start = recorded ? new Date(end.getTime() - rec.duration_ms) : end;
+  const start = recordingStart(rec);
   const locale = bcp47(lang);
   const time = (d: Date) =>
     d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit", timeZone }).replace(/ /g, " ");
   let date: string;
+  const year = otherYear(start, now, timeZone);
   if (lang === "ja") {
     const part = (type: string) =>
-      new Intl.DateTimeFormat(locale, { month: "numeric", day: "numeric", weekday: "short", timeZone })
+      new Intl.DateTimeFormat(locale, { year: "numeric", month: "numeric", day: "numeric", weekday: "short", timeZone })
         .formatToParts(start)
         .find((p) => p.type === type)?.value;
-    date = `${part("month")}月${part("day")}日（${part("weekday")}）`;
+    date = `${year ? `${part("year")}年` : ""}${part("month")}月${part("day")}日（${part("weekday")}）`;
   } else {
-    date = start.toLocaleDateString(locale, { weekday: "short", month: "short", day: "numeric", timeZone });
+    date = start.toLocaleDateString(locale, { weekday: "short", month: "short", day: "numeric", year, timeZone });
   }
   const from = time(start);
   const to = time(end);

@@ -19,6 +19,7 @@ const repo = resolve(here, "..", "..");
 // and needed disclosure.
 const NOT_EGRESS = new Set([
   "tauri.app", // Documentation URL in source comments
+  "example.com", // Reserved for examples (RFC 2606), used in tests
   "evil.example.com", // Fake URL validation host
   "relay.example.com", // Test host for --relay. Users supply the actual destination.
   "schema.tauri.app", // Address of the JSON schema in tauri.conf.json, for editors
@@ -28,7 +29,6 @@ const NOT_EGRESS = new Set([
 // them. Anywhere else, such as behind a Join button, they count as destinations.
 const CALENDAR_TESTS = "crates/mojiroku-core/src/calendar/";
 const CALENDAR_TEST_HOSTS = new Set([
-  "example.com",
   "meet.google.com",
   "teams.live.com",
   "webex.com",

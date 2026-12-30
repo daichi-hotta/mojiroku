@@ -7,6 +7,7 @@ import {
   identifySpeakers,
   linkSpeaker,
   listSpeakerLibrary,
+  mergeSpeakers,
   renameSpeaker,
   rejectSpeakerMatch,
   unlinkSpeaker,
@@ -14,10 +15,12 @@ import {
   type SpeakerMatchSuggestion,
 } from "@/lib/tauri";
 import { useApp } from "@/lib/app";
+import { changedOnPage } from "@/lib/minutesFolder";
 import { cx } from "@/lib/cx";
-import { nameKey, personKey } from "@/lib/participants";
+import { nameKey, namesake, personKey } from "@/lib/participants";
+import { useUnsavedText } from "@/lib/unsavedText";
 import { translateError, useI18n } from "@/i18n";
-import { Toggle } from "@/components/ui";
+import { ConfirmDialog, Toggle } from "@/components/ui";
 import { CheckIcon, PlayIcon } from "@/components/icons";
 
 const VISIBLE = 4;
@@ -83,7 +86,9 @@ export function SpeakerChips({
   speakers,
   recordingId,
   onRenamed,
+  onJoined,
   onListen,
+  onNaming,
   locked = false,
 }: {
   speakers: Speaker[];
@@ -92,11 +97,25 @@ export function SpeakerChips({
   locked?: boolean;
   /** Update the parent speaker list after renaming. */
   onRenamed: (speakerId: string, displayName: string | null) => void;
+  /** All lines of `from` belong to `into` now, and `from` is gone. */
+  onJoined: (from: string, into: string) => void;
   /** Play from this speaker's first turn if audio exists. */
   onListen?: (speakerId: string) => void;
+  /** The field for a name, or the question after it, opened or closed. Keeps its identity. */
+  onNaming?: (open: boolean) => void;
 }) {
+  const { toast } = useApp();
   const { t } = useI18n();
   const [naming, setNaming] = useState<string | null>(null);
+  // The speaker just named and the other one with that name, while the user is asked about them (#606).
+  const [twins, setTwins] = useState<{ from: string; into: string; name: string } | null>(null);
+  const [joining, setJoining] = useState(false);
+  const isNaming = naming !== null || twins !== null;
+  useEffect(() => {
+    if (!isNaming) return;
+    onNaming?.(true);
+    return () => onNaming?.(false);
+  }, [isNaming, onNaming]);
   const [listOpen, setListOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
   const closeAll = () => {
@@ -108,6 +127,27 @@ export function SpeakerChips({
   const shown = speakers.slice(0, VISIBLE);
   const hidden = speakers.length - shown.length;
   const target = speakers.find((s) => s.id === naming) ?? null;
+
+  const onNamed = (speakerId: string, name: string | null) => {
+    onRenamed(speakerId, name);
+    const other = name === null ? null : namesake(speakers, speakerId, name);
+    if (name !== null && other) setTwins({ from: speakerId, into: other.id, name });
+  };
+  const join = async () => {
+    if (!twins) return;
+    setJoining(true);
+    try {
+      await mergeSpeakers(recordingId, twins.from, twins.into);
+      changedOnPage(recordingId);
+      onJoined(twins.from, twins.into);
+      // The field is still open when the name was saved and a step after it failed.
+      setNaming(null);
+    } catch (e) {
+      toast(translateError(e, t), "error");
+    }
+    setJoining(false);
+    setTwins(null);
+  };
 
   return (
     <div ref={boxRef} className="relative flex min-w-0 items-center gap-1.5">
@@ -180,13 +220,23 @@ export function SpeakerChips({
           speakers={speakers}
           recordingId={recordingId}
           onDone={(name) => {
-            onRenamed(target.id, name);
+            onNamed(target.id, name);
             setNaming(null);
           }}
-          onSaved={(name) => onRenamed(target.id, name)}
+          onSaved={(name) => onNamed(target.id, name)}
           onListen={onListen ? () => onListen(target.id) : undefined}
         />
       )}
+
+      <ConfirmDialog
+        open={twins !== null}
+        title={t.detail.speakerName.joinTitle(twins?.name ?? "")}
+        confirmLabel={t.detail.speakerName.join}
+        cancelLabel={t.detail.speakerName.keepBoth}
+        busy={joining}
+        onConfirm={() => void join()}
+        onCancel={() => setTwins(null)}
+      />
     </div>
   );
 }
@@ -225,6 +275,7 @@ function NamePopover({
   const { t, lang } = useI18n();
   const copy = t.detail.speakerName;
   const [draft, setDraft] = useState(speaker.display_name ?? "");
+  useUnsavedText(draft !== (speaker.display_name ?? ""));
   const [library, setLibrary] = useState<LibrarySpeaker[]>([]);
   const [participants, setParticipants] = useState<string[]>([]);
   const [suggestion, setSuggestion] = useState<SpeakerMatchSuggestion | null>(null);
@@ -325,6 +376,7 @@ function NamePopover({
   const rename = async (name: string | null) => {
     if (name === speaker.display_name) return;
     await renameSpeaker(recordingId, speaker.id, name);
+    changedOnPage(recordingId);
   };
 
   // Link the selected library person and adopt their name.
@@ -391,6 +443,7 @@ function NamePopover({
     try {
       if (namedByLink) {
         await rejectSpeakerMatch(recordingId, speaker.id);
+        changedOnPage(recordingId);
         onDone(null);
         return;
       }

@@ -9,7 +9,16 @@ import { UsersIcon } from "@/components/icons";
 
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((n, i) => n === b[i]);
 
-export function ParticipantsButton({ recordingId, locked = false }: { recordingId: string; locked?: boolean }) {
+export function ParticipantsButton({
+  recordingId,
+  locked = false,
+  onOpen,
+}: {
+  recordingId: string;
+  locked?: boolean;
+  /** The field for names opened or closed. Keeps its identity. */
+  onOpen?: (open: boolean) => void;
+}) {
   const { toast } = useApp();
   const { t } = useI18n();
   // Null until read. A list that cannot be read hides the button, so that no save replaces it.
@@ -90,6 +99,12 @@ export function ParticipantsButton({ recordingId, locked = false }: { recordingI
       document.removeEventListener("keydown", onKey, true);
     };
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    onOpen?.(true);
+    return () => onOpen?.(false);
+  }, [open, onOpen]);
 
   // Leaving the recording with the popover open saves a typed name too.
   useEffect(() => () => closeRef.current(), []);

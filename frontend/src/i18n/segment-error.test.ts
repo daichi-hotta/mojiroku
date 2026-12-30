@@ -7,10 +7,15 @@ describe("Speaker correction errors (#19)", () => {
   // Rust core_err converts Display errors.
   const KEYS = [
     "error.speaker.unknown_for_recording",
+    "error.speaker.cannot_merge",
     "error.segment.not_found",
     "error.segment.empty_text",
+    "error.segment.changed",
     "error.segment.busy",
     "error.action_item.changed",
+    "error.summary.changed",
+    "error.summary.empty",
+    "error.summary.busy",
   ];
 
   it("translates Japanese error keys", () => {

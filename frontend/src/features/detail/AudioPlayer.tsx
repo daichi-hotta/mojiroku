@@ -1,13 +1,27 @@
 // The parent follows playback via onTime and controls seeking.
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { useI18n } from "@/i18n";
-import { getPlayerAudibleVolume, getPlayerVolume, setPlayerAudibleVolume, setPlayerVolume } from "@/lib/prefs";
-import { formatDuration } from "@/lib/types";
+import { cx } from "@/lib/cx";
+import {
+  getPlayerAudibleVolume,
+  getPlayerPlace,
+  getPlayerRate,
+  getPlayerVolume,
+  getSkipQuiet,
+  setPlayerAudibleVolume,
+  setPlayerPlace,
+  setPlayerRate,
+  setPlayerVolume,
+  setSkipQuietPref,
+} from "@/lib/prefs";
+import { afterQuiet, quietParts, stepOver } from "@/lib/quietParts";
+import { formatDuration, type Segment } from "@/lib/types";
 import {
   PauseIcon,
   PlayIcon,
   SkipBackIcon,
   SkipForwardIcon,
+  SkipQuietIcon,
   SpeakerIcon,
   SpeakerMutedIcon,
 } from "@/components/icons";
@@ -29,8 +43,23 @@ export function nextRate(rate: number): number {
   return PLAYBACK_RATES[(i + 1) % PLAYBACK_RATES.length];
 }
 
+/** The speed of the last recording. */
+function savedRate(): number {
+  const rate = getPlayerRate();
+  return PLAYBACK_RATES.find((r) => r === rate) ?? 1;
+}
+
+/** A place this near to the start or the end is not worth coming back to. */
+const PLACE_MARGIN_MS = 10_000;
+/** While playing, the place is saved this often, so that it survives the end of the app. */
+const PLACE_EVERY_MS = 5_000;
+
+const NO_LINES: Segment[] = [];
+
 export function AudioPlayer({
   src,
+  recordingId,
+  segments = NO_LINES,
   fallbackDurationMs,
   onTime,
   onPlayingChange,
@@ -38,6 +67,10 @@ export function AudioPlayer({
   ref,
 }: {
   src: string;
+  /** Playback goes on where it stopped in this recording. */
+  recordingId?: string;
+  /** Lines of the transcript; long parts without one can be skipped. */
+  segments?: Segment[];
   fallbackDurationMs: number;
   /** A running recording would take in what is played. */
   blocked?: boolean;
@@ -50,6 +83,8 @@ export function AudioPlayer({
     <SourceAudioPlayer
       key={src}
       src={src}
+      recordingId={recordingId}
+      segments={segments}
       fallbackDurationMs={fallbackDurationMs}
       onTime={onTime}
       onPlayingChange={onPlayingChange}
@@ -61,6 +96,8 @@ export function AudioPlayer({
 
 function SourceAudioPlayer({
   src,
+  recordingId,
+  segments,
   fallbackDurationMs,
   onTime,
   onPlayingChange,
@@ -68,6 +105,8 @@ function SourceAudioPlayer({
   handleRef,
 }: {
   src: string;
+  recordingId?: string;
+  segments: Segment[];
   fallbackDurationMs: number;
   blocked: boolean;
   onTime?: (ms: number) => void;
@@ -79,10 +118,12 @@ function SourceAudioPlayer({
   const [playing, setPlayingState] = useState(false);
   const [currentMs, setCurrentMsState] = useState(0);
   const [mediaDurationMs, setMediaDurationMs] = useState<number | null>(null);
-  const [rate, setRate] = useState<number>(1);
+  const [rate, setRate] = useState<number>(savedRate);
   // The volume carries over to other recordings and restarts; muting does not (#470).
   const [volume, setVolumeState] = useState(getPlayerVolume);
   const [muted, setMuted] = useState(false);
+  const [skipQuiet, setSkipQuiet] = useState(getSkipQuiet);
+  const quiet = useMemo(() => quietParts(segments), [segments]);
   // The button brings back the last audible volume after the slider reached 0, also after a remount.
   const lastAudible = useRef(volume > 0 ? volume : getPlayerAudibleVolume());
   const fallback = Number.isFinite(fallbackDurationMs) && fallbackDurationMs > 0 ? fallbackDurationMs : 0;
@@ -92,9 +133,38 @@ function SourceAudioPlayer({
     setPlayingState(v);
     onPlayingChange?.(v);
   };
+  // Until the user plays or seeks, the page is not told of a position, and none is saved.
+  const played = useRef(false);
+  const sought = useRef(false);
+  // Before that the player stands at 0, whatever the saved place is.
+  const loaded = useRef(false);
+  const place = useRef<{ ms: number; durationMs: number } | null>(null);
+  const savedAt = useRef(0);
+  const savePlace = () => {
+    if (!recordingId || !place.current || !loaded.current) return;
+    const { ms, durationMs } = place.current;
+    savedAt.current = ms;
+    setPlayerPlace(recordingId, ms >= PLACE_MARGIN_MS && ms <= durationMs - PLACE_MARGIN_MS ? ms : null);
+  };
+  const saveLast = useRef(savePlace);
+  saveLast.current = savePlace;
+  useEffect(() => () => saveLast.current(), []);
+
   const setCurrentMs = (ms: number) => {
     setCurrentMsState(ms);
+    if (!played.current && !sought.current) return;
     onTime?.(ms);
+    place.current = { ms, durationMs };
+    if (Math.abs(ms - savedAt.current) >= PLACE_EVERY_MS) savePlace();
+  };
+  const goToSavedPlace = (a: HTMLAudioElement) => {
+    loaded.current = true;
+    const ms = recordingId ? getPlayerPlace(recordingId) : null;
+    // A click on a line was faster, or the file is another one.
+    if (ms === null || sought.current || !(ms < a.duration * 1000)) return;
+    a.currentTime = ms / 1000;
+    savedAt.current = ms;
+    setCurrentMs(ms);
   };
 
   const readDuration = (audio: HTMLAudioElement) => {
@@ -103,9 +173,11 @@ function SourceAudioPlayer({
   };
 
   const resetMedia = () => {
+    loaded.current = false;
     setMediaDurationMs(null);
     setPlaying(false);
-    setCurrentMs(0);
+    setCurrentMsState(0);
+    onTime?.(0);
   };
 
   const start = (a: HTMLAudioElement) => {
@@ -126,6 +198,7 @@ function SourceAudioPlayer({
     const a = audioRef.current;
     if (!a) return;
     const clamped = Math.max(0, durationMs > 0 ? Math.min(ms, durationMs) : ms);
+    sought.current = true;
     a.currentTime = clamped / 1000;
     setCurrentMs(clamped);
     if (play && a.paused) start(a);
@@ -134,12 +207,27 @@ function SourceAudioPlayer({
   const skip = (deltaMs: number) => {
     const a = audioRef.current;
     if (!a) return;
-    seekTo(a.currentTime * 1000 + deltaMs);
+    // Before the audio is loaded the player does not stand at the saved place yet.
+    const waiting = !loaded.current && !sought.current && recordingId ? getPlayerPlace(recordingId) : null;
+    seekTo(stepOver(skipQuiet ? quiet : [], waiting ?? a.currentTime * 1000, deltaMs));
+  };
+
+  const followPlayback = (a: HTMLAudioElement) => {
+    const ms = a.currentTime * 1000;
+    const next = skipQuiet && !a.paused && !a.seeking ? afterQuiet(quiet, ms) : null;
+    if (next === null) setCurrentMs(ms);
+    else seekTo(next);
+  };
+
+  const toggleSkipQuiet = () => {
+    setSkipQuiet(!skipQuiet);
+    setSkipQuietPref(!skipQuiet);
   };
 
   const cycleRate = () => {
     const next = nextRate(rate);
     setRate(next);
+    setPlayerRate(next);
     if (audioRef.current) audioRef.current.playbackRate = next;
   };
 
@@ -196,13 +284,24 @@ function SourceAudioPlayer({
         onLoadedMetadata={(e) => {
           readDuration(e.currentTarget);
           e.currentTarget.playbackRate = rate;
+          goToSavedPlace(e.currentTarget);
         }}
         onDurationChange={(e) => readDuration(e.currentTarget)}
         onEmptied={resetMedia}
         onError={resetMedia}
-        onTimeUpdate={(e) => setCurrentMs(e.currentTarget.currentTime * 1000)}
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
+        onTimeUpdate={(e) => followPlayback(e.currentTarget)}
+        onPlay={(e) => {
+          played.current = true;
+          // Before the page follows the playback, or it would start at the beginning.
+          setCurrentMs(e.currentTarget.currentTime * 1000);
+          setPlaying(true);
+        }}
+        onPause={(e) => {
+          setPlaying(false);
+          // The last report of the position can be a moment old.
+          setCurrentMs(e.currentTarget.currentTime * 1000);
+          savePlace();
+        }}
         onEnded={(e) => {
           // Reset actual playback as well as the display before replay or seeking.
           e.currentTarget.currentTime = 0;
@@ -271,6 +370,20 @@ function SourceAudioPlayer({
       >
         {rate}x
       </button>
+      {quiet.length > 0 && (
+        <button
+          onClick={toggleSkipQuiet}
+          aria-label={t.detail.audio.skipQuiet}
+          aria-pressed={skipQuiet}
+          title={`${t.detail.audio.skipQuiet}: ${t.detail.audio.skipQuietHint}`}
+          className={cx(
+            "ml-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-hover",
+            skipQuiet ? "bg-brand/16 text-brand-lighter" : "text-sub hover:text-ink",
+          )}
+        >
+          <SkipQuietIcon size={16} />
+        </button>
+      )}
       <button
         onClick={toggleMute}
         aria-label={t.detail.audio.mute}

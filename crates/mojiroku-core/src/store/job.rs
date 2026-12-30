@@ -93,7 +93,7 @@ impl SqliteStore {
                 &format!(
                     "SELECT {SELECT_COLS} FROM jobs
                      WHERE status = 'pending'
-                     ORDER BY kind = '{TRANSLATE_JOB_KIND}' ASC, created_at ASC, id ASC LIMIT 1"
+                     ORDER BY kind = '{TRANSLATE_JOB_KIND}' ASC, created_at ASC, rowid ASC LIMIT 1"
                 ),
                 [],
                 row_to_job,
@@ -134,7 +134,7 @@ impl SqliteStore {
             "SELECT {SELECT_COLS} FROM jobs
              WHERE recording_id = ?1 AND kind = '{TRANSLATE_JOB_KIND}'
                AND status IN ('pending', 'running')
-             ORDER BY created_at ASC, id ASC"
+             ORDER BY created_at ASC, rowid ASC"
         ))?;
         let jobs = stmt
             .query_map(params![recording_id], row_to_job)?
@@ -146,6 +146,26 @@ impl SqliteStore {
     pub fn active_job_for_recording(&self, recording_id: &str) -> Result<Option<Job>> {
         let conn = self.conn();
         active_job_row(&conn, recording_id)
+    }
+
+    /// Run `f` while no work that uses the audio of this recording waits or runs (Issue #626).
+    ///
+    /// The connection is held until `f` ends, so no job can be queued or started meanwhile.
+    /// `f` must not use the store.
+    pub fn with_unused_audio<T>(&self, recording_id: &str, f: impl FnOnce() -> T) -> Result<T> {
+        let conn = self.conn();
+        let known: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM recordings WHERE id = ?1)",
+            params![recording_id],
+            |r| r.get(0),
+        )?;
+        if !known {
+            return Err(CoreError::Db("error.recording.not_found".into()));
+        }
+        if active_job_row(&conn, recording_id)?.is_some() {
+            return Err(CoreError::Db("error.recording.audio_busy".into()));
+        }
+        Ok(f())
     }
 
     /// List jobs matching statuses, most recently updated first.
@@ -272,18 +292,51 @@ mod tests {
     }
 
     #[test]
+    fn audio_is_in_use_while_a_job_that_reads_it_waits_or_runs() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.insert_recording_only(&rec("r1")).unwrap();
+        let used = |id: &str| s.with_unused_audio(id, || ()).map_err(|e| e.to_string());
+        assert!(used("r2").unwrap_err().contains("not_found"));
+        s.enqueue_job("t", "r1", TITLE_JOB_KIND, &params()).unwrap();
+        s.enqueue_job("l", "r1", TRANSLATE_JOB_KIND, &params())
+            .unwrap();
+        assert_eq!(used("r1"), Ok(()));
+        s.enqueue_job("j", "r1", "transcribe", &params()).unwrap();
+        assert!(used("r1").unwrap_err().contains("audio_busy"));
+        assert!(s.set_job_running("j").unwrap());
+        assert!(used("r1").unwrap_err().contains("audio_busy"));
+        s.set_job_done("j").unwrap();
+        assert_eq!(used("r1"), Ok(()));
+    }
+
+    #[test]
     fn enqueue_and_next_pending_fifo() {
         let s = SqliteStore::open_in_memory().unwrap();
         s.insert_recording_only(&rec("r1")).unwrap();
         s.insert_recording_only(&rec("r2")).unwrap();
         s.enqueue_job("j1", "r1", "transcribe", &params()).unwrap();
         s.enqueue_job("j2", "r2", "diarize", &params()).unwrap();
-        // Take the first by creation time and ID.
+        // Take the first by creation time and, within one second, by the order they were added.
         let j = s.next_pending_job().unwrap().unwrap();
         assert_eq!(j.id, "j1");
         assert_eq!(j.kind, "transcribe");
         assert!(j.params.diarize);
         assert_eq!(j.params.lang, "ja");
+    }
+
+    #[test]
+    fn jobs_of_one_second_run_in_the_order_they_were_added() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.insert_recording_only(&rec("r1")).unwrap();
+        for id in ["c", "a", "b"] {
+            s.enqueue_job(id, "r1", "transcribe", &params()).unwrap();
+        }
+        let sql = "UPDATE jobs SET created_at = '2026-07-07 10:00:00'";
+        s.conn().execute(sql, []).unwrap();
+        for id in ["c", "a", "b"] {
+            assert_eq!(s.next_pending_job().unwrap().unwrap().id, id);
+            s.set_job_running(id).unwrap();
+        }
     }
 
     fn translate_params(lang: &str) -> JobParams {

@@ -14,6 +14,7 @@ import {
   type AiProvider,
 } from "@/lib/share";
 import {
+  exportDocx,
   exportRecordingAudio,
   exportTextFile,
   exportToNotion,
@@ -22,8 +23,10 @@ import {
   recordingAudioExports,
   type AudioExportKind,
   type AudioExports,
+  getTags,
 } from "@/lib/tauri";
-import { printMeetingPdf } from "@/lib/print";
+import { meetingDocxBody } from "@/lib/docx";
+import { meetingHead, printMeetingPdf } from "@/lib/print";
 import { findSummary } from "@/lib/templates";
 import { useApp, type ToastKind } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
@@ -222,26 +225,27 @@ export function SharePopover({
   };
 
   // Rust opens the save dialog and writes the file.
-  const doExport = async (
-    close: () => void,
-    content: string,
-    ext: string,
-    filterName: string,
-  ) => {
+  const doSave = async (close: () => void, save: () => Promise<boolean>) => {
     try {
-      const saved = await exportTextFile(
-        `${exportBaseName(detail)}.${ext}`,
-        ext,
-        filterName,
-        content,
-      );
-      if (saved) toast(t.detail.share.exported, "success");
+      if (await save()) toast(t.detail.share.exported, "success");
     } catch (e) {
       toast(t.detail.share.exportFailed(translateError(e, t)), "error");
     } finally {
       close();
     }
   };
+  const doExport = (close: () => void, content: string, ext: string, filterName: string) =>
+    doSave(close, () => exportTextFile(`${exportBaseName(detail)}.${ext}`, ext, filterName, content));
+  const doExportMarkdown = (close: () => void) =>
+    doSave(close, async () => {
+      const content = obsidianMarkdown(detail, lang, customTemplates, await getTags(detail.recording.id));
+      return exportTextFile(`${exportBaseName(detail)}.md`, "md", t.detail.share.fmtMarkdown, content);
+    });
+  const doExportWord = (close: () => void) =>
+    doSave(close, () => {
+      const body = meetingDocxBody(detail, lang, customTemplates);
+      return exportDocx(`${exportBaseName(detail)}.docx`, body, meetingHead(detail, lang).title, lang);
+    });
 
   // Send summaries and transcript to a Notion page.
   const doNotion = async (close: () => void) => {
@@ -383,13 +387,14 @@ export function SharePopover({
                 <Row
                   label={t.detail.share.fmtMarkdown}
                   hint=".md"
-                  onClick={() => doExport(close, obsidianMarkdown(detail, lang, customTemplates), "md", t.detail.share.fmtMarkdown)}
+                  onClick={() => doExportMarkdown(close)}
                 />
                 <Row
                   label={t.detail.share.fmtText}
                   hint=".txt"
                   onClick={() => doExport(close, notesPlain(detail, lang, customTemplates), "txt", t.detail.share.fmtText)}
                 />
+                <Row label={t.detail.share.fmtWord} hint=".docx" onClick={() => doExportWord(close)} />
                 <Row
                   label={t.detail.share.fmtSrt}
                   hint=".srt"

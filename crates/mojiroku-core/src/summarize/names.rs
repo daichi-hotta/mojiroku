@@ -248,6 +248,11 @@ fn own_name_as_owner(owner: &str, name: &str) -> String {
     const JOINS: [&str; 11] = OWNER_JOINS;
     for label in SELF_LABELS {
         for (at, _) in owner.match_indices(label) {
+            // 「自分」 in the name 「自分（佐藤）」, which is there already.
+            let in_name = |(start, _)| start <= at && at + label.len() <= start + name.len();
+            if owner.match_indices(name).any(in_name) {
+                continue;
+            }
             let (before, after) = (&owner[..at], &owner[at + label.len()..]);
             let (left, right) = (before.trim_end(), after.trim_start());
             let first = left.is_empty()
@@ -535,7 +540,8 @@ fn trim_spaces(text: &str) -> &str {
     text.trim_start_matches([' ', '\t', '\u{3000}'])
 }
 
-/// Labels of several speakers in one stay: see [`next_in_group`].
+/// Labels of several speakers in one stay: see [`next_in_group`]. So does a `name` that is there already,
+/// because 「相手2（営業）」 has the label 「相手2」 in it.
 fn name_for_label(text: &str, speaker: &Speaker, name: &str) -> Option<String> {
     let number = speaker.id.strip_prefix('S')?;
     if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
@@ -543,7 +549,14 @@ fn name_for_label(text: &str, speaker: &Speaker, name: &str) -> Option<String> {
     }
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
+    // Not 「相手」, which is only the beginning of the label 「相手2」.
+    let holds_label = has_label(name, speaker);
     while let Some(first) = rest.chars().next() {
+        if let Some(after) = rest.strip_prefix(name).filter(|_| holds_label) {
+            out.push_str(name);
+            rest = after;
+            continue;
+        }
         let alone = |after: &&str| {
             next_in_group(after).is_none()
                 && (meeting_label(speaker) != Some(name) || !counts_something(&out, after))
@@ -810,6 +823,31 @@ mod tests {
         assert_eq!(
             name_in_text("（担当: 自分）", &speaker("self", None), "自分（佐藤）").as_deref(),
             Some("（担当: 自分（佐藤））")
+        );
+        assert_eq!(
+            name_in_text(
+                "（担当: 自分（佐藤））",
+                &speaker("self", None),
+                "自分（佐藤）"
+            ),
+            None
+        );
+        assert_eq!(
+            name_as_owner("田中・自分", &speaker("self", None), "田中・自分"),
+            None
+        );
+        // A name that is the beginning of its label.
+        assert_eq!(
+            name_as_owner("Me", &speaker("self", None), "M").as_deref(),
+            Some("M")
+        );
+        let guest = Speaker {
+            label: "相手2".into(),
+            ..speaker("S2", None)
+        };
+        assert_eq!(
+            name_in_text("相手2が送る（担当: 相手2）", &guest, "相手").as_deref(),
+            Some("相手が送る（担当: 相手）")
         );
         assert!(!has_label("話者2、3つの案を出す", &speaker("S3", None)));
         assert!(

@@ -98,6 +98,14 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   「次の文章は、読点を付けます。」). If nothing else came back for less than a
   second of speech, it was a cough: without the text Whisper would make up a "Thank you." for it
   ([ADR-0031](ADR-0031_VAD区間の間に無音を挟み無音入力は空の文字起こしにする.md)).
+- **Whisper runs once before the first dictation** (added 2026-12-30, `src-tauri/src/first_use.rs`). macOS
+  compiles its programs for the graphics chip when a new app uses them first. On the M3 that took 8.7
+  seconds, so the first dictation took 10 seconds and the later ones 2. The app now runs Whisper on
+  made-up sound 15 seconds after its start, once for each version, and after the download of the model, as
+  on Windows ([ADR-0084](ADR-0084_Build_mojiroku_for_Windows_without_dictation_first.md)). A dictation that
+  comes meanwhile records and waits for it. Whether an update without a new bundle ID makes macOS compile
+  again is not known. If not, this costs a few seconds in the background. The first dictation after an
+  update of macOS can still be slow.
 - **Whisper encodes 10 seconds for a short text.** It always encodes 30 seconds, also for one word. For
   up to 8 seconds of speech a window of 10 seconds takes 0.4 instead of 1.5 seconds on the M3, and lost
   nothing in 29 recordings cut from FLEURS. A window that ends 2 or 5 seconds after the speech is
@@ -129,6 +137,20 @@ allowed to leave out. The check knew what may go, and the model only chose from 
     correction. Without the 「えー」 it would read as a list.
   - Whatever stands in quotation marks stays.
   - A word that is a filler only sometimes, such as 「なんか」 or "like", needs a pause on both sides.
+- **A new line where the user says so, only when it is switched on.** `typed_text` puts one in place of
+  「改行」 or "new line", and two in place of "new paragraph". The words need a comma or a full stop on both
+  sides, so 「改行してください」 and "a brand-new line" stay. Whisper writes the homophone 「開業」 for 「改行」, so
+  「改行」 goes to it as a term, and 「開業」 counts too, but only as a whole sentence. Whoever answers with this
+  one word loses it. It is off by default, because a pasted new line can run a command in a terminal.
+- **An empty line at a long pause in a long text, only when it is switched on** (added 2026-12-30). Long
+  dictations came out as one block. `dictated_text` starts a paragraph where the user is silent for about
+  two seconds after the end of a sentence and the paragraph so far, or the line since a spoken 「改行」, has 60
+  letters (120 in English). So a pause for thought inside a sentence and short sentences with pauses between
+  them change nothing. No model decides what belongs together. In three synthetic dictations of 35 to 55
+  seconds (two Japanese, one English), each transcribed in one piece, with two such pauses each and one more
+  inside a sentence, a paragraph began at five of the six and nowhere else. At the sixth, Whisper had stopped
+  writing full stops. The words stayed the same. With real voices it is not measured. It is off by default
+  for the same reason as above.
 - **A small display at the bottom of the screen** shows that mojiroku listens, that it works, and what
   went wrong. It replaces notifications, which many users turn off. It is a native panel, because it must
   not take the keyboard from the app that gets the text, and has to show over a full-screen app.
@@ -181,6 +203,9 @@ allowed to leave out. The check knew what may go, and the model only chose from 
 - The rules ran over 160,174 everyday sentences from two public collections, 73,004 Japanese and
   87,170 English. They changed 6,347. Only 4 corrections were cut, and all 4 were right. Such sentences
   hold few corrections, so this shows above all that the rules leave a normal sentence alone.
+- With synthetic voices, 23 of 27 spoken 「改行」 came out in a form that gives a new line, and 6 of 6 of the
+  English words. Without the term Whisper never wrote 「改行」. All 10 sentences that only mention a new line
+  or 「開業」 stayed as they were. No real voice was tried, and the file settings of Whisper were used.
 - Corrections between other words stay in the text as they were spoken, such as "the red car, no wait,
   the blue car". Lists of exceptions were tried first. Every new example needed another one, and each
   gap lost a word without anyone seeing it.

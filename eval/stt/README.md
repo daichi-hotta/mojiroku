@@ -229,9 +229,12 @@ python3 eval/stt/reference.py rerun --db "$APP/mojiroku.db" --reference ~/Downlo
   edit distance; `unaligned_units` reports anything no anchor could place.
 - `rerun --binary transcribe_cli` transcribes each track separately and merges them like
   `merge_tracks`; `--meeting-binary meeting_cli` runs the product's crosstalk filter and
-  merge too. Speaker separation is skipped in both. Transcripts stay in memory; nothing is
-  written except the optional `--json-out` aggregate report. Keep that under the ignored
-  `results/` folder and never commit it.
+  merge too. Speaker separation is skipped in both. Transcripts stay in memory; the
+  optional `--json-out` aggregate report is the only file that stays. Keep that under the
+  ignored `results/` folder and never commit it.
+- While it runs, the script has the tracks a second time in `tmp...` folders of the system's
+  temporary folder, because the app can replace them at any time. A script that is killed can
+  leave several of them behind, with the sound of the meeting: delete them by hand.
 
 ## Mixed-language recordings
 

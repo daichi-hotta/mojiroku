@@ -39,6 +39,10 @@ pub type SystemHandle = (Arc<SharedPcm>, u32);
 const TARGET_RATE: u32 = 16_000;
 /// Target interval. Slow inference can overrun it.
 const TICK: Duration = Duration::from_millis(3500);
+/// A recording in which nobody talks for this long may have been forgotten.
+const NOBODY_TALKS: Duration = Duration::from_secs(15 * 60);
+/// Captions keep 28 seconds of sound while they wait. After more, words may be missing.
+const HEARS_ALL: Duration = Duration::from_secs(25);
 /// Check for stop requests at this interval.
 const SLEEP_STEP: Duration = Duration::from_millis(80);
 
@@ -124,6 +128,7 @@ pub fn start(
                 &terms,
                 &stop_for_worker,
                 &archive_for_worker,
+                &|| crate::commands::recording::remind_that_nobody_talks(&worker_app),
             );
         }));
         if result.is_err() {
@@ -231,6 +236,42 @@ fn mic_offset_ms(sources: &[Source]) -> Option<i64> {
     Some(later - earlier)
 }
 
+/// What shows that somebody is there: the captions, and the number of the pause.
+#[derive(Default, PartialEq)]
+struct Signs(Vec<(u64, String)>, u32);
+
+/// How long nobody has talked, judged by the captions.
+struct Silence {
+    since: Instant,
+    last: Signs,
+    reminded: bool,
+}
+
+impl Silence {
+    fn new(now: Instant) -> Self {
+        Self {
+            since: now,
+            last: Signs::default(),
+            reminded: false,
+        }
+    }
+
+    /// True once in each long silence. `sure` is false when words may have been missed or left out.
+    fn is_long(&mut self, now: Instant, signs: Signs, sure: bool) -> bool {
+        if signs != self.last {
+            *self = Self {
+                last: signs,
+                ..Self::new(now)
+            };
+        } else if !sure {
+            self.since = now;
+        }
+        let remind = !self.reminded && now.duration_since(self.since) >= NOBODY_TALKS;
+        self.reminded |= remind;
+        remind
+    }
+}
+
 /// Sleep in short intervals until the next tick or stop request.
 fn sleep_remainder(t0: Instant, stop: &AtomicBool) {
     while t0.elapsed() < TICK {
@@ -306,6 +347,7 @@ fn run_worker<R: tauri::Runtime>(
     terms: &[String],
     stop: &AtomicBool,
     archive: &Mutex<LiveCaptionArchive>,
+    nobody_talks: &dyn Fn(),
 ) {
     // Load Whisper with VAD. Missing models disable preview.
     let whisper_path = models_dir.join(DEFAULT_WHISPER_MODEL);
@@ -345,8 +387,20 @@ fn run_worker<R: tauri::Runtime>(
     }
     emit(app, session, &captions, stop);
 
+    let mut silence = Silence::new(Instant::now());
+    let mut sure = true;
     while !stop.load(Ordering::Relaxed) {
         let t0 = Instant::now();
+        // A pause has a reminder of its own.
+        sure &= !sources.iter().any(|source| source.buffer.is_paused());
+        let lines = captions.lines().into_iter();
+        let lines = lines.map(|line| (line.id, line.text)).collect();
+        // The tracks are paused together.
+        let pause = sources.first().map_or(0, |s| s.buffer.pause_number());
+        if silence.is_long(t0, Signs(lines, pause), sure) {
+            nobody_talks();
+        }
+        sure = true;
 
         read_new(&mut sources, &mut captions);
         if captions.waiting().is_empty() {
@@ -358,6 +412,7 @@ fn run_worker<R: tauri::Runtime>(
         let Some(permit) = crate::commands::wait_for_live_job(stop) else {
             break;
         };
+        sure = t0.elapsed() < HEARS_ALL;
         // What was said during the wait belongs to this turn.
         read_new(&mut sources, &mut captions);
         captions.forget_old_audio();
@@ -371,7 +426,10 @@ fn run_worker<R: tauri::Runtime>(
             match captions.advance(track, &engine, language.as_deref()) {
                 Ok(done) => save(archive, &done, &captions),
                 // Skip this preview. The audio stays for the next try.
-                Err(_) => continue,
+                Err(_) => {
+                    sure = false;
+                    continue;
+                }
             }
             emit(app, session, &captions, stop);
         }
@@ -414,6 +472,34 @@ mod tests {
             let keys = lines.into_iter().map(|(id, text, _)| (*id, text.clone()));
             keys.filter(|key| !self.tried.contains(key)).collect()
         }
+    }
+
+    #[test]
+    fn a_long_silence_is_noticed_once() {
+        let start = Instant::now();
+        let at = |minutes: u64| start + Duration::from_secs(minutes * 60);
+        let said = |text: &str| Signs(vec![(2, text.to_string())], 0);
+        let mut silence = Silence::new(start);
+        assert!(!silence.is_long(at(14), said("では始めます"), true));
+        assert!(!silence.is_long(at(28), said("では始めます"), true));
+        assert!(silence.is_long(at(29), said("では始めます"), true));
+        assert!(!silence.is_long(at(60), said("では始めます"), true));
+        // Somebody talks again, and the next silence counts from there.
+        assert!(!silence.is_long(at(61), said("戻りました"), true));
+        // Paused, or the captions could not follow.
+        assert!(!silence.is_long(at(75), said("戻りました"), false));
+        assert!(!silence.is_long(at(89), said("戻りました"), true));
+        assert!(silence.is_long(at(90), said("戻りました"), true));
+        // Not again when the captions fall behind in the same silence.
+        assert!(!silence.is_long(at(91), said("戻りました"), false));
+        assert!(!silence.is_long(at(120), said("戻りました"), true));
+        // A pause is a sign too, however short it was.
+        let resumed = || Signs(said("戻りました").0, 2);
+        assert!(!silence.is_long(at(121), resumed(), true));
+        assert!(!silence.is_long(at(135), resumed(), true));
+        assert!(silence.is_long(at(136), resumed(), true));
+        // Nobody talked from the start.
+        assert!(Silence::new(start).is_long(at(15), Signs::default(), true));
     }
 
     /// Replay a two-track conversation at capture speed, with the real worker and, if a translation
@@ -520,6 +606,7 @@ mod tests {
                     &[],
                     &stop,
                     &archive,
+                    &|| {},
                 )
             })
         };

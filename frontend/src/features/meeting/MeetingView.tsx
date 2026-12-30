@@ -3,12 +3,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { useApp } from "@/lib/app";
-import { checkSystemAudioPermission, getMeetingLanguage, liveTranslationSupported, setMeetingLanguage } from "@/lib/tauri";
+import { checkSystemAudioPermission, getMeetingLanguage, liveTranslationSupported, recordingPosition, setMeetingLanguage } from "@/lib/tauri";
 import { cx } from "@/lib/cx";
 import { translateError, useI18n } from "@/i18n";
 import { elapsedSeconds, formatTimestamp } from "@/lib/types";
 import { Button, ConfirmDialog, MoreMenu, Spinner } from "@/components/ui";
-import { LevelWave } from "@/components/composite";
+import { LevelWave, RecordingDot } from "@/components/composite";
 import { SILENCE_WARN_SEC, useRecordingLevels } from "@/lib/levels";
 import { TRANSLATION_MODEL_FILE, startModelDownload, useModelDownloads } from "@/lib/modelDownloads";
 import { NO_PARTICIPANTS } from "@/lib/participants";
@@ -16,6 +16,9 @@ import { getTranslationPanelOpen, setTranslationPanelOpen } from "@/lib/prefs";
 import {
   FileAudioIcon,
   MicIcon,
+  PauseIcon,
+  PencilIcon,
+  PlayIcon,
   ShieldIcon,
   SpeakerIcon,
   StopIcon,
@@ -26,6 +29,8 @@ import {
   XIcon,
 } from "@/components/icons";
 
+import { MAX_NOTE_CHARS } from "@/lib/notes";
+import { AddTimeButton, markCursor } from "@/components/AddTimeButton";
 import { ParticipantsField } from "@/components/ParticipantsField";
 import { Caption } from "./Caption";
 import { LiveTranslationPanel } from "./LiveTranslationPanel";
@@ -46,6 +51,8 @@ export function MeetingView() {
     stopMeeting,
     setMeetingRecordOnly,
     setMeetingParticipants,
+    setMeetingNote,
+    pauseMeeting,
     discardMeeting,
     liveSnapshot,
     translation,
@@ -61,9 +68,12 @@ export function MeetingView() {
   const { micOnly } = meeting;
   const capturing = meeting.status === "capturing";
   const stopping = meeting.status === "stopping";
+  const paused = !!meeting.paused;
   // Audio-only mode skips transcription on stop (#224).
   const recordOnly = meeting.recordOnly ?? false;
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(!!meeting.note);
+  const noteRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Hide the panel for a full-width transcript.
   const [translationOpen, setTranslationOpen] = useState(getTranslationPanelOpen);
@@ -134,12 +144,14 @@ export function MeetingView() {
   const startedAt = meeting.startedAt;
   if (capturing && startedAt !== null && liveModels.ready === false) unavailableMeetings.add(startedAt);
   const liveUnavailable = capturing && startedAt !== null && unavailableMeetings.has(startedAt);
-  const levels = useRecordingLevels(capturing);
+  // A pause is silent on purpose.
+  const levels = useRecordingLevels(capturing && !paused);
   // Monitor system audio only when the mic is excluded (#349).
   const withoutMic = meeting.withoutMic ?? false;
   const silentFor = (track: "mic" | "system", sec: number) => (levels[track]?.silentSec ?? 0) >= sec;
   const silent =
     capturing &&
+    !paused &&
     (micOnly
       ? silentFor("mic", SILENCE_WARN_SEC)
       : (withoutMic || silentFor("mic", MEETING_SILENCE_WARN_SEC)) && silentFor("system", MEETING_SILENCE_WARN_SEC));
@@ -273,10 +285,21 @@ export function MeetingView() {
         </div>
 
         <span className="flex shrink-0 items-center gap-2">
-          <span className="h-2 w-2 animate-mjpulse rounded-full bg-live ring-[3px] ring-live/20" />
+          <RecordingDot paused={paused} />
           <span className="font-mono text-[13px] text-ink tnum">{formatTimestamp(elapsed * 1000)}</span>
         </span>
 
+        <Button
+          variant="secondary"
+          size="sm"
+          className="shrink-0 whitespace-nowrap"
+          icon={paused ? <PlayIcon size={14} /> : <PauseIcon size={14} />}
+          title={paused ? t.recording.resume : t.recording.pause}
+          onClick={() => void pauseMeeting(!paused)}
+          disabled={!capturing}
+        >
+          <span className="max-xl:sr-only">{paused ? t.recording.resume : t.recording.pause}</span>
+        </Button>
         <Button
           variant="destructive"
           size="sm"
@@ -306,8 +329,53 @@ export function MeetingView() {
           placeholder={t.participants.name}
           disabled={!capturing}
         />
+        <button
+          type="button"
+          aria-expanded={noteOpen}
+          onClick={() => setNoteOpen((open) => !open)}
+          className={cx(
+            "ml-auto flex h-7 shrink-0 items-center gap-1.5 rounded-ctl border border-border-3 px-2.5 text-[12px] transition-colors hover:bg-hover",
+            noteOpen ? "bg-hover text-ink" : "text-sub",
+          )}
+        >
+          <PencilIcon size={13} />
+          {t.note.label}
+        </button>
       </div>
+      {noteOpen && (
+        <div className="shrink-0 border-b border-line px-5 py-2.5">
+          <textarea
+            ref={noteRef}
+            onFocus={markCursor}
+            // Not when the screen opens again with a note.
+            autoFocus={!meeting.note}
+            aria-label={t.note.label}
+            placeholder={t.note.placeholder}
+            value={meeting.note ?? ""}
+            maxLength={MAX_NOTE_CHARS}
+            onChange={(e) => setMeetingNote(e.target.value)}
+            disabled={!capturing}
+            className="block h-24 max-h-[40vh] min-h-16 w-full resize-y rounded-ctl border border-border-3 bg-surface px-3.5 py-2.5 text-[14px] leading-6 text-ink placeholder:text-faint disabled:opacity-60"
+          />
+          <div className="mt-1.5 flex items-center gap-3">
+            <AddTimeButton
+              field={noteRef}
+              // Not from the clock on the screen, which goes on while the computer sleeps.
+              now={() => recordingPosition().catch(() => elapsedSeconds(meeting.startedAt, Date.now()) * 1000)}
+              disabled={!capturing}
+            />
+            {(meeting.note?.length ?? 0) >= MAX_NOTE_CHARS && (
+              <p role="status" className="text-[12px] text-muted">{t.note.full}</p>
+            )}
+          </div>
+        </div>
+      )}
 
+      {capturing && paused && (
+        <p role="status" className="mx-5 mt-3 rounded-ctl border border-amber/30 bg-amber/10 px-3 py-2 text-[12px] text-amber">
+          {t.recording.pausedNote}
+        </p>
+      )}
       {(silent || levels.systemLost) && (
         <p role="alert" className="mx-5 mt-3 rounded-ctl border border-amber/30 bg-amber/10 px-3 py-2 text-[12px] text-amber">
           {levels.systemLost
@@ -358,7 +426,7 @@ export function MeetingView() {
                     <p className="text-center text-[13px] leading-relaxed text-muted">{t.setup.readyNextMeeting}</p>
                   )}
                 </div>
-              ) : (
+              ) : paused ? null : (
                 <div className="flex flex-col items-center gap-2.5 pt-16 text-center">
                   <span className="h-2 w-2 animate-mjpulse rounded-full bg-live" />
                   <span className="text-[13px] text-body">{t.meeting.live.empty}</span>

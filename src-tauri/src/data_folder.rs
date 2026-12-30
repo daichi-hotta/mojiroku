@@ -78,7 +78,7 @@ fn other_app_runs() -> bool {
 
 /// `false` if the user gives up. Tauri's dialogs need the app, which must not start yet.
 fn ask_to_quit_other_app(lang: Lang) -> bool {
-    // The menu of the old version is in Japanese in both languages.
+    // Up to 0.14.0 the menu is in Japanese in both languages (Issue #598).
     let (title, text, go_on, give_up) = match lang {
         Lang::Ja => (
             "mojiroku はすでに動いています",
@@ -88,7 +88,7 @@ fn ask_to_quit_other_app(lang: Lang) -> bool {
         ),
         Lang::En => (
             "mojiroku is already running",
-            "If it is recording, stop the recording first. Click the mojiroku icon in the menu bar and choose “終了” (Quit), then click Continue.",
+            "If it is recording, stop the recording first. Click the mojiroku icon in the menu bar and choose “Quit” (“終了” in older versions), then click Continue.",
             "Continue",
             "Cancel",
         ),

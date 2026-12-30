@@ -90,9 +90,11 @@
     { "id": "home-slowstart", "view": "home", "url": "/?slowstart=1", "open": [] },
     { "id": "home-busy", "view": "home", "url": "/?busy=1", "open": [] },
     { "id": "home-event", "view": "home", "url": "/?event=1", "open": [] },
+    { "id": "home-files", "view": "home", "url": "/?files=1", "open": [] },
+    { "id": "home-slow-add", "view": "home", "url": "/?slowadd=1", "open": [] },
     { "id": "home-slowsave", "view": "home", "url": "/?slowsave=1", "open": [] },
     { "id": "home-failsave", "view": "home", "url": "/?failsave=1", "open": [] },
-    { "id": "settings-silent-events", "view": "settings", "open": [
+    { "id": "settings-saved-events", "view": "settings", "open": [
       {"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s1"}},
       {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Do not ask for this event again\"]"},
       {"click": "role=navigation >> role=button[name=\"Settings\"]"},
@@ -159,6 +161,7 @@
         }
       ]
     },
+    { "id": "history-select", "view": "history", "open": [{ "click": "role=navigation >> role=button[name=\"History\"]" }, { "click": "main >> role=button[name=\"Select\"]" }, { "click": "main >> text=Interview notes" }] },
     {
       "id": "history",
       "view": "history",
@@ -168,6 +171,10 @@
         }
       ]
     },
+    { "id": "history-tags", "view": "history", "url": "/?tags=1", "open": [{ "click": "role=navigation >> role=button[name=\"History\"]" }] },
+    { "id": "history-months", "view": "history", "url": "/?months=1", "open": [{ "click": "role=navigation >> role=button[name=\"History\"]" }] },
+    { "id": "history-folder", "view": "history", "url": "/?folder=1", "open": [{ "click": "role=navigation >> role=button[name=\"History\"]" }] },
+    { "id": "history-note", "view": "history", "url": "/?note=1", "open": [{ "click": "role=navigation >> role=button[name=\"History\"]" }] },
     {
       "id": "detail",
       "view": "detail",
@@ -217,6 +224,10 @@
         }
       ]
     },
+    { "id": "detail-auto-minutes", "view": "detail", "url": "/?autominutes=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    { "id": "detail-auto-minutes-slow", "view": "detail", "url": "/?autominutes=1&slowsummary=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    { "id": "home-auto-minutes", "view": "home", "url": "/?autominutes=1" },
+    { "id": "home-auto-minutes-failed", "view": "home", "url": "/?autominutes=1&failsummary=1" },
     { "id": "detail-translation-ready", "view": "detail", "url": "/?translation=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-slow-translation", "view": "detail", "url": "/?translation=1&slowtranslation=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-same-translation", "view": "detail", "url": "/?translation=1&sametranslation=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
@@ -237,6 +248,10 @@
         }
       ]
     },
+    { "id": "detail-failed-join", "view": "detail", "url": "/?failjoin=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    { "id": "detail-unread-join", "view": "detail", "url": "/?unreadjoin=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    { "id": "detail-changed-line", "view": "detail", "url": "/?changedline=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    { "id": "detail-changed-summary", "view": "detail", "url": "/?changedsummary=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     {
       "id": "detail-changed-todo",
       "view": "detail",
@@ -276,6 +291,13 @@
         }
       ]
     },
+    { "id": "detail-audio-long", "view": "detail", "url": "/?audio=long", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    {
+      "id": "detail-audio-pause",
+      "view": "detail",
+      "url": "/?audio=1&pause=1",
+      "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }]
+    },
     {
       "id": "detail-audio",
       "view": "detail",
@@ -294,6 +316,25 @@
         {
           "click": "role=button[name=\"Weekly product sync 32 min\"]"
         }
+      ]
+    },
+    {
+      "id": "history-series",
+      "view": "history",
+      "url": "/?series=1",
+      "open": [{ "click": "role=navigation >> role=button[name=\"History\"]" }]
+    },
+    {
+      "id": "history-ask-answered",
+      "view": "history",
+      "url": "/?series=1",
+      "open": [
+        { "click": "role=navigation >> role=button[name=\"History\"]" },
+        { "click": "main >> role=button[name=\"Select\"]" },
+        { "click": "main >> role=button[name=\"Select all\"]" },
+        { "click": "main >> role=button[name=\"Ask\"s]" },
+        { "fill": "role=dialog >> role=textbox[name=\"Ask about the selected recordings\"]", "value": "When do we ship?", "press": "Enter" },
+        { "called": "ask_meetings" }
       ]
     },
     {
@@ -347,6 +388,8 @@
         }
       ]
     },
+    { "id": "settings-backup", "view": "settings", "url": "/?backup=2", "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }, { "click": "main >> role=button[name=\"AI models\"]" }] },
+    { "id": "settings-backup-slow", "view": "settings", "url": "/?slowbackup=1", "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }, { "click": "main >> role=button[name=\"AI models\"]" }] },
     {
       "id": "home-dictating",
       "view": "home",
@@ -520,6 +563,15 @@
       ]
     },
     {
+      "id": "settings-models-busy",
+      "view": "settings",
+      "url": "/?busy=1",
+      "open": [
+        { "click": "role=navigation >> role=button[name=\"Settings\"]" },
+        { "click": "main >> role=button[name=\"AI models\"]" }
+      ]
+    },
+    {
       "id": "settings-models-gone-template",
       "view": "settings",
       "url": "/?gonetemplate=1",
@@ -634,6 +686,12 @@
       ]
     },
     {
+      "id": "settings-record-keys-taken",
+      "view": "settings",
+      "url": "/?recordkeystaken=1",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
+    },
+    {
       "id": "home-update",
       "view": "home",
       "url": "/?update=1",
@@ -702,6 +760,14 @@
         "main >> text=Decision of week 1.",
         "main >> role=checkbox[name=\"Follow up on week 1\"][checked=false]"
       ]
+    },
+    {
+      "id": "digest.copy-todos",
+      "screen": "digest",
+      "action": "Copy the open to-dos of the series as a checklist",
+      "steps": [{ "click": "main >> role=button[name=\"Copy the to-dos\"]" }],
+      "commands": [],
+      "expect": ["text=Copied the to-dos"]
     },
     {
       "id": "digest.open-meeting",
@@ -1015,7 +1081,122 @@
       "commands": [
         "plugin:dialog|open",
         "transcribe_file"
+      ],
+      "args": { "plugin:dialog|open": { "options": { "multiple": true } } },
+      "expect": ["main >> role=heading[name=\"Lecture audio\"]"]
+    },
+    {
+      "id": "home.choose-files",
+      "screen": "home-files",
+      "action": "Pick three audio files; all are added and the history opens",
+      "steps": [
+        { "click": "role=switch[name=\"Save audio only\"]" },
+        { "click": "main >> role=button[name=/^Audio file/]" }
+      ],
+      "commands": ["plugin:dialog|open", "transcribe_file"],
+      "args": { "transcribe_file": { "path": "/Users/test/Three.m4a", "recordOnly": true } },
+      "expect": ["text=\"3 files added\"", "main >> role=heading[name=\"History\"]"]
+    },
+    {
+      "id": "home.drop-one-fails",
+      "screen": "home",
+      "action": "Drop files of which one cannot be added and one is no audio; the others are added",
+      "steps": [
+        { "click": "role=switch[name=\"Save audio only\"]" },
+        { "settle": true },
+        { "emit": "tauri://drag-drop", "payload": { "paths": ["/Users/test/Broken.mp3", "/Users/test/Notes.pdf", "/Users/test/Two.wav", "/Users/test/Three.m4a"], "position": { "x": 0, "y": 0 } } }
+      ],
+      "commands": ["transcribe_file"],
+      "args": { "transcribe_file": { "path": "/Users/test/Three.m4a", "recordOnly": true } },
+      "expect": [
+        "text=/^Broken\\.mp3: Couldn't import the audio file/",
+        "text=\"Files of other types were not added\"",
+        "text=\"2 files added\"",
+        "main >> role=heading[name=\"History\"]"
       ]
+    },
+    {
+      "id": "home.drop-all-fail",
+      "screen": "home",
+      "action": "Drop files that cannot be added; Home stays",
+      "steps": [
+        { "click": "role=switch[name=\"Save audio only\"]" },
+        { "settle": true },
+        { "emit": "tauri://drag-drop", "payload": { "paths": ["/Users/test/Broken 1.mp3", "/Users/test/Broken 2.mp3"], "position": { "x": 0, "y": 0 } } }
+      ],
+      "commands": ["transcribe_file"],
+      "expect": ["text=/^Broken 1\\.mp3: /", "text=/^Broken 2\\.mp3: /", "main >> role=heading[name=\"New recording\"]"],
+      "absent": ["text=/files? added/"]
+    },
+    {
+      "id": "home.drop-video",
+      "screen": "home",
+      "action": "Drop the video of a meeting; it is added and its page opens",
+      "steps": [
+        { "settle": true },
+        { "emit": "tauri://drag-drop", "payload": { "paths": ["/Users/test/Zoom.MP4"], "position": { "x": 0, "y": 0 } } }
+      ],
+      "commands": ["transcribe_file"],
+      "args": { "transcribe_file": { "path": "/Users/test/Zoom.MP4" } },
+      "expect": ["main >> role=heading[name=\"Lecture audio\"]"]
+    },
+    {
+      "id": "home.drop-silent-video",
+      "screen": "home",
+      "action": "Drop a video without sound; nothing is added",
+      "steps": [
+        { "settle": true },
+        { "emit": "tauri://drag-drop", "payload": { "paths": ["/Users/test/Silent.mov"], "position": { "x": 0, "y": 0 } } }
+      ],
+      "commands": ["transcribe_file"],
+      "expect": ["text=\"This video has no sound that mojiroku can read\""]
+    },
+    {
+      "id": "home.drop-no-audio",
+      "screen": "home",
+      "action": "Drop only files of other types; nothing is added",
+      "steps": [
+        { "click": "role=switch[name=\"Save audio only\"]" },
+        { "settle": true },
+        { "emit": "tauri://drag-drop", "payload": { "paths": ["/Users/test/Notes.pdf"], "position": { "x": 0, "y": 0 } } }
+      ],
+      "commands": [],
+      "notCommands": ["transcribe_file"],
+      "expect": ["text=\"Unsupported file type\""]
+    },
+    {
+      "id": "home.drop-while-adding",
+      "screen": "home-slow-add",
+      "action": "A second drop does nothing while files are being added",
+      "steps": [
+        { "click": "role=switch[name=\"Save audio only\"]" },
+        { "settle": true },
+        { "emit": "tauri://drag-drop", "payload": { "paths": ["/Users/test/One.mp3", "/Users/test/Two.mp3"], "position": { "x": 0, "y": 0 } } },
+        { "called": "transcribe_file" },
+        { "emit": "tauri://drag-drop", "payload": { "paths": ["/Users/test/Three.mp3"], "position": { "x": 0, "y": 0 } } },
+        { "settle": true }
+      ],
+      "commands": ["transcribe_file"],
+      "args": { "transcribe_file": { "path": "/Users/test/One.mp3" } },
+      "expect": ["main >> role=button[name=/^Audio file/][disabled=true]"]
+    },
+    {
+      "id": "home.return-while-adding",
+      "screen": "home-slow-add",
+      "action": "Leave Home while files are being added and come back; Home still waits for them",
+      "steps": [
+        { "click": "role=switch[name=\"Save audio only\"]" },
+        { "settle": true },
+        { "emit": "tauri://drag-drop", "payload": { "paths": ["/Users/test/One.mp3", "/Users/test/Two.mp3"], "position": { "x": 0, "y": 0 } } },
+        { "called": "transcribe_file" },
+        { "click": "role=button[name=\"History\"]" },
+        { "click": "role=button[name=\"New recording\"]" },
+        { "emit": "tauri://drag-drop", "payload": { "paths": ["/Users/test/Three.mp3"], "position": { "x": 0, "y": 0 } } },
+        { "settle": true }
+      ],
+      "commands": ["transcribe_file"],
+      "args": { "transcribe_file": { "path": "/Users/test/One.mp3" } },
+      "expect": ["main >> role=button[name=/^Audio file/][disabled=true]"]
     },
     {
       "id": "home.toggle-record-only",
@@ -1113,6 +1294,34 @@
       ],
       "commands": [],
       "expect": ["role=region[name=\"Are you in a meeting?\"]"]
+    },
+    { "id": "tray.record", "screen": "home", "action": "Start a meeting from the menu bar icon",
+      "steps": [{"emit": "tray://record", "payload": true}],
+      "commands": ["start_meeting_recording", "set_tray_recording"],
+      "args": { "start_meeting_recording": { "withoutMic": false } },
+      "expect": ["role=button[name=/^Stop/]"]
+    },
+    { "id": "tray.record-while-typing", "screen": "settings-models", "action": "Open the recording that started from the menu bar icon while a text was typed",
+      "steps": [{"fill": "role=textbox[name=\"New term\"]", "value": "Kisaragi"}, {"emit": "tray://record", "payload": true}, {"called": "start_meeting_recording"}, {"click": "role=status >> role=button[name=\"Open\"]"}],
+      "commands": ["start_meeting_recording"],
+      "expect": ["role=button[name=/^Stop/]"],
+      "absent": ["role=textbox[name=\"New term\"]"]
+    },
+    { "id": "tray.denied-while-typing", "screen": "home-denied", "action": "Open the permission steps after a start from the menu bar icon while a text was typed",
+      "steps": [{"click": "role=button[name=\"Settings\"]"}, {"click": "role=button[name=\"AI models\"]"}, {"fill": "role=textbox[name=\"New term\"]", "value": "Kisaragi"}, {"emit": "tray://record", "payload": true}, {"click": "role=status >> role=button[name=\"Open\"]"}],
+      "commands": [],
+      "notCommands": ["start_meeting_recording"],
+      "expect": ["role=button[name=\"Open System Settings\"]"]
+    },
+    { "id": "tray.stop", "screen": "home", "action": "Stop and save the running recording from the menu bar icon",
+      "steps": [{"emit": "tray://record", "payload": true}, {"called": "start_meeting_recording"}, {"settle": true}, {"emit": "tray://record", "payload": false}],
+      "commands": ["stop_meeting_recording"]
+    },
+    { "id": "tray.pause", "screen": "home", "action": "Pause the running recording from the menu bar icon",
+      "steps": [{"emit": "tray://record", "payload": true}, {"called": "start_meeting_recording"}, {"settle": true}, {"emit": "tray://pause", "payload": true}],
+      "commands": ["pause_recording"],
+      "args": { "pause_recording": { "paused": true } },
+      "expect": ["main >> role=button[name=\"Resume\"]"]
     },
     {
       "id": "prompt.in-person",
@@ -1283,19 +1492,19 @@
       "notCommands": ["start_meeting_recording", "start_mic_recording", "remember_event_choice"]
     },
     {
-      "id": "settings.silent-events",
-      "screen": "settings-silent-events",
-      "action": "Bring back the prompt for a recurring event",
+      "id": "settings.saved-events",
+      "screen": "settings-saved-events",
+      "action": "Forget the saved choice for a recurring event",
       "steps": [
-        {"click": "main >> role=button[name=\"Ask again for \\\"Design review\\\"\"]"}
+        {"click": "main >> role=button[name=\"Forget the choice for \\\"Design review\\\"\"]"}
       ],
-      "commands": ["ask_about_event"],
-      "args": {"ask_about_event": {"series": "s1"}},
-      "absent": ["text=Events without a prompt"]
+      "commands": ["forget_event_choice"],
+      "args": {"forget_event_choice": {"series": "s1"}},
+      "absent": ["text=Events with a saved choice"]
     },
     {
-      "id": "settings.silent-events-reread",
-      "screen": "settings-silent-events",
+      "id": "settings.saved-events-reread",
+      "screen": "settings-saved-events",
       "action": "See an event silenced while another section is open",
       "steps": [
         {"click": "main >> role=button[name=\"AI models\"]"},
@@ -1303,29 +1512,30 @@
         {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Do not ask for this event again\"]"},
         {"click": "main >> role=button[name=\"General\"]"}
       ],
-      "commands": ["list_silent_events"],
+      "commands": ["list_event_choices"],
       "expect": ["main >> text=Lunch talk", "main >> text=Design review"]
     },
     {
-      "id": "settings.silent-events-open",
-      "screen": "settings-silent-events",
+      "id": "settings.saved-events-open",
+      "screen": "settings-saved-events",
       "action": "See an event silenced while the list is open",
       "steps": [
         {"emit": "meeting://starting", "payload": {"id": "e2", "title": "Lunch talk", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s2"}},
         {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Do not ask for this event again\"]"}
       ],
-      "commands": ["remember_event_choice", "list_silent_events"],
+      "commands": ["remember_event_choice", "list_event_choices"],
       "expect": ["main >> text=Lunch talk", "main >> text=Design review"]
     },
     {
-      "id": "settings.silent-events-off",
-      "screen": "settings-silent-events",
-      "action": "See no list while the prompt is turned off",
+      "id": "settings.saved-events-off",
+      "screen": "settings-saved-events",
+      "action": "See and remove a saved choice while the prompt is turned off",
       "steps": [
-        {"click": "main >> role=switch[name=\"Prompt to record when a meeting starts\"]"}
+        {"click": "main >> role=switch[name=\"Prompt to record when a meeting starts\"]"},
+        {"click": "main >> role=button[name=\"Forget the choice for \\\"Design review\\\"\"]"}
       ],
-      "commands": ["set_settings"],
-      "absent": ["text=Events without a prompt"]
+      "commands": ["set_settings", "forget_event_choice"],
+      "absent": ["text=Events with a saved choice"]
     },
     {
       "id": "home.tick-todo",
@@ -1410,6 +1620,34 @@
       "commands": [],
       "expect": ["main >> role=checkbox[name=\"Follow-up 6\"]", "main >> role=heading[name=\"To-dos 7\"]"],
       "absent": ["main >> role=button[name=\"Show 2 more\"]"]
+    },
+    {
+      "id": "home.todos-of-one",
+      "screen": "home-many-todos",
+      "action": "Home shows only the to-dos of the chosen person",
+      "steps": [{ "select": "main >> role=combobox[name=\"Filter by person\"]", "value": "Sam" }],
+      "commands": [],
+      "expect": ["main >> role=heading[name=\"To-dos 3\"]", "main >> role=checkbox[name=\"Run the release checklist\"]", "main >> role=checkbox[name=\"Follow-up 1\"]"],
+      "absent": ["main >> role=checkbox[name=\"Follow-up 2\"]", "main >> role=button[name=\"Show 2 more\"]"]
+    },
+    {
+      "id": "home.todos-unsure",
+      "screen": "home-many-todos",
+      "action": "Below the to-dos of one person, show those without a clear owner",
+      "steps": [
+        { "select": "main >> role=combobox[name=\"Filter by person\"]", "value": "Sam" },
+        { "click": "main >> role=button[name=\"Show 4 more without a clear owner\"]" }
+      ],
+      "commands": [],
+      "expect": ["main >> role=checkbox[name=\"Follow-up 1\"]", "main >> role=checkbox[name=\"Follow-up 2\"]"]
+    },
+    {
+      "id": "home.copy-todos",
+      "screen": "home",
+      "action": "Copy the open to-dos of Home as a checklist",
+      "steps": [{ "click": "main >> role=button[name=\"Copy the to-dos\"]" }],
+      "commands": [],
+      "expect": ["text=Copied the to-dos"]
     },
     {
       "id": "home.todo-changed",
@@ -1881,6 +2119,68 @@
       ],
       "commands": ["stop_meeting_recording"],
       "args": { "stop_meeting_recording": { "participants": ["Kim", "Lee", "Park"] } }
+    },
+    {
+      "id": "meeting.note",
+      "screen": "meeting",
+      "action": "Write a note during a meeting and save it on stop",
+      "steps": [
+        { "click": "main >> role=button[name=\"Note\"]" },
+        { "fill": "role=textbox[name=\"Note\"]", "value": "Ask for the price again" },
+        { "click": "main >> role=button[name=\"Stop & save\"]" }
+      ],
+      "commands": ["stop_meeting_recording"],
+      "args": { "stop_meeting_recording": { "note": "Ask for the price again" } }
+    },
+    {
+      "id": "meeting.note-time",
+      "screen": "meeting",
+      "action": "Put the time of the meeting into the note; e2e/note.e2e.ts checks where it goes",
+      "steps": [
+        { "click": "main >> role=button[name=\"Note\"]" },
+        { "click": "main >> role=button[name=\"Add the time\"]" }
+      ],
+      "commands": [],
+      "expect": ["main >> textarea:focus"]
+    },
+    {
+      "id": "detail.note-time",
+      "screen": "detail-audio",
+      "action": "Play the recording from a time in the note",
+      "steps": [
+        { "click": "main >> role=button[name=\"Note\"s]" },
+        { "fill": "role=textbox[name=\"Note\"]", "value": "[00:14] Who drafts it?" },
+        { "click": "main >> role=button[name=\"Play from here 00:14 Who drafts it?\"]" }
+      ],
+      "commands": ["set_recording_note"],
+      "expect": ["role=button[name=\"Pause\"]"]
+    },
+    {
+      "id": "meeting.pause",
+      "screen": "meeting",
+      "action": "Pause a meeting",
+      "steps": [{ "click": "main >> role=button[name=\"Pause\"]" }],
+      "commands": ["pause_recording"],
+      "args": { "pause_recording": { "paused": true } },
+      "expect": ["main >> role=status >> text=Paused.", "role=navigation >> text=Paused"]
+    },
+    {
+      "id": "meeting.resume",
+      "screen": "meeting",
+      "action": "Go on with a paused meeting",
+      "steps": [{ "click": "main >> role=button[name=\"Pause\"]" }, { "click": "main >> role=button[name=\"Resume\"]" }],
+      "commands": ["pause_recording"],
+      "args": { "pause_recording": { "paused": false } },
+      "expect": ["main >> role=button[name=\"Pause\"]"]
+    },
+    {
+      "id": "recording.pause",
+      "screen": "recording",
+      "action": "Pause a microphone recording",
+      "steps": [{ "click": "main >> role=button[name=\"Pause\"]" }],
+      "commands": ["pause_recording"],
+      "args": { "pause_recording": { "paused": true } },
+      "expect": ["main >> role=status >> text=Paused."]
     },
     {
       "id": "meeting.participants-suggestion",
@@ -2450,7 +2750,7 @@
       "action": "Search all transcripts",
       "steps": [
         {
-          "fill": "role=textbox[name=\"Search titles and what was said\"]",
+          "fill": "role=textbox[name=\"Search titles, people, what was said, minutes and notes\"]",
           "value": "checklist"
         }
       ],
@@ -2460,6 +2760,74 @@
       "expect": [
         "text=1 match"
       ]
+    },
+    {
+      "id": "history.search-minutes",
+      "screen": "history",
+      "action": "Find a recording by a word that only its minutes have",
+      "steps": [{ "fill": "role=textbox[name=\"Search titles, people, what was said, minutes and notes\"]", "value": "agreed" }],
+      "commands": ["search_recordings"],
+      "expect": ["text=1 match", "main >> css=mark >> text=agreed", "main >> role=button[name=\"Weekly product sync\"]"]
+    },
+    {
+      "id": "history.search-note",
+      "screen": "history-note",
+      "action": "Find a recording by a word that only the note of the user has",
+      "steps": [{ "fill": "role=textbox[name=\"Search titles, people, what was said, minutes and notes\"]", "value": "price" }],
+      "commands": ["search_recordings"],
+      "expect": ["text=1 match", "main >> css=mark >> text=price", "main >> role=button[name=\"Weekly product sync\"]"]
+    },
+    {
+      "id": "history.open-note",
+      "screen": "history-note",
+      "action": "Open a recording that only its note has the word for, at the note",
+      "steps": [
+        { "fill": "role=textbox[name=\"Search titles, people, what was said, minutes and notes\"]", "value": "price" },
+        { "click": "main >> css=mark >> text=price" }
+      ],
+      "commands": ["search_recordings", "get_recording_note"],
+      "expect": ["role=textbox[name=\"Note\"]"]
+    },
+    {
+      "id": "history.search-name",
+      "screen": "history",
+      "action": "Find a recording by the name of a speaker and open it; the search in the transcript stays closed",
+      "steps": [
+        { "fill": "role=textbox[name=\"Search titles, people, what was said, minutes and notes\"]", "value": "alex" },
+        { "click": "main >> css=mark >> text=Alex" }
+      ],
+      "commands": ["search_recordings", "get_recording"],
+      "expect": ["role=heading[name=\"Weekly product sync\"]", "main >> role=button[name=\"Redo Summary\"]"],
+      "absent": ["role=textbox[name=\"Find in transcript\"]"]
+    },
+    {
+      "id": "history.open-match",
+      "screen": "history",
+      "action": "Open a search result at the words searched for",
+      "steps": [
+        { "fill": "role=textbox[name=\"Search titles, people, what was said, minutes and notes\"]", "value": "checklist" },
+        { "click": "text=1 match" },
+        { "click": "main >> role=button[name=\"Weekly product sync\"]" }
+      ],
+      "commands": ["search_recordings", "get_recording"],
+      "expect": [
+        "role=textbox[name=\"Find in transcript\"]",
+        "main >> text=1 / 1",
+        "main >> css=[data-seg-idx=\"1\"] mark >> text=checklist"
+      ]
+    },
+    {
+      "id": "history.open-title-match",
+      "screen": "history",
+      "action": "Open a search result found only by its title; the search in the transcript stays closed",
+      "steps": [
+        { "fill": "role=textbox[name=\"Search titles, people, what was said, minutes and notes\"]", "value": "weekly" },
+        { "click": "text=1 match" },
+        { "click": "main >> role=button[name=\"Weekly product sync\"]" }
+      ],
+      "commands": ["search_recordings", "get_recording"],
+      "expect": ["role=heading[name=\"Weekly product sync\"]", "main >> role=button[name=\"Redo Summary\"]"],
+      "absent": ["role=textbox[name=\"Find in transcript\"]"]
     },
     {
       "id": "history.filter-untranscribed",
@@ -2523,6 +2891,70 @@
         "text=2 items"
       ]
     },
+    { "id": "history.filter-month", "screen": "history-months", "action": "Show only the recordings of a month",
+      "steps": [{ "select": "main >> role=combobox[name=\"Filter by month\"]", "value": "2026-10" }],
+      "commands": [],
+      "expect": ["main >> role=button[name=\"Interview notes\"]", "text=1 item"],
+      "absent": ["main >> role=button[name=\"Weekly product sync\"]"]
+    },
+    { "id": "history.filter-tag", "screen": "history-tags", "action": "Show only the recordings with a tag",
+      "steps": [{ "click": "main >> role=button[name=\"Weekly\"][pressed=false]" }],
+      "commands": [],
+      "expect": ["main >> role=button[name=\"Weekly product sync\"]", "main >> role=button[name=\"Weekly\"][pressed=true]"],
+      "absent": ["main >> role=button[name=\"Interview notes\"]"]
+    },
+    { "id": "detail.add-tag", "screen": "detail", "action": "Put a tag on a recording",
+      "steps": [
+        { "click": "main >> role=button[name=\"Add tags\"]" },
+        { "fill": "role=textbox[name=\"New tag\"]", "value": "Client A" },
+        { "click": "main >> role=button[name=\"Add\"s]" }
+      ],
+      "commands": ["list_tags", "set_tag"],
+      "args": { "set_tag": { "recordingId": "rec-1", "tag": "Client A", "on": true } },
+      "expect": ["main >> role=button[name=\"Tags: Client A\"]"]
+    },
+    { "id": "history.select", "screen": "history", "action": "Choose recordings: a click on a card ticks it instead of opening it",
+      "steps": [{ "click": "main >> role=button[name=\"Select\"]" }, { "click": "main >> text=Interview notes" }],
+      "commands": [],
+      "notCommands": ["get_recording"],
+      "expect": ["main >> role=checkbox[name=\"Interview notes\"][checked]", "main >> text=1 selected", "main >> role=button[name=\"Transcribe\"][disabled]"],
+      "absent": ["main >> role=button[name=\"More\"]", "main >> .group >> role=button[name=\"Transcribe\"]"]
+    },
+    { "id": "history.select-done", "screen": "history-select", "action": "Leave the choice of recordings",
+      "steps": [{ "click": "main >> role=button[name=\"Done\"]" }],
+      "commands": [],
+      "expect": ["main >> role=button[name=\"Select\"]"],
+      "absent": ["main >> role=checkbox"]
+    },
+    { "id": "history.delete-selected", "screen": "history", "action": "Delete all chosen recordings after one question",
+      "steps": [{ "click": "main >> role=button[name=\"Select\"]" }, { "click": "main >> role=button[name=\"Select all\"]" }, { "click": "main >> role=button[name=\"Delete\"]" }, { "click": "role=dialog >> role=button[name=\"Delete\"]" }],
+      "commands": ["delete_recording"],
+      "args": { "delete_recording": { "id": "rec-3" } },
+      "expect": ["main >> text=No recordings yet", "main >> text=0 selected"]
+    },
+    { "id": "history.tag-selected", "screen": "history", "action": "Put a tag on all chosen recordings",
+      "steps": [{ "click": "main >> role=button[name=\"Select\"]" }, { "click": "main >> role=button[name=\"Select all\"]" }, { "click": "main >> role=button[name=\"Tags\"]" }, { "fill": "role=textbox[name=\"New tag\"]", "value": "Client B" }, { "click": "main >> role=button[name=\"Add\"s]" }],
+      "commands": ["set_tag"],
+      "args": { "set_tag": { "recordingId": "rec-3", "tag": "Client B", "on": true } },
+      "expect": ["main >> role=button[name=\"Client B\"][pressed=true]", "main >> text=3 selected"]
+    },
+    { "id": "history.untag-selected", "screen": "history-tags", "action": "Take a tag off those of the chosen recordings that have it",
+      "steps": [{ "click": "main >> role=button[name=\"Select\"]" }, { "click": "main >> role=button[name=\"Select all\"]" }, { "click": "main >> role=button[name=\"Tags\"]" }, { "click": "main >> role=button[name=\"Take off Client A\"]" }],
+      "commands": ["set_tag"],
+      "args": { "set_tag": { "tag": "Client A", "on": false } },
+      "expect": ["main >> text=3 selected"]
+    },
+    { "id": "history.save-selected", "screen": "history-folder", "action": "Save the minutes of the chosen recordings to the folder",
+      "steps": [{ "click": "main >> role=button[name=\"Select\"]" }, { "click": "main >> role=button[name=\"Select all\"]" }, { "click": "main >> role=button[name=\"Save to folder\"]" }],
+      "commands": ["owe_minutes_file", "owed_minutes_files", "save_minutes_file"],
+      "expect": ["text=/The minutes of 1 recording are in the folder. 2 without/"]
+    },
+    { "id": "history.transcribe-selected", "screen": "history", "action": "Transcribe those of the chosen recordings that have no transcript",
+      "steps": [{ "click": "main >> role=button[name=\"Select\"]" }, { "click": "main >> role=button[name=\"Select all\"]" }, { "click": "main >> role=button[name=\"Transcribe\"]" }],
+      "commands": ["transcribe_recording"],
+      "args": { "transcribe_recording": { "recordingId": "rec-3" } },
+      "expect": ["text=Transcription started for 1 recording. 2 left out.", "main >> text=Processing", "main >> text=0 selected"]
+    },
     {
       "id": "history.transcribe",
       "screen": "history",
@@ -2580,6 +3012,18 @@
       "expect": [
         "role=heading[name=\"Renamed sync\"]"
       ]
+    },
+    {
+      "id": "detail.note",
+      "screen": "detail",
+      "action": "Write a note to a recording, saved while writing",
+      "steps": [
+        { "click": "main >> role=button[name=\"Note\"]" },
+        { "fill": "role=textbox[name=\"Note\"]", "value": "Ask for the price again" }
+      ],
+      "commands": ["get_recording_note", "set_recording_note"],
+      "args": { "set_recording_note": { "recordingId": "rec-1", "content": "Ask for the price again" } },
+      "expect": ["role=status >> text=Saved"]
     },
     {
       "id": "detail.participants-add",
@@ -2697,6 +3141,13 @@
         "role=heading[name=\"Generated title\"]"
       ]
     },
+    { "id": "detail.delete-only-audio", "screen": "detail-audio", "action": "Delete only the audio: the player and speaker detection go, the transcript stays",
+      "steps": [{ "click": "main >> role=button[name=\"More\"]" }, { "click": "role=menuitem[name=\"Delete only the audio\"]" }, { "click": "role=dialog >> role=button[name=\"Delete only the audio\"]" }, { "click": "main >> role=button[name=\"Transcript\"s]" }, { "click": "main >> role=button[name=\"More\"]" }],
+      "commands": ["list_recording_audio", "delete_recording_audio"],
+      "args": { "delete_recording_audio": { "id": "rec-1" } },
+      "expect": ["text=Deleted the audio (1.4 GB)", "main >> li p:has-text(\"Then we ship on Friday.\")", "role=menuitem[name=\"Rename\"]"],
+      "absent": ["role=button[name=\"Play\"]", "role=menuitem[name=\"Redetect speakers\"]", "role=menuitem[name=\"Delete only the audio\"]"]
+    },
     {
       "id": "detail.delete",
       "screen": "detail",
@@ -2734,6 +3185,12 @@
       "commands": [
         "export_text_file"
       ]
+    },
+    { "id": "detail.export-word", "screen": "detail", "action": "Export a Word file",
+      "steps": [{ "click": "role=button[name=\"Share\"]" }, { "click": "role=button[name=\"Export to a file\"]" }, { "click": "role=menu >> role=button[name=/^Word/]" }],
+      "commands": ["export_docx"],
+      "args": { "export_docx": { "lang": "en" } },
+      "expect": ["text=Exported"]
     },
     {
       "id": "detail.export-audio",
@@ -2956,6 +3413,67 @@
       "absent": [
         "main >> text=(owner: Sam, due: 2026-12-11)"
       ]
+    },
+    {
+      "id": "detail.auto-minutes",
+      "screen": "detail-auto-minutes",
+      "action": "A transcript is ready: the minutes are made by themselves and appear in the open recording",
+      "steps": [{ "emit": "job://update", "payload": { "job_id": "job-1", "recording_id": "rec-1", "kind": "transcribe", "status": "done", "stage": null, "done": 0, "total": null, "error": null } }, { "called": "summarize" }, { "click": "main >> role=button[name=\"Minutes\"]" }],
+      "commands": ["summarize"],
+      "args": { "summarize": { "recordingId": "rec-1", "templateId": "minutes" } },
+      "expect": ["main >> text=Ship the beta on Friday.", "text=/^Minutes are ready/"],
+      "absent": ["text=/^Minutes are ready/ >> xpath=.. >> role=button[name=\"Open\"]"]
+    },
+    {
+      "id": "detail.auto-minutes-stop",
+      "screen": "detail-auto-minutes-slow",
+      "action": "Stop minutes that were started by themselves: they are not started again",
+      "steps": [{ "emit": "job://update", "payload": { "job_id": "job-1", "recording_id": "rec-1", "kind": "transcribe", "status": "done", "stage": null, "done": 0, "total": null, "error": null } }, { "called": "summarize" }, { "click": "main >> role=button[name=\"Minutes\"]" }, { "click": "main >> role=button[name=\"Stop Minutes\"]" }],
+      "commands": ["cancel_summarize"],
+      "expect": ["role=button[name=\"Create minutes\"]"]
+    },
+    {
+      "id": "home.auto-minutes",
+      "screen": "home-auto-minutes",
+      "action": "Minutes that were made by themselves are announced and open from there",
+      "steps": [{ "emit": "job://update", "payload": { "job_id": "job-1", "recording_id": "rec-1", "kind": "transcribe", "status": "done", "stage": null, "done": 0, "total": null, "error": null } }, { "click": "text=/^Minutes are ready for/ >> xpath=.. >> role=button[name=\"Open\"]" }],
+      "commands": ["summarize", "get_recording"],
+      "expect": ["main >> text=Ship the beta on Friday."]
+    },
+    {
+      "id": "home.auto-minutes-failed",
+      "screen": "home-auto-minutes-failed",
+      "action": "Minutes that could not be made by themselves are announced, and the button is still there",
+      "steps": [{ "emit": "job://update", "payload": { "job_id": "job-1", "recording_id": "rec-1", "kind": "transcribe", "status": "done", "stage": null, "done": 0, "total": null, "error": null } }, { "click": "text=/^Couldn't make the minutes for/ >> xpath=.. >> role=button[name=\"Open\"]" }],
+      "commands": ["summarize", "get_recording"],
+      "expect": ["role=button[name=\"Create minutes\"]"]
+    },
+    {
+      "id": "detail.auto-minutes-naming",
+      "screen": "detail-auto-minutes",
+      "action": "A speaker is being named: the minutes wait until the field is closed",
+      "steps": [{ "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" }, { "fill": "role=dialog >> role=textbox[name=\"Name\"]", "value": "Al" }, { "emit": "job://update", "payload": { "job_id": "job-1", "recording_id": "rec-1", "kind": "transcribe", "status": "done", "stage": null, "done": 0, "total": null, "error": null } }, { "settle": true }],
+      "commands": ["identify_speakers"],
+      "expect": ["role=dialog >> role=textbox[name=\"Name\"]"],
+      "notCommands": ["summarize"]
+    },
+    {
+      "id": "detail.auto-minutes-participants",
+      "screen": "detail-auto-minutes",
+      "action": "A participant is being typed: the minutes wait until the field is closed",
+      "steps": [{ "click": "main >> role=button[name=\"Add participants\"]" }, { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "Sat" }, { "emit": "job://update", "payload": { "job_id": "job-1", "recording_id": "rec-1", "kind": "transcribe", "status": "done", "stage": null, "done": 0, "total": null, "error": null } }, { "settle": true }],
+      "commands": ["get_recording"],
+      "expect": ["main >> role=combobox[name=\"Add a participant\"]"],
+      "notCommands": ["summarize", "set_participants"]
+    },
+    {
+      "id": "home.auto-minutes-off",
+      "screen": "home",
+      "action": "Without the setting no minutes are made by themselves",
+      "steps": [{ "emit": "job://update", "payload": { "job_id": "job-1", "recording_id": "rec-1", "kind": "transcribe", "status": "done", "stage": null, "done": 0, "total": null, "error": null } }, { "settle": true }],
+      "commands": ["get_settings"],
+      "expect": ["text=/^Transcription complete/"],
+      "notCommands": ["summarize"]
     },
     {
       "id": "detail.tick-todo",
@@ -3219,6 +3737,55 @@
         "role=button[name=\"Next match\"]"
       ]
     },
+    { "id": "detail.replace", "screen": "detail", "action": "Replace every match of the search in all lines, whatever its letter case; signs are plain text",
+      "steps": [{ "click": "main >> role=button[name=\"Transcript\"s]" }, { "click": "main >> role=button[name=\"Find in transcript\"]" }, { "fill": "role=textbox[name=\"Find in transcript\"]", "value": "THE" }, { "click": "main >> role=button[name=\"Replace\"s]" }, { "fill": "role=textbox[name=\"Replace with\"]", "value": "$& a." }, { "click": "main >> role=button[name=\"Replace all\"]" }],
+      "commands": ["update_segment_texts", "get_recording"],
+      "args": { "update_segment_texts": { "recordingId": "rec-1", "edits": [{ "idx": 0, "after": "Let's start with $& a. beta release plan." }, { "idx": 1, "before": "QA can run the checklist on Thursday." }, { "idx": 2, "after": "$& a.n we ship on Friday." }] } },
+      "expect": ["text=Replaced in 3 lines", "main >> li p:has-text(\"QA can run $& a. checklist on Thursday.\")", "main >> role=button[name=\"Replace all\"][disabled=true]"]
+    },
+    { "id": "detail.remove-passage", "screen": "detail", "action": "Take the chosen lines and their audio out of a recording; e2e/passage.e2e.ts checks the choosing",
+      "steps": [{ "click": "main >> role=button[name=\"More\"s]" }, { "click": "role=menuitem[name=\"Remove a passage\"]" }, { "click": "role=button[name=/^Choose for removal .*QA can run/]" }, { "click": "main >> role=button[name=\"Remove passage\"]" }, { "click": "role=dialog >> role=button[name=\"Remove passage\"]" }],
+      "commands": ["remove_passage", "get_recording"],
+      "args": { "remove_passage": { "recordingId": "rec-1", "startMs": 4200, "endMs": 9800, "lines": 1 } },
+      "expect": ["text=Removed 1 line and its audio."],
+      "absent": ["main >> li p:has-text(\"QA can run\")"]
+    },
+    { "id": "detail.remove-passage-cancel", "screen": "detail", "action": "Leave the choosing of a passage",
+      "steps": [{ "click": "main >> role=button[name=\"More\"s]" }, { "click": "role=menuitem[name=\"Remove a passage\"]" }, { "click": "role=button[name=/^Choose for removal .*QA can run/]" }, { "click": "main >> role=button[name=\"Cancel\"]" }],
+      "commands": [],
+      "absent": ["main >> role=button[name=\"Remove passage\"]"]
+    },
+    { "id": "detail.replace-undo", "screen": "detail", "action": "Undo the replacing from the toast",
+      "steps": [{ "click": "main >> role=button[name=\"Transcript\"s]" }, { "click": "main >> role=button[name=\"Find in transcript\"]" }, { "fill": "role=textbox[name=\"Find in transcript\"]", "value": "THE" }, { "click": "main >> role=button[name=\"Replace\"s]" }, { "fill": "role=textbox[name=\"Replace with\"]", "value": "$& a." }, { "click": "main >> role=button[name=\"Replace all\"]" }, { "click": "role=button[name=\"Undo\"s]" }],
+      "commands": ["update_segment_texts"],
+      "expect": ["text=Transcript restored", "main >> li p:has-text(\"QA can run the checklist on Thursday.\")"],
+      "absent": ["main >> li:has-text(\"$&\")"]
+    },
+    { "id": "detail.replace-term", "screen": "detail", "action": "Add a word that Replace all brought in to the terms, under the search",
+      "steps": [{ "click": "main >> role=button[name=\"Transcript\"s]" }, { "click": "main >> role=button[name=\"Find in transcript\"]" }, { "fill": "role=textbox[name=\"Find in transcript\"]", "value": "checklist" }, { "click": "main >> role=button[name=\"Replace\"s]" }, { "fill": "role=textbox[name=\"Replace with\"]", "value": "Tauri" }, { "click": "main >> role=button[name=\"Replace all\"]" }, { "click": "role=button[name=\"Add \\\"Tauri\\\" to the terms\"]" }],
+      "commands": ["update_segment_texts", "change_terms"],
+      "args": { "change_terms": { "after": ["Mojiroku", "Tauri"] } },
+      "expect": ["text=\"Tauri\" is a term now"],
+      "absent": ["role=group[name=\"Add it to the terms, and it is misheard less often\"]"]
+    },
+    { "id": "detail.edit-line-term", "screen": "detail", "action": "Add a corrected name to the terms, under its line",
+      "steps": [{ "click": "main >> role=button[name=\"Transcript\"s]" }, { "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Edit this line\"]" }, { "fill": "main >> role=textbox[name=\"Edit this line\"]", "value": "QA can run the Tauri on Thursday.", "press": "Enter" }, { "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Add \\\"Tauri\\\" to the terms\"]" }],
+      "commands": ["update_segment_text", "change_terms"],
+      "args": { "change_terms": { "after": ["Mojiroku", "Tauri"] } },
+      "expect": ["text=\"Tauri\" is a term now"],
+      "absent": ["role=group[name=\"Add it to the terms, and it is misheard less often\"]"]
+    },
+    { "id": "detail.replace-refused", "screen": "detail-changed-line", "action": "When a line was changed meanwhile, nothing is replaced and both fields keep their text",
+      "steps": [{ "click": "main >> role=button[name=\"Transcript\"s]" }, { "click": "main >> role=button[name=\"Find in transcript\"]" }, { "fill": "role=textbox[name=\"Find in transcript\"]", "value": "THE" }, { "click": "main >> role=button[name=\"Replace\"s]" }, { "fill": "role=textbox[name=\"Replace with\"]", "value": "$& a." }, { "click": "main >> role=button[name=\"Replace all\"]" }],
+      "commands": ["update_segment_texts"],
+      "expect": ["text=The transcript has changed, so nothing was done.", "main >> input[value=\"THE\"]", "main >> input[value=\"$& a.\"]", "main >> li p:has-text(\"QA can run the checklist on Thursday.\")"]
+    },
+    { "id": "detail.replace-locked-line", "screen": "detail", "action": "While a line is open for editing, nothing can be replaced and the button says why",
+      "steps": [{ "click": "main >> role=button[name=\"Transcript\"s]" }, { "click": "main >> role=button[name=\"Find in transcript\"]" }, { "fill": "role=textbox[name=\"Find in transcript\"]", "value": "THE" }, { "click": "main >> role=button[name=\"Replace\"s]" }, { "fill": "role=textbox[name=\"Replace with\"]", "value": "a" }, { "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Edit this line\"]" }],
+      "commands": [], "expect": ["main >> button[title=\"Save or cancel the line you are editing first\"][disabled]:text-is(\"Replace all\")"] },
+    { "id": "detail.replace-locked-summary", "screen": "detail-slow-summary", "action": "While minutes are made, nothing can be replaced and the button says why",
+      "steps": [{ "click": "main >> role=button[name=\"Create minutes\"]" }, { "click": "main >> role=button[name=\"Transcript\"s]" }, { "click": "main >> role=button[name=\"Find in transcript\"]" }, { "fill": "role=textbox[name=\"Find in transcript\"]", "value": "THE" }, { "click": "main >> role=button[name=\"Replace\"s]" }, { "fill": "role=textbox[name=\"Replace with\"]", "value": "a" }],
+      "commands": ["summarize"], "expect": ["main >> button[title=\"Available when processing finishes\"][disabled]:text-is(\"Replace all\")"] },
     {
       "id": "detail.rename-speaker",
       "screen": "detail",
@@ -3432,6 +3999,64 @@
       ]
     },
     {
+      "id": "detail.join-speakers",
+      "screen": "detail",
+      "action": "Join two speakers after typing the name of the other one; the transcript stays open",
+      "steps": [
+        { "click": "main >> role=button[name=\"Transcript\"]" },
+        { "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" },
+        { "click": "role=dialog >> role=switch" },
+        { "fill": "role=dialog >> role=textbox[name=\"Name\"]", "value": "alex", "press": "Enter" },
+        { "click": "role=dialog >> role=button[name=\"Join them\"]" }
+      ],
+      "commands": ["rename_speaker", "merge_speakers", "get_recording"],
+      "args": { "merge_speakers": { "recordingId": "rec-1", "from": "s2", "into": "s1" } },
+      "expect": ["main >> header >> role=button[name=\"Alex\"]", "main >> li:has-text(\"QA can run\") >> role=button[name=\"Click to fix the speaker\"]"],
+      "absent": ["role=dialog", "main >> header >> role=button[name=\"Alex\"] >> nth=1"]
+    },
+    {
+      "id": "detail.keep-both-speakers",
+      "screen": "detail",
+      "action": "Pick the name of another speaker from the library and keep both speakers",
+      "steps": [
+        { "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" },
+        { "click": "role=dialog >> role=button[name=\"Alex\"]" },
+        { "click": "role=dialog >> text=There are two speakers named Alex. Are they the same person?" },
+        { "click": "role=dialog >> role=button[name=\"Keep both\"]" }
+      ],
+      "commands": ["link_speaker", "rename_speaker"],
+      "expect": ["main >> header >> role=button[name=\"Alex\"] >> nth=1"],
+      "absent": ["role=dialog"],
+      "notCommands": ["merge_speakers"]
+    },
+    {
+      "id": "detail.join-speakers-refused",
+      "screen": "detail-failed-join",
+      "action": "Keep both speakers and say why when they cannot be joined",
+      "steps": [
+        { "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" },
+        { "click": "role=dialog >> role=button[name=\"Alex\"]" },
+        { "click": "role=dialog >> role=button[name=\"Join them\"]" }
+      ],
+      "commands": ["merge_speakers"],
+      "expect": ["text=These two speakers cannot be joined.", "main >> header >> role=button[name=\"Alex\"] >> nth=1"],
+      "absent": ["role=dialog"]
+    },
+    {
+      "id": "detail.join-speakers-unread",
+      "screen": "detail-unread-join",
+      "action": "Show the join also when the recording cannot be read again",
+      "steps": [
+        { "click": "main >> role=button[name=\"Transcript\"]" },
+        { "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" },
+        { "click": "role=dialog >> role=button[name=\"Alex\"]" },
+        { "click": "role=dialog >> role=button[name=\"Join them\"]" }
+      ],
+      "commands": ["merge_speakers", "get_recording"],
+      "expect": ["main >> header >> role=button[name=\"Alex\"]", "main >> li:has-text(\"QA can run\") >> role=button[name=\"Click to fix the speaker\"]"],
+      "absent": ["role=dialog", "main >> header >> role=button[name=\"Alex\"] >> nth=1"]
+    },
+    {
       "id": "detail.keep-speaker-link",
       "screen": "detail-linked",
       "action": "Save a linked speaker's name unchanged without unlinking it",
@@ -3552,6 +4177,122 @@
       "expect": [
         "main >> li:has-text(\"You can review them\") >> role=button[name=\"Alex\"]"
       ]
+    },
+    {
+      "id": "detail.edit-minutes",
+      "screen": "detail",
+      "action": "Correct the minutes by hand: Enter alone does not save, the shortcut does",
+      "steps": [
+        { "click": "main >> role=button[name=\"Edit Summary\"]" },
+        { "fill": "main >> role=textbox[name=\"Edit Summary\"]", "value": "- Not saved.", "press": "Enter" },
+        { "fill": "main >> role=textbox[name=\"Edit Summary\"]", "value": "- The beta ships on Monday.", "press": "Meta+Enter" }
+      ],
+      "commands": ["edit_summary"],
+      "args": { "edit_summary": { "recordingId": "rec-1", "templateId": "summary", "before": "## Summary\n\n- The team agreed to ship the beta on Friday.\n- QA runs the release checklist on Thursday.", "content": "- The beta ships on Monday." } },
+      "expect": ["text=Summary updated", "main >> li:has-text(\"The beta ships on Monday.\")"],
+      "absent": ["main >> textarea", "main >> text=The team agreed to ship"]
+    },
+    {
+      "id": "detail.edit-minutes-undo",
+      "screen": "detail",
+      "action": "Undo a correction of the minutes from the toast",
+      "steps": [
+        { "click": "main >> role=button[name=\"Edit Summary\"]" },
+        { "fill": "main >> role=textbox[name=\"Edit Summary\"]", "value": "- The beta ships on Monday." },
+        { "click": "main >> role=button[name=\"Save\"s]" },
+        { "click": "role=button[name=\"Undo\"s]" }
+      ],
+      "commands": ["edit_summary", "restore_previous_summary"],
+      "expect": ["text=Summary restored", "main >> text=The team agreed to ship the beta on Friday."]
+    },
+    {
+      "id": "detail.edit-minutes-undo-while-open",
+      "screen": "detail",
+      "action": "Undo the last correction while the minutes are open again: the typed text stays and can be saved",
+      "steps": [{ "click": "main >> role=button[name=\"Edit Summary\"]" }, { "fill": "main >> role=textbox[name=\"Edit Summary\"]", "value": "- Monday.", "press": "Meta+Enter" }, { "click": "main >> role=button[name=\"Edit Summary\"]" }, { "fill": "main >> role=textbox[name=\"Edit Summary\"]", "value": "- Tuesday." }, { "click": "role=button[name=\"Undo\"s]" }, { "called": "restore_previous_summary" }, { "settle": true }, { "click": "main >> role=button[name=\"Save\"s]" }],
+      "commands": ["edit_summary", "restore_previous_summary"],
+      "args": { "edit_summary": { "before": "## Summary\n\n- The team agreed to ship the beta on Friday.\n- QA runs the release checklist on Thursday.", "content": "- Tuesday." } },
+      "expect": ["main >> li:has-text(\"Tuesday.\")"],
+      "absent": ["main >> textarea"]
+    },
+    {
+      "id": "detail.edit-minutes-cancel",
+      "screen": "detail",
+      "action": "Escape keeps changed minutes open; Cancel drops the change",
+      "steps": [{ "click": "main >> role=button[name=\"Edit Summary\"]" }, { "fill": "main >> role=textbox[name=\"Edit Summary\"]", "value": "- The beta ships on Monday.", "press": "Escape" }, { "click": "main >> role=button[name=\"Cancel\"]" }],
+      "commands": [],
+      "notCommands": ["edit_summary"],
+      "expect": ["main >> text=The team agreed to ship the beta on Friday."],
+      "absent": ["main >> textarea"]
+    },
+    {
+      "id": "detail.edit-minutes-escape",
+      "screen": "detail",
+      "action": "Escape closes the minutes when nothing was changed",
+      "steps": [{ "click": "main >> role=button[name=\"Edit Summary\"]" }, { "click": "main >> role=textbox[name=\"Edit Summary\"]" }, { "press": "Escape" }],
+      "commands": [],
+      "expect": ["main >> role=button[name=\"Edit Summary\"][disabled=false]"],
+      "absent": ["main >> textarea"]
+    },
+    {
+      "id": "detail.edit-minutes-locks-lines",
+      "screen": "detail",
+      "action": "While minutes are corrected, the lines of the transcript are locked and say why",
+      "steps": [{ "click": "main >> role=button[name=\"Edit Summary\"]" }, { "click": "main >> role=button[name=\"Transcript\"]" }],
+      "commands": [],
+      "expect": ["main >> li:has-text(\"QA can run\") >> button[title=\"Save or cancel the minutes you are editing first\"][disabled]"]
+    },
+    {
+      "id": "detail.edit-minutes-keeps-draft",
+      "screen": "detail",
+      "action": "Type in the minutes, go to Transcript and back: the text is kept and other minutes stay locked",
+      "steps": [
+        { "click": "main >> role=button[name=\"Edit Summary\"]" },
+        { "fill": "main >> role=textbox[name=\"Edit Summary\"]", "value": "- The beta ships on Monday." },
+        { "click": "main >> role=button[name=\"Transcript\"]" },
+        { "click": "main >> role=button[name=\"Minutes\"] >> nth=0" }
+      ],
+      "commands": [],
+      "expect": ["main >> textarea:has-text(\"The beta ships on Monday.\")", "main >> role=button[name=\"Redo Summary\"][disabled=true]", "main >> role=button[name=\"Create minutes\"][disabled=true]"],
+      "absent": ["main >> role=checkbox"]
+    },
+    {
+      "id": "detail.edit-minutes-leave",
+      "screen": "detail",
+      "action": "Type in the minutes, go to History and open the recording again: the text is still in the field",
+      "steps": [
+        { "click": "main >> role=button[name=\"Edit Summary\"]" },
+        { "fill": "main >> role=textbox[name=\"Edit Summary\"]", "value": "- The beta ships on Monday." },
+        { "click": "role=navigation >> role=button[name=\"History\"]" },
+        { "click": "aside >> role=button[name=/Weekly product sync/]" }
+      ],
+      "commands": [],
+      "notCommands": ["edit_summary"],
+      "expect": ["main >> textarea:has-text(\"The beta ships on Monday.\")", "main >> role=button[name=\"Redo Summary\"][disabled=true]"]
+    },
+    {
+      "id": "detail.edit-minutes-empty",
+      "screen": "detail",
+      "action": "Empty minutes are not saved, and the field stays",
+      "steps": [{ "click": "main >> role=button[name=\"Edit Summary\"]" }, { "fill": "main >> role=textbox[name=\"Edit Summary\"]", "value": "  ", "press": "Meta+Enter" }],
+      "commands": ["edit_summary"],
+      "expect": ["text=The text is empty, so it was not saved.", "main >> role=button[name=\"Save\"s][disabled=false]"]
+    },
+    {
+      "id": "detail.edit-minutes-changed",
+      "screen": "detail-changed-summary",
+      "action": "When another version was saved first, the typed text stays in the field",
+      "steps": [{ "click": "main >> role=button[name=\"Edit Summary\"]" }, { "fill": "main >> role=textbox[name=\"Edit Summary\"]", "value": "- The beta ships on Monday.", "press": "Meta+Enter" }],
+      "commands": ["edit_summary"],
+      "expect": ["text=Another change was saved first, so this was not saved.", "main >> textarea:has-text(\"The beta ships on Monday.\")"]
+    },
+    {
+      "id": "detail.edit-minutes-orphan",
+      "screen": "detail-orphan-template",
+      "action": "Minutes of a deleted template can be corrected",
+      "steps": [{ "click": "main >> role=button[name=\"Edit Custom\"]" }],
+      "commands": [],
+      "expect": ["main >> role=textbox[name=\"Edit Custom\"]"]
     },
     {
       "id": "detail.edit-line",
@@ -3937,6 +4678,20 @@
         "role=button[name=/^Playback speed 1\\.25×/]"
       ]
     },
+    { "id": "detail.speaking-share", "screen": "detail", "action": "See how much each person spoke",
+      "steps": [{ "click": "main >> role=button[name=\"Transcript\"s]" }],
+      "commands": [],
+      "expect": ["role=region[name=\"Share of the speaking time\"] >> text=60%", "role=region[name=\"Share of the speaking time\"] >> text=40%"]
+    },
+    { "id": "detail.player-place", "screen": "detail-audio-long", "action": "Come back to a recording and play on where it stopped",
+      "steps": [
+        { "click": "role=button[name=\"Forward 15 seconds\"]" },
+        { "click": "role=navigation >> role=button[name=\"History\"]" },
+        { "click": "main >> role=button[name=\"Weekly product sync\"]" }
+      ],
+      "commands": [],
+      "expect": ["main >> text=\"0:15\""]
+    },
     {
       "id": "detail.player-volume",
       "screen": "detail-audio",
@@ -3950,6 +4705,14 @@
         "role=button[name=\"Mute\"][pressed=true]",
         "role=slider[name=\"Volume\"]"
       ]
+    },
+    {
+      "id": "detail.player-skip-silence",
+      "screen": "detail-audio-pause",
+      "action": "Let playback skip long silences; e2e/player.e2e.ts checks the position",
+      "steps": [{ "click": "role=button[name=\"Skip silence\"]" }],
+      "commands": [],
+      "expect": ["role=button[name=\"Skip silence\"][pressed=true]"]
     },
     {
       "id": "detail.minutes-topic-seek",
@@ -4067,6 +4830,11 @@
       "commands": ["get_segment_translations", "translate_recording"],
       "expect": ["main >> text=This transcript is already in English."]
     },
+    { "id": "speakers.show-recordings", "screen": "speakers", "action": "See the recordings with a person in the history",
+      "steps": [{ "click": "main >> role=button[name=\"2 recordings: Show the recordings with Alex in the history\"]" }],
+      "commands": ["list_recording_rows"],
+      "expect": ["main >> role=button[name=\"Weekly product sync\"]", "main >> role=button[name=\"Showing only recordings with Alex. Click to show all\"]"]
+    },
     {
       "id": "speakers.rename",
       "screen": "speakers",
@@ -4148,6 +4916,25 @@
       "commands": [
         "oauth_connect"
       ]
+    },
+    {
+      "id": "integrations.choose-folder",
+      "screen": "integrations",
+      "action": "Choose the folder that keeps the minutes; e2e/minutes-folder.e2e.ts checks what is saved",
+      "steps": [{ "click": "role=button[name=\"Choose a folder\"]" }],
+      "commands": ["choose_minutes_folder"],
+      "expect": ["text=\"/Users/me/Documents/Minutes\""]
+    },
+    {
+      "id": "integrations.forget-folder",
+      "screen": "integrations",
+      "action": "Stop saving minutes to a folder",
+      "steps": [
+        { "click": "role=button[name=\"Choose a folder\"]" },
+        { "click": "role=button[name=\"Stop saving to the folder\"]" }
+      ],
+      "commands": ["forget_minutes_folder"],
+      "expect": ["role=button[name=\"Choose a folder\"]"]
     },
     {
       "id": "integrations.connect-claude-desktop",
@@ -4344,8 +5131,8 @@
         { "fill": "role=textbox[name=\"New term\"]", "value": "Tauri", "press": "Enter" },
         { "fill": "role=textbox[name=\"New term\"]", "value": "Tauri", "press": "Enter" }
       ],
-      "commands": ["set_settings"],
-      "args": { "set_settings": { "settings": { "dictionary": ["Mojiroku", "Tauri"] } } },
+      "commands": ["change_terms"],
+      "args": { "change_terms": { "after": ["Mojiroku", "Tauri"] } },
       "expect": ["role=textbox[name=\"Edit Tauri\"]", "text=A change applies to recordings and files added after it."]
     },
     {
@@ -4353,8 +5140,8 @@
       "screen": "settings-models",
       "action": "Edit a term for transcription",
       "steps": [{ "fill": "role=textbox[name=\"Edit Mojiroku\"]", "value": "MojiRoku", "press": "Enter" }],
-      "commands": ["set_settings"],
-      "args": { "set_settings": { "settings": { "dictionary": ["MojiRoku"] } } },
+      "commands": ["change_terms"],
+      "args": { "change_terms": { "after": ["MojiRoku"] } },
       "expect": ["role=textbox[name=\"Edit MojiRoku\"]"]
     },
     {
@@ -4362,8 +5149,8 @@
       "screen": "settings-models",
       "action": "Remove a term for transcription",
       "steps": [{ "click": "role=button[name=\"Delete Mojiroku\"]" }],
-      "commands": ["set_settings"],
-      "args": { "set_settings": { "settings": { "dictionary": [] } } },
+      "commands": ["change_terms"],
+      "args": { "change_terms": { "after": [] } },
       "absent": ["role=textbox[name=\"Edit Mojiroku\"]"]
     },
     {
@@ -4374,8 +5161,8 @@
         { "fill": "role=textbox[name=\"Edit Mojiroku\"]", "value": "MojiRoku" },
         { "click": "role=button[name=\"Delete Mojiroku\"]" }
       ],
-      "commands": ["set_settings"],
-      "args": { "set_settings": { "settings": { "dictionary": [] } } },
+      "commands": ["change_terms"],
+      "args": { "change_terms": { "after": [] } },
       "absent": ["role=textbox[name=\"Edit Mojiroku\"]", "role=textbox[name=\"Edit MojiRoku\"]"]
     },
     {
@@ -4389,7 +5176,7 @@
         { "fill": "role=textbox[name=\"New term\"]", "value": "Term four with a long and rather unusual name", "press": "Enter" },
         { "fill": "role=textbox[name=\"New term\"]", "value": "Term five with a long and rather unusual name", "press": "Enter" }
       ],
-      "commands": ["set_settings"],
+      "commands": ["change_terms"],
       "expect": ["text=The list is long, so terms near the end may not be used"]
     },
     {
@@ -4399,7 +5186,7 @@
       "steps": [
         { "fill": "role=textbox[name=\"New term\"]", "value": "Unsaveable", "press": "Enter" }
       ],
-      "commands": ["set_settings"],
+      "commands": ["change_terms"],
       "expect": ["role=alert >> text=Use up to 100 terms, each up to 50 characters", "role=textbox[name=\"Edit Mojiroku\"]"],
       "absent": ["role=textbox[name=\"Edit Unsaveable\"]"]
     },
@@ -4408,8 +5195,8 @@
       "screen": "settings-models",
       "action": "A term cannot be typed longer than the 50 characters that can be saved",
       "steps": [{ "fill": "role=textbox[name=\"New term\"]", "value": "A term that is much too long to be saved as one term", "press": "Enter" }],
-      "commands": ["set_settings"],
-      "args": { "set_settings": { "settings": { "dictionary": ["Mojiroku", "A term that is much too long to be saved as one te"] } } },
+      "commands": ["change_terms"],
+      "args": { "change_terms": { "after": ["Mojiroku", "A term that is much too long to be saved as one te"] } },
       "absent": ["role=alert"]
     },
     {
@@ -4541,6 +5328,39 @@
         "text=Models 6.5 GB"
       ]
     },
+    { "id": "settings.delete-recording-audio", "screen": "settings-models", "action": "Delete only the audio of a recording from Storage, after a confirm",
+      "steps": [{ "click": "main >> role=button[name=\"Clean up recording audio\"]" }, { "click": "role=button[name=\"Delete only the audio of Weekly product sync\"]" }, { "click": "role=dialog >> role=button[name=\"Delete only the audio\"]" }],
+      "commands": ["list_recording_audio", "delete_recording_audio"],
+      "args": { "delete_recording_audio": { "id": "rec-1" } },
+      "expect": ["text=Deleted the audio (1.4 GB)"],
+      "absent": ["main >> role=button[name=\"Clean up recording audio\"]"]
+    },
+    { "id": "settings.back-up", "screen": "settings-models", "action": "Copy the history to a folder of the user; e2e/backup.e2e.ts checks stopping and the audio",
+      "steps": [{ "click": "main >> role=button[name=\"Back up\"]" }, { "click": "main >> role=button[name=\"Choose a place\"]" }],
+      "commands": ["make_backup"],
+      "args": { "make_backup": { "audio": true } },
+      "expect": ["text=The backup is in the folder"]
+    },
+    { "id": "settings.bring-back", "screen": "settings-backup", "action": "Bring back what a backup has and the app does not; e2e/backup.e2e.ts checks terms and templates",
+      "steps": [{ "click": "main >> role=button[name=\"Restore\"]" }, { "click": "role=dialog >> role=button[name=\"Restore\"]" }],
+      "commands": ["open_backup", "restore_backup"],
+      "expect": ["text=Restored 2 recordings."]
+    },
+    { "id": "settings.bring-back-cancel", "screen": "settings-backup", "action": "Leave the recordings of a backup where they are",
+      "steps": [{ "click": "main >> role=button[name=\"Restore\"]" }, { "click": "role=dialog >> role=button[name=\"Cancel\"]" }],
+      "commands": ["open_backup", "close_backup"],
+      "absent": ["text=Restore 2 recordings?"]
+    },
+    { "id": "settings.stop-backup", "screen": "settings-backup-slow", "action": "Stop a backup that is being copied",
+      "steps": [{ "click": "main >> role=button[name=\"Back up\"]" }, { "click": "main >> role=button[name=\"Choose a place\"]" }, { "click": "main >> role=button[name=\"Stop\"s]" }],
+      "commands": ["make_backup", "stop_backup"],
+      "expect": ["text=Stopped. Nothing was copied."]
+    },
+    { "id": "settings.delete-recording-audio-refused", "screen": "settings-models-busy", "action": "The audio of a recording that is being processed stays",
+      "steps": [{ "click": "main >> role=button[name=\"Clean up recording audio\"]" }, { "click": "role=button[name=\"Delete only the audio of Weekly product sync\"]" }, { "click": "role=dialog >> role=button[name=\"Delete only the audio\"]" }],
+      "commands": ["delete_recording_audio"],
+      "expect": ["text=This recording is being processed", "main >> text=Recording audio 1.4 GB"]
+    },
     {
       "id": "settings.model-in-use-not-deletable",
       "screen": "settings-models",
@@ -4583,6 +5403,23 @@
       "absent": [
         "role=button[name=\"Delete Minutes (light model)\"s]"
       ]
+    },
+    {
+      "id": "settings.auto-minutes",
+      "screen": "settings-models",
+      "action": "Turn on minutes after every transcription",
+      "steps": [{ "click": "role=switch[name=\"Make minutes automatically after transcription\"]" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "auto_minutes": true } } },
+      "expect": ["role=switch[name=\"Make minutes automatically after transcription\"][checked=true]"]
+    },
+    {
+      "id": "settings.auto-minutes-cloud",
+      "screen": "settings-models",
+      "action": "With your own API key, minutes are not made by themselves",
+      "steps": [{ "click": "role=radio[name=/^Make with your own API key/]" }],
+      "commands": ["set_settings"],
+      "expect": ["role=switch[name=\"Make minutes automatically after transcription\"][disabled=true]", "text=Available with \"Make on this Mac\"."]
     },
     {
       "id": "settings.cloud-engine",
@@ -4889,7 +5726,7 @@
         { "fill": "role=textbox[name=\"Edit this text\"]", "value": "Thanks for today. The draft of the Tauri notes is in the shared folder. It would help if you could read it by this evening.", "press": "Enter" },
         { "click": "role=button[name=\"Add \\\"Tauri\\\" to the terms\"]" }
       ],
-      "commands": ["correct_dictation", "set_settings"],
+      "commands": ["correct_dictation", "change_terms"],
       "expect": ["text=\"Tauri\" is a term now"],
       "absent": ["role=group[name=\"Add it to the terms, and it is misheard less often\"]"]
     },
@@ -4916,7 +5753,7 @@
         { "settle": true }
       ],
       "commands": ["correct_dictation"],
-      "notCommands": ["set_settings"],
+      "notCommands": ["change_terms"],
       "expect": ["text=three candles"],
       "absent": ["role=group[name=\"Add it to the terms, and it is misheard less often\"]"]
     },
@@ -5293,6 +6130,24 @@
       "expect": ["css=[role=switch][aria-label=\"Play a sound at the start and the end\"][aria-checked=false]"]
     },
     {
+      "id": "settings.dictation-line-breaks",
+      "screen": "settings-dictation",
+      "action": "Type a new line where the user says so",
+      "steps": [{ "click": "role=switch[name=\"Start a new line when I say “new line”\"]" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_line_breaks": true } } },
+      "expect": ["css=[role=switch][aria-label=\"Start a new line when I say “new line”\"][aria-checked=true]"]
+    },
+    {
+      "id": "settings.dictation-paragraphs",
+      "screen": "settings-dictation",
+      "action": "Split a long dictation into paragraphs at its pauses",
+      "steps": [{ "click": "role=switch[name=\"Split long text into paragraphs\"]" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_paragraphs": true } } },
+      "expect": ["css=[role=switch][aria-label=\"Split long text into paragraphs\"][aria-checked=true]"]
+    },
+    {
       "id": "settings.dictation-own-keys",
       "screen": "settings-dictation",
       "action": "Hold any combination of keys for dictation",
@@ -5607,7 +6462,47 @@
       "action": "Turn on the prompt for meetings outside the calendar",
       "steps": [{"click": "role=switch[name=\"Also ask about meetings outside the calendar\"]"}],
       "commands": ["set_settings"],
-      "args": {"set_settings": {"settings": {"call_record_prompt": true}}}
+      "args": {"set_settings": {"settings": {"call_record_prompt": true, "auto_minutes": false}}}
+    },
+    {
+      "id": "settings.record-keys",
+      "screen": "settings",
+      "action": "Choose keys that start and stop a recording from any app",
+      "steps": [{"select": "role=combobox[name=\"Keys to start and stop a recording\"]", "value": "Control+Alt+KeyR"}],
+      "commands": ["set_settings"],
+      "args": {"set_settings": {"settings": {"record_shortcut": "Control+Alt+KeyR"}}}
+    },
+    {
+      "id": "settings.record-own-keys",
+      "screen": "settings",
+      "action": "Press any combination of keys to start and stop a recording with it",
+      "steps": [
+        {"select": "role=combobox[name=\"Keys to start and stop a recording\"]", "value": "other"},
+        {"press": "Control+Alt+KeyK"}
+      ],
+      "commands": ["ask_for_keys", "set_settings", "record_shortcut_works"],
+      "args": {"set_settings": {"settings": {"record_shortcut": "Control+Alt+KeyK"}}},
+      "expect": ["css=select:has(option[value='Control+Alt+KeyK']:checked)"],
+      "absent": ["text=/Press the keys you want/"]
+    },
+    {
+      "id": "settings.record-keys-taken",
+      "screen": "settings-record-keys-taken",
+      "action": "Read that another app has the saved keys, so they start no recording",
+      "steps": [{"settle": true}],
+      "commands": [],
+      "expect": ["text=/These keys could not be used/"]
+    },
+    {
+      "id": "settings.record-keys-refused",
+      "screen": "settings",
+      "action": "See the old choice again after keys that type a letter were refused",
+      "steps": [
+        {"select": "role=combobox[name=\"Keys to start and stop a recording\"]", "value": "other"},
+        {"press": "Shift+KeyD"}
+      ],
+      "commands": ["set_settings"],
+      "expect": ["text=/Choose a combination with/", "css=select:has(option[value='']:checked)"]
     },
     {
       "id": "detail.ask-question",
@@ -5624,6 +6519,46 @@
         "role=dialog >> text=Lines behind this answer",
         "role=dialog >> text=SPEAKER_01"
       ]
+    },
+    {
+      "id": "history.ask-selected",
+      "screen": "history-series",
+      "action": "Ask a question about the minutes of the chosen recordings and see the meetings behind the answer",
+      "steps": [
+        { "click": "main >> role=button[name=\"Select\"]" },
+        { "click": "main >> role=button[name=\"Select all\"]" },
+        { "click": "main >> role=button[name=\"Ask\"s]" },
+        { "fill": "role=dialog >> role=textbox[name=\"Ask about the selected recordings\"]", "value": "When do we ship?", "press": "Enter" }
+      ],
+      "commands": ["ask_meetings"],
+      "args": { "ask_meetings": { "question": "When do we ship?" } },
+      "expect": [
+        "role=dialog >> text=The beta ships on Friday",
+        "role=dialog >> text=Meetings behind this answer",
+        "role=dialog >> role=button[name=/Weekly product sync/]"
+      ]
+    },
+    {
+      "id": "history.ask-open-meeting",
+      "screen": "history-ask-answered",
+      "action": "Open a meeting behind an answer about several recordings",
+      "steps": [{ "click": "role=dialog >> role=button[name=/Weekly product sync$/]" }],
+      "commands": ["get_recording"],
+      "args": { "get_recording": { "id": "rec-1" } },
+      "expect": ["main >> role=heading[name=\"Weekly product sync\"]"]
+    },
+    {
+      "id": "history.ask-again",
+      "screen": "history-ask-answered",
+      "action": "Go back to the last question about several recordings",
+      "steps": [
+        { "press": "Escape" },
+        { "click": "main >> role=button[name=\"Done\"]" },
+        { "click": "main >> role=button[name=\"Back to the last question\"]" }
+      ],
+      "commands": [],
+      "notCommands": ["ask_meetings"],
+      "expect": ["role=dialog >> text=The beta ships on Friday"]
     },
     {
       "id": "detail.ask-play-source",

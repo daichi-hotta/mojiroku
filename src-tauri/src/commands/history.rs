@@ -19,7 +19,7 @@ pub(crate) fn list_recording_rows(
     store.list_recording_rows().map_err(|e| e.to_string())
 }
 
-/// Search titles and transcripts. Use the ordinary list for an empty query.
+/// Search titles, transcripts, names and summaries. Use the ordinary list for an empty query.
 #[tauri::command]
 pub(crate) fn search_recordings(
     store: State<'_, SqliteStore>,
@@ -37,37 +37,48 @@ pub(crate) fn get_recording(
     store.get_recording_detail(&id).map_err(|e| e.to_string())
 }
 
-/// Delete the recording and cascade to related rows.
-#[tauri::command]
+/// Delete the recording with its audio and cascade to related rows. The audio goes first: if a file
+/// stays, the recording does too, because nothing in the app would show that file otherwise.
+#[tauri::command(async)]
 pub(crate) fn delete_recording(
     app: AppHandle,
     store: State<'_, SqliteStore>,
+    queue: State<'_, crate::jobs::JobQueue>,
     id: String,
 ) -> Result<(), String> {
     // Original file removal matches ID prefixes. Validate IDs before deletion.
     if !is_recording_id(&id) {
         return Err("error.recording.not_found".to_string());
     }
-    store.delete_recording(&id).map_err(|e| e.to_string())?;
-    // Try to remove originals matching the recording ID.
-    if let Ok(rec_dir) = resolve_recordings_dir(&app) {
-        if let Ok(entries) = std::fs::read_dir(&rec_dir) {
-            for entry in entries.flatten() {
-                if entry
-                    .file_name()
-                    .to_str()
-                    .is_some_and(|n| belongs_to_recording(n, &id))
-                {
-                    let _ = std::fs::remove_file(entry.path());
-                }
-            }
-        }
+    let rec_dir = resolve_recordings_dir(&app)?;
+    // An unreadable folder changes nothing.
+    super::audio_storage::entries(&rec_dir)?;
+    // No job may go on with only a part of the tracks if a file stays.
+    let job = store.active_job_for_recording(&id).map_err(core_err)?;
+    if let Some(job) = &job {
+        queue.cancel(&store, &job.id).map_err(core_err)?;
     }
+    if let Err(e) = super::audio_storage::delete_audio(&rec_dir, &id) {
+        // The recording stays, so the app has to hear that its waiting job is gone. A running one says so itself.
+        if let Some(job) = job.filter(|j| j.status == "pending") {
+            crate::jobs::emit_lifecycle(&app, &job.id, &id, &job.kind, "canceled", None, None);
+        }
+        return Err(e);
+    }
+    store.delete_recording(&id).map_err(|e| e.to_string())?;
+    // Minutes that are being made have nowhere to go now.
+    app.state::<super::transcription::SummarizeCancels>()
+        .0
+        .cancel(&id);
+    // An answer would bring back what was said.
+    app.state::<super::ask::AskCancels>()
+        .0
+        .cancel_where(|key| super::ask::is_about(key, &id));
     Ok(())
 }
 
 /// Check whether a filename belongs to this recording.
-fn belongs_to_recording(name: &str, id: &str) -> bool {
+pub(super) fn belongs_to_recording(name: &str, id: &str) -> bool {
     name.starts_with(&format!("{id}.")) || name.starts_with(&format!("{id}-"))
 }
 
@@ -106,6 +117,24 @@ pub(crate) fn update_segment_text(
     }
     store
         .update_segment_text(&recording_id, segment_idx, &text)
+        .map_err(core_err)
+}
+
+/// Correct the text of several turns, all or none (Issue #617). Return how many changed.
+///
+/// Same guard as update_segment_text.
+#[tauri::command]
+pub(crate) fn update_segment_texts(
+    store: State<'_, SqliteStore>,
+    cancels: State<'_, super::transcription::SummarizeCancels>,
+    recording_id: String,
+    edits: Vec<mojiroku_core::store::SegmentTextEdit>,
+) -> Result<usize, String> {
+    if cancels.0.is_running(&recording_id) {
+        return Err("error.segment.busy".to_string());
+    }
+    store
+        .update_segment_texts(&recording_id, &edits)
         .map_err(core_err)
 }
 

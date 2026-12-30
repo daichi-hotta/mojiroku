@@ -1,8 +1,8 @@
 //! Run a speech model once on made-up sound and throw the result away (ADR-0084).
 //!
 //! On a PC the graphics driver compiles the programs of a model when they first run, which can take
-//! longer than the transcription itself, and keeps them for the next time. The app does that before
-//! the user waits for a transcript.
+//! longer than the transcription itself, and keeps them for the next time. macOS does the same for
+//! Whisper. The app does that before the user waits for a transcript.
 
 use std::path::Path;
 

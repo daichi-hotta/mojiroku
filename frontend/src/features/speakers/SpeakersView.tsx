@@ -1,8 +1,10 @@
 // Local speaker library (ADR-0018).
 import { useEffect, useState } from "react";
+import { onRestored } from "@/features/backup/backupWork";
 import { useApp } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
 import { speakerInk } from "@/lib/types";
+import { useUnsavedText } from "@/lib/unsavedText";
 import { ConfirmDialog, MoreMenu, Spinner } from "@/components/ui";
 import { CheckIcon, PencilIcon, TrashIcon, UsersIcon, XIcon } from "@/components/icons";
 import {
@@ -25,11 +27,12 @@ function Avatar({ id, initial }: { id: string; initial: string }) {
 }
 
 export function SpeakersView() {
-  const { toast } = useApp();
+  const { navigate, toast } = useApp();
   const { t } = useI18n();
   const [library, setLibrary] = useState<LibrarySpeaker[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<string | null>(null);
+  useUnsavedText(editing !== null);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState<LibrarySpeaker | null>(null);
@@ -46,6 +49,7 @@ export function SpeakersView() {
   };
   useEffect(() => {
     void reload();
+    return onRestored(() => void reload());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -162,9 +166,18 @@ export function SpeakersView() {
                   </span>
                 ) : (
                   <>
-                    <span className="shrink-0 text-[12px] text-sub tnum">
-                      {t.speakers.recordingCount(v.identified_count)}
-                    </span>
+                    {v.identified_count > 0 ? (
+                      <button
+                        onClick={() => navigate({ view: "history", person: { id: v.id, name: v.name } })}
+                        title={t.speakers.showRecordings(v.name)}
+                        aria-label={`${t.speakers.recordingCount(v.identified_count)}: ${t.speakers.showRecordings(v.name)}`}
+                        className="shrink-0 rounded px-1 text-[12px] text-sub underline decoration-border-3 underline-offset-2 transition-colors tnum hover:text-ink"
+                      >
+                        {t.speakers.recordingCount(v.identified_count)}
+                      </button>
+                    ) : (
+                      <span className="shrink-0 px-1 text-[12px] text-sub tnum">{t.speakers.recordingCount(0)}</span>
+                    )}
                     <MoreMenu
                       items={[
                         { label: t.speakers.rename, icon: <PencilIcon size={14} />, onSelect: () => beginEdit(v) },

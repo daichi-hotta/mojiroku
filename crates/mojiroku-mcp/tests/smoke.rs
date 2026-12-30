@@ -335,8 +335,7 @@ fn get_meeting_transcript_shows_corrected_speaker_names() {
     assert_eq!(
         meeting_transcript(&mut call),
         "田中: 来期の予算を確認します\n\
-         鈴木さん（仮）: MVP の範囲は据え置きです\n\
-         鈴木さん（仮）: 承知しました\n\
+         鈴木さん（仮）: MVP の範囲は据え置きです 承知しました\n\
          話者9: 次回は来週です\n"
     );
 
@@ -348,8 +347,7 @@ fn get_meeting_transcript_shows_corrected_speaker_names() {
 
     assert_eq!(
         meeting_transcript(&mut call),
-        "田中: 来期の予算を確認します\n\
-         田中: MVP の範囲は据え置きです\n\
+        "田中: 来期の予算を確認します MVP の範囲は据え置きです\n\
          鈴木さん（仮）: 承知しました\n\
          話者9: 次回は来週です\n"
     );

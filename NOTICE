@@ -87,6 +87,7 @@ Major ML and media components:
   transcribe-cpp     MIT           Sidecar for Cohere and Nemotron (transcribe.cpp with ggml)
   transcribe-cpp-sys MIT
   rubato             MIT           Resampling
+  flacenc            Apache-2.0    Saved meeting tracks as FLAC
   rusqlite           MIT           History database
   rmcp               Apache-2.0    MCP server
 

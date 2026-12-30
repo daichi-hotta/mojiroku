@@ -29,6 +29,9 @@ pub struct UntranslatedLine {
     /// In transcript order. Empty for a text that the transcript has more than once, because all
     /// of these lines get the same translation.
     pub before: Vec<String>,
+    /// How many passages had been removed when the line was read.
+    #[serde(skip)]
+    pub(crate) removals: u64,
 }
 
 /// A line of the transcript and its translation into one language.
@@ -47,12 +50,7 @@ pub(super) fn prune(
     recording_id: &str,
     corrected: Option<&str>,
 ) -> Result<()> {
-    tx.execute(
-        "DELETE FROM segment_translations
-          WHERE recording_id = ?1
-            AND source_text NOT IN (SELECT text FROM segments WHERE recording_id = ?1)",
-        params![recording_id],
-    )?;
+    prune_gone(tx, recording_id)?;
     match corrected {
         // A third line with a text finds a translation that was made without other lines.
         Some(text) => tx.execute(
@@ -70,6 +68,39 @@ pub(super) fn prune(
             params![recording_id],
         )?,
     };
+    Ok(())
+}
+
+/// After a passage was removed (ADR-0095). `lines` are all from before, each with whether it is gone. A
+/// translation that was made with a line that is gone can say what that one said, so it goes too. A text that is
+/// still repeated was repeated before, so its translation was made alone and stays.
+pub(super) fn prune_removed<'a>(
+    tx: &rusqlite::Transaction<'_>,
+    recording_id: &str,
+    lines: impl Iterator<Item = (&'a str, bool)>,
+) -> Result<()> {
+    prune_gone(tx, recording_id)?;
+    let lines: Vec<_> = lines.filter(|(text, _)| !text.trim().is_empty()).collect();
+    for (i, (text, _)) in lines.iter().enumerate() {
+        let before = &lines[i.saturating_sub(CONTEXT_LINES)..i];
+        let alone = lines.iter().filter(|(other, _)| other == text).count() > 1;
+        if !alone && before.iter().any(|(_, gone)| *gone) {
+            tx.execute(
+                "DELETE FROM segment_translations WHERE recording_id = ?1 AND source_text = ?2",
+                params![recording_id, text],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn prune_gone(tx: &rusqlite::Transaction<'_>, recording_id: &str) -> Result<()> {
+    tx.execute(
+        "DELETE FROM segment_translations
+          WHERE recording_id = ?1
+            AND source_text NOT IN (SELECT text FROM segments WHERE recording_id = ?1)",
+        params![recording_id],
+    )?;
     Ok(())
 }
 
@@ -142,6 +173,7 @@ impl SqliteStore {
             untranslated.push(UntranslatedLine {
                 text: text.clone(),
                 before,
+                removals: self.removals_from(recording_id),
             });
         }
         Ok(untranslated)
@@ -149,7 +181,8 @@ impl SqliteStore {
 
     /// Saves the translation of `line`. Returns `false` and saves nothing when a correction or a
     /// new transcript arrived during the run and the text is gone, or is there more than once
-    /// although it was translated with the lines before it.
+    /// although it was translated with the lines before it. Neither when a passage was removed meanwhile and
+    /// one of those lines is gone: the translation can say what it said (ADR-0095).
     pub fn save_segment_translation(
         &self,
         recording_id: &str,
@@ -160,13 +193,23 @@ impl SqliteStore {
         check_target(target)?;
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        let count: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM segments WHERE recording_id = ?1 AND text = ?2",
-            params![recording_id, line.text],
-            |r| r.get(0),
-        )?;
+        let lines_with = |text: &str| -> rusqlite::Result<i64> {
+            tx.query_row(
+                "SELECT COUNT(*) FROM segments WHERE recording_id = ?1 AND text = ?2",
+                params![recording_id, text],
+                |r| r.get(0),
+            )
+        };
+        let count = lines_with(&line.text)?;
         if count == 0 || (count > 1 && !line.before.is_empty()) {
             return Ok(false);
+        }
+        if line.removals != self.removals_from(recording_id) {
+            for before in &line.before {
+                if lines_with(before)? == 0 {
+                    return Ok(false);
+                }
+            }
         }
         tx.execute(
             "INSERT OR REPLACE INTO segment_translations
@@ -203,6 +246,7 @@ impl SqliteStore {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::edit;
     use super::*;
 
     fn transcript(texts: &[&str]) -> Transcript {
@@ -242,6 +286,7 @@ mod tests {
         UntranslatedLine {
             text: text.into(),
             before: before.iter().map(|text| text.to_string()).collect(),
+            removals: 0,
         }
     }
 
@@ -357,6 +402,22 @@ mod tests {
         assert_eq!(sources(&s), vec!["はい", "議題"]);
         assert!(s.update_segment_text("r", 1, "次へ").unwrap());
         assert_eq!(sources(&s), vec!["はい"]);
+    }
+
+    #[test]
+    fn correcting_several_lines_drops_translations_of_old_and_newly_repeated_texts() {
+        let s = store(&["田仲です", "はい", "田仲さん", "議題", "以上"]);
+        for text in ["田仲です", "はい", "議題"] {
+            assert!(save(&s, "r", text, "x"));
+        }
+        // Two more lines say yes at once, so three have the text that one had.
+        let edits = [
+            edit(0, "田仲です", "田中です"),
+            edit(2, "田仲さん", "はい"),
+            edit(4, "以上", "はい"),
+        ];
+        assert_eq!(s.update_segment_texts("r", &edits).unwrap(), 3);
+        assert_eq!(sources(&s), vec!["議題"]);
     }
 
     #[test]

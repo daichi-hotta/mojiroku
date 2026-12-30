@@ -170,10 +170,25 @@ struct Sink {
 }
 
 impl Sink {
+    #[cfg(not(windows))]
     fn take(&self, mono: &[f32]) {
         let elapsed = self.began.elapsed().as_millis() as u64;
-        self.silence.record(rms(mono), elapsed);
+        // What a pause leaves out does not count as sound of the recording either.
+        let level = if self.samples.is_paused() {
+            0.0
+        } else {
+            rms(mono)
+        };
+        self.silence.record(level, elapsed);
         self.samples.push(mono);
+    }
+
+    /// For sound that waited since it came (`SharedPcm::push_waited`).
+    #[cfg(windows)]
+    fn take_waited(&self, mono: &[f32]) {
+        let elapsed = self.began.elapsed().as_millis() as u64;
+        self.silence.record(rms(mono), elapsed);
+        self.samples.push_waited(mono);
     }
 }
 

@@ -64,7 +64,7 @@ const ja: UseCasesCopy = {
       summary: "録音から、決まったことと「やること」をまとめます。次の回には、前回までの続きから話を始められます。",
       lead: [
         "ゼミの議論に加わりながら、メモも取るのは大変です。mojiroku で録音しておけば、終わったあとに文字起こしと議事録を作れます。",
-        "録音も議事録も、自分のパソコンの中に保存されます。まだ発表していない研究の話も、自分で送らないかぎり外に出ません。",
+        "録音も議事録も、自分のパソコンの中に保存されます。まだ発表していない研究の話も、自分で送ったり、同期しているフォルダに保存したりしないかぎり外に出ません。",
       ],
       steps: [
         {
@@ -103,7 +103,7 @@ const ja: UseCasesCopy = {
         "録音する前に、参加する人みんなに許可をもらってください。",
         "先生や学生の名前、専門用語は、設定の「用語」に登録しておくと、正しく書かれやすくなります。",
         "9人以上が話すときは、設定の「AIモデル」で「9人以上の会議」を選びます。はじめの設定で分けられるのは8人までです。",
-        "とても長い会議では、議事録から途中の話が抜けることがあります。目安は、メモリが 16 GB 以上で Qwen3.5 のモデルを使う場合は2時間半、それ以外は1時間半です。抜けた部分は画面に出ます。「オンライン会議」の録音は、1回3時間までです。",
+        "とても長い会議では、議事録から途中の話が抜けることがあります。Mac の中の AI を使うときの目安は、メモリが 16 GB 以上で Qwen3.5 のモデルなら2時間半、それ以外は1時間半です。抜けた部分は画面に出ます。「オンライン会議」の録音は、1回3時間までです。",
         "議事録は AI が作るので、間違えることがあります。名前を付けていない人は「話者1」や「相手1」のように書かれます。配る前に、日付や担当者を確かめてください。",
       ],
     },
@@ -200,7 +200,7 @@ const ja: UseCasesCopy = {
       notes: [
         "録音してよいかを、先に先生に確かめてください。録音や文字起こしを人に配るときも、許可が要ります。",
         "「オンライン会議」の録音は、1回3時間までです。3時間になると、自動で保存して止まります。",
-        "とても長い講義では、議事録や質問の答えから、途中の話が抜けることがあります。目安は、メモリが 16 GB 以上で Qwen3.5 のモデルを使う場合は2時間半、それ以外は1時間半です。抜けた部分は画面に出ます。休憩の所などで録音を分けると、抜けにくくなります。",
+        "とても長い講義では、議事録や質問の答えから、途中の話が抜けることがあります。Mac の中の AI を使うときの目安は、メモリが 16 GB 以上で Qwen3.5 のモデルなら2時間半、それ以外は1時間半です。抜けた部分は画面に出ます。休憩の所などで録音を分けると、抜けにくくなります。",
         "AI の答えは間違えることがあります。試験やレポートに使う前に、もとになった発言か教科書で確かめてください。",
       ],
     },
@@ -236,7 +236,7 @@ const en: UseCasesCopy = {
       summary: "Get the decisions and to-dos out of a recording, and start the next meeting where the last one ended.",
       lead: [
         "It is hard to take part in a discussion and write it down at the same time. Record it with mojiroku, and make the transcript and the notes afterwards.",
-        "The recording and the notes are kept on your own computer. Research you have not published yet stays there unless you send it yourself.",
+        "The recording and the notes are kept on your own computer. Research you have not published yet stays there unless you send it or save it in a synced folder yourself.",
       ],
       steps: [
         {
@@ -275,7 +275,7 @@ const en: UseCasesCopy = {
         "Ask everyone for permission before you record.",
         "Add names and technical terms to \"Terms\" in Settings, so that they are more often spelled right.",
         "If more than 8 people speak, choose \"More than 8 people\" under AI models in Settings. The first setting separates up to 8.",
-        "In a very long meeting, the minutes can miss a part in the middle. This starts at about two and a half hours with 16 GB of memory or more and a Qwen3.5 model, and at an hour and a half otherwise. The app tells you which part is missing. An \"Online meeting\" recording can be 3 hours long.",
+        "In a very long meeting, the minutes can miss a part in the middle. With the AI on your Mac, this starts at about two and a half hours with 16 GB of memory or more and a Qwen3.5 model, and at an hour and a half otherwise. The app tells you which part is missing. An \"Online meeting\" recording can be 3 hours long.",
         "An AI writes the notes, and it can be wrong. Somebody without a name is called \"Speaker 1\" or \"Guest 1\". Check dates and names before you share them.",
       ],
     },
@@ -372,7 +372,7 @@ const en: UseCasesCopy = {
       notes: [
         "Ask the teacher first if you may record. You also need permission to pass on the recording or the transcript.",
         "An \"Online meeting\" recording can be up to 3 hours long. At 3 hours it is saved and stops by itself.",
-        "In a very long lecture, the minutes and answers can miss a part in the middle. This starts at about two and a half hours with 16 GB of memory or more and a Qwen3.5 model, and at an hour and a half otherwise. The app tells you which part is missing. It helps to start a new recording at a break.",
+        "In a very long lecture, the minutes and answers can miss a part in the middle. With the AI on your Mac, this starts at about two and a half hours with 16 GB of memory or more and a Qwen3.5 model, and at an hour and a half otherwise. The app tells you which part is missing. It helps to start a new recording at a break.",
         "Answers of an AI can be wrong. Check them against the lines behind them or your textbook before you use them.",
       ],
     },

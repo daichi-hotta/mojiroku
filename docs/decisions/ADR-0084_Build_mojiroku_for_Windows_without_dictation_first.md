@@ -1,7 +1,7 @@
 # ADR-0084: Build mojiroku for Windows, without dictation at first
 
 - Date: 2026-12-27
-- Status: Accepted as a trial build. Tried on one PC (NVIDIA RTX 2060), and not released.
+- Status: Accepted. Tried on one PC (NVIDIA RTX 2060). Amended by ADR-0093, which adds dictation.
 - Related: [#194](https://github.com/daichi-hotta/mojiroku/issues/194), [ADR-0017](ADR-0017_会議モードのシステム音声キャプチャ.md)
 
 ## Context
@@ -37,7 +37,8 @@ keys and types into other apps.
   models from the disk is not what takes long. ggml keeps no compiled programs itself, and we take it
   that the graphics driver compiles them at the first run and stores them. The app now does this run
   after the download, and once after each update of the app, with made-up sound and text. A recording,
-  a job or minutes end it, and it tries again later. Whisper runs inside the app and finishes loading
+  a job, minutes or a dictation end it, and it tries again later. A Mac does the same since 2026-12-30, only
+  with Whisper ([ADR-0065](ADR-0065_Dictate_into_other_apps_without_a_language_model.md)). Whisper runs inside the app and finishes loading
   first, which a transcript would have to wait for as well. The setup on the first day also fetches the
   model for the speakers, so that it can run ahead. The model of the minutes (up to 5.7 GB) still comes
   with the first minutes, and those pay for its first run too, unless the user fetches it in the
@@ -67,7 +68,6 @@ keys and types into other apps.
 
 | Part | Reason |
 |---|---|
-| Dictation (ADR-0065) | Its keys, its permission and its typing are written for macOS |
 | The question about a call outside the calendar (ADR-0081) | It reads the list of audio processes of macOS |
 | Updates in the app | The Microsoft Store does this. The app does not ask mojiroku.com for a new version |
 | Ending the sidecars when the app crashes | On macOS a sidecar notices that its parent is gone. On Windows it runs to its end |

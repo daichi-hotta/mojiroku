@@ -2,9 +2,11 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { getJobStart, getStageStart, markJobStart } from "@/lib/jobClock";
 import { setShownJob } from "@/lib/jobFocus";
-import { inflightSummary, isDetailOpen, markDetailOpen, startSummary, type InflightSummary, isOldestInflight, subscribeInflight, onSummaryRestored, summaryRestored } from "@/lib/inflightSummaries";
+import { recordingChanged, recordingOpened } from "@/lib/minutesFolder";
+import { inflightSummary, isDetailOpen, markDetailOpen, markEditing, startSummary, type InflightSummary, isOldestInflight, subscribeInflight, onSummaryRestored, summaryRestored } from "@/lib/inflightSummaries";
 import { useApp } from "@/lib/app";
 import { cx } from "@/lib/cx";
+import { linesWith, onLinesReplaced } from "@/lib/find";
 import { hasShortcutKey, isWindows } from "@/lib/platform";
 import {
   cancelSummarize,
@@ -13,6 +15,7 @@ import {
   cancelJob,
   deleteRecording,
   diarizeRecording,
+  editSummary,
   generateTitle,
   getRecording,
   getSettings,
@@ -20,12 +23,16 @@ import {
   listSummaryTemplates,
   listLiveCaptions,
   listLiveTranslations,
+  audioServes,
   recordingAudioExports,
+  type AudioExports,
+  listRecordingAudio,
   recordingAudioSrc,
   renameRecording,
   seriesDigest,
   setActionItemDone,
   transcribeRecording,
+  transcriptionModelInfo,
   useJobUpdate,
   setSegmentSpeaker,
   setSegmentNewSpeaker,
@@ -67,21 +74,34 @@ import {
   Toggle,
   type MoreMenuItem,
 } from "@/components/ui";
-import { EmptyState, SpeechBubble, TranscriptList } from "@/components/composite";
+import { editorKey, EmptyState, SpeechBubble, TranscriptList } from "@/components/composite";
 import {
   AlertIcon,
   ArrowUpRightIcon,
   CheckIcon,
   ClockIcon,
+  PencilIcon,
   PlusIcon,
   RefreshIcon,
   SearchIcon,
   SparklesIcon,
   XIcon,
 } from "@/components/icons";
+import { forgetRecording } from "@/lib/asks";
+import { onRestored } from "@/features/backup/backupWork";
+import { SpeakingShare } from "./SpeakingShare";
+import { PassageBar } from "./PassageBar";
+import { isRemoving, onPassageSettled, passageBetween, sameLines, watchRemoving, withoutPassage } from "./passage";
+import { DeleteAudioDialog, type AudioToDelete } from "@/features/audioStorage/DeleteAudioDialog";
+import { newTerms, replacedTerms } from "@/features/dictation/dictations";
+import { TermOffer } from "@/features/dictation/TermOffer";
+import { ReplaceRow } from "./ReplaceRow";
 import { SpeakerChips } from "./SpeakerChips";
+import { NoteTab } from "./NoteTab";
 import { ParticipantsButton } from "./ParticipantsButton";
+import { TagsButton } from "./TagsButton";
 import { SharePopover } from "./SharePopover";
+import { SummaryEditor } from "./SummaryEditor";
 import { TemplateModal } from "./TemplateModal";
 import { AskDrawer } from "./AskDrawer";
 import { SavedTranslationRows } from "./SavedTranslations";
@@ -91,6 +111,9 @@ import { AudioPlayer, type AudioPlayerHandle } from "./AudioPlayer";
 import { Markdown, renderInline } from "@/lib/markdown";
 import { splitFlowSection, splitTodoSection, topicAt, topicPieces, type FlowTopic } from "@/lib/minutes";
 import { getDiarizePref, setDiarizePref } from "@/lib/prefs";
+import { dropLineDraft, keepLineDraft, lineDraft } from "@/lib/lineDrafts";
+import { dropSummaryDraft, keepSummaryDraft, summaryDraft } from "@/lib/summaryDrafts";
+import { useUnsavedText } from "@/lib/unsavedText";
 import { findSummary } from "@/lib/templates";
 
 function TabButton({
@@ -115,7 +138,7 @@ function TabButton({
   );
 }
 
-export function DetailView({ id, line }: { id: string; line?: number }) {
+export function DetailView({ id, line, find, note }: { id: string; line?: number; find?: string; note?: boolean }) {
   const { navigate, toast, refreshRecents, meeting, meetingStarting } = useApp();
   // Only macOS keeps the sound of the app itself out of the recording of a meeting (ADR-0084).
   const playbackBlocked = isWindows && !meeting.micOnly && (meetingStarting || meeting.status === "capturing");
@@ -123,10 +146,13 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   // Custom templates are undefined until loaded (#324).
   const [customTemplates, setCustomTemplates] = useState<CustomTemplate[] | null>();
   useEffect(() => {
-    listSummaryTemplates().then(
-      (l) => setCustomTemplates(l.custom),
-      () => setCustomTemplates(null),
-    );
+    const read = () =>
+      void listSummaryTemplates().then(
+        (l) => setCustomTemplates(l.custom),
+        () => setCustomTemplates(null),
+      );
+    read();
+    return onRestored(read);
   }, []);
   const templatesLoading = customTemplates === undefined;
   const isBuiltin = (id: string) => id in t.detail.templateNames;
@@ -155,13 +181,62 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   // Pending task saves by recording, template and position (#336).
   const [pendingTodos, setPendingTodos] = useState<ReadonlySet<string>>(new Set());
   const [audioSrc, setAudioSrc] = useState<string | null>(null);
+  // Null until the files were looked up, and if that failed.
+  const [audio, setAudio] = useState<AudioExports | null>(null);
+  const [audioError, setAudioError] = useState<string | null>(null);
   // Keep sharing available for audio without a transcript.
-  const [hasAudioFile, setHasAudioFile] = useState(false);
+  const hasAudioFile = !!audio && (audio.kinds.length > 0 || audio.notWav);
+  const [audioToDelete, setAudioToDelete] = useState<AudioToDelete | null>(null);
+  // The lines at both ends of a passage to remove (ADR-0095). Null while none is being chosen.
+  const [cut, setCut] = useState<{ from: number; to: number } | "empty" | null>(null);
+  const closeCut = useCallback(() => setCut(null), []);
+  const pickLine = useCallback(
+    // A third click begins anew.
+    (seg: Segment) => setCut((c) => (c && c !== "empty" && c.from === c.to && c.from !== seg.idx ? { from: c.from, to: seg.idx } : { from: seg.idx, to: seg.idx })),
+    [],
+  );
+  const cutSegments = detail?.transcript.segments;
+  const passage = useMemo(
+    () => (cut && cut !== "empty" && cutSegments ? passageBetween(cutSegments, cut.from, cut.to) : null),
+    [cut, cutSegments],
+  );
+  // Read when an answer of the backend arrives, which can be after the lines changed.
+  const linesNow = useRef(cutSegments);
+  linesNow.current = cutSegments;
+  const pickedLines = useMemo(() => new Set(passage?.lines.map((l) => l.idx)), [passage]);
+  // Counts the removals, after which the saved captions are read again.
+  const [cutsDone, setCutsDone] = useState(0);
+  // Counts the reads, so that a late answer changes nothing for another recording.
+  const audioRead = useRef(0);
+  const readAudio = useCallback(() => {
+    const read = ++audioRead.current;
+    // The second call says it if the files cannot be read.
+    recordingAudioSrc(id)
+      .then((src) => {
+        if (read !== audioRead.current) return;
+        setAudioSrc(src);
+      })
+      .catch(() => {});
+    recordingAudioExports(id)
+      .then((a) => {
+        if (read !== audioRead.current) return;
+        setAudio(a);
+        setAudioError(null);
+      })
+      .catch((e) => {
+        if (read === audioRead.current) setAudioError(String(e));
+      });
+  }, [id]);
   // Follow AudioPlayer position in the transcript (#110).
   const playerRef = useRef<AudioPlayerHandle>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [playMs, setPlayMs] = useState(0);
   const [playing, setPlaying] = useState(false);
+  // Another file is another player, which stands at the start.
+  useEffect(() => {
+    setPlaying(false);
+    setPlayMs(0);
+  }, [audioSrc]);
   // Follow playback until the user scrolls manually.
   const [following, setFollowing] = useState(true);
   // Allow automatic scroll events until this deadline.
@@ -169,30 +244,70 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   // Open search with Cmd+F. Enter and Shift+Enter move between hits (#111).
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [matchPos, setMatchPos] = useState(0);
+  // The line the search last went to, or null before that. A correction can take it out of the matches.
+  const [shownMatch, setShownMatch] = useState<number | null>(null);
+  // Counts the moves, so that each one scrolls, also to the line that is current already.
+  const [moves, setMoves] = useState(0);
+  // The new text for what the search marks, or null while that row is closed (#621).
+  const [replacement, setReplacement] = useState<string | null>(null);
+  // New words of the last correction, under its line or, after "Replace all", under the search (#625).
+  const [offer, setOffer] = useState<{ at: number | "search"; terms: string[] } | null>(null);
+  // Counts the corrections, so that settings read late offer nothing for an earlier one.
+  const offerRun = useRef(0);
+  const closeOffer = useCallback(() => {
+    offerRun.current++;
+    setOffer(null);
+  }, []);
+  const offerTerms = useCallback(
+    async (at: number | "search", termsIn: (known: string[]) => string[]) => {
+      closeOffer();
+      const run = offerRun.current;
+      try {
+        const [settings, models] = await Promise.all([getSettings(), transcriptionModelInfo()]);
+        // Cohere takes no terms (ADR-0066).
+        const model = models.choices.find((m) => m.file === settings.transcription_model.trim());
+        if (run !== offerRun.current || model?.engine === "cohere") return;
+        setOffer({ at, terms: termsIn(settings.dictionary) });
+      } catch {
+        // Without the settings there is only no offer.
+      }
+    },
+    [closeOffer],
+  );
+  // Both stick to the same place, and the search moves the lines.
+  useEffect(() => {
+    if (searchOpen) setCut(null);
+  }, [searchOpen]);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const q = query.trim().toLowerCase();
-  const matches =
-    searchOpen && q && detail
-      ? detail.transcript.segments.filter((s) => s.text.toLowerCase().includes(q)).map((s) => s.idx)
-      : [];
-  const currentMatchIdx = matches.length ? matches[Math.min(matchPos, matches.length - 1)] : null;
+  const matches = searchOpen && detail ? linesWith(detail.transcript.segments, query) : [];
+  useUnsavedText(!!replacement?.trim() && matches.length > 0);
+  // The match after a corrected line takes its place.
+  const matchPos = Math.max(0, matches.findIndex((idx) => idx >= (shownMatch ?? 0)));
+  const currentMatchIdx = matches[matchPos] ?? null;
   const moveMatch = (step: number) => {
     if (!matches.length) return;
     setFollowing(false);
-    setMatchPos((p) => (Math.min(p, matches.length - 1) + step + matches.length) % matches.length);
+    // The first move after a correction goes to the match that took the place, not past it.
+    const by = step > 0 && currentMatchIdx !== shownMatch ? 0 : step;
+    setShownMatch(matches[(matchPos + by + matches.length) % matches.length]);
+    setMoves((n) => n + 1);
   };
   const closeSearch = () => {
     setSearchOpen(false);
     setQuery("");
-    setMatchPos(0);
+    setShownMatch(null);
+    setReplacement(null);
+    closeOffer();
   };
   useEffect(() => {
     if (currentMatchIdx == null) return;
+    setShownMatch(currentMatchIdx);
     scrollRef.current
       ?.querySelector<HTMLElement>(`[data-seg-idx="${currentMatchIdx}"]`)
       ?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [currentMatchIdx]);
+    // Only the search moves the transcript, not a line that starts or stops to match when it is corrected.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchOpen, query, moves, loading]);
   const seekToSegment = useCallback((seg: Segment) => {
     setFollowing(true);
     playerRef.current?.seek(seg.start_ms, true);
@@ -266,11 +381,14 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   }, [audioSrc]);
 
 
-  const [tab, setTab] = useState<"minutes" | "transcript" | "translations">("transcript");
+  const [tab, setTab] = useState<"minutes" | "transcript" | "translations" | "note">("transcript");
   // Show the line that the recording was opened for (#38), once. A click on the open recording in the
   // sidebar comes without a line and changes nothing.
   const [openedLine] = useState(line);
   const [outlinedIdx, setOutlinedIdx] = useState(line);
+  // The words searched for in the history (#614), also used once.
+  const [openedFind] = useState(find);
+  const [openedNote] = useState(note);
   useEffect(() => {
     if (loading || openedLine === undefined) return;
     scrollRef.current?.querySelector(`[data-seg-idx="${openedLine}"]`)?.scrollIntoView({ block: "center" });
@@ -292,12 +410,15 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   useEffect(() => {
     alive.current = true;
     const close = markDetailOpen(id);
+    // Names, to-dos and lines may be corrected here.
+    const left = recordingOpened(id);
     // onCreated only calls setDetail, so the closure from this render stays correct.
     const stopRestored = onSummaryRestored(id, (summary) => onCreated(summary));
     return () => {
       alive.current = false;
       close();
       stopRestored();
+      left();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
@@ -307,12 +428,14 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   });
   // Refresh when earlier jobs finish so the queue label clears.
   const oldestInflight = useSyncExternalStore(subscribeInflight, () => isOldestInflight(id));
+  const inflight = useSyncExternalStore(subscribeInflight, () => inflightSummary(id));
   const [presetTemplate, setPresetTemplate] = useState("minutes");
   const [askOpen, setAskOpen] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
   const [deleting, setDeleting] = useState(false);
   // Edit title inline.
   const [editingTitle, setEditingTitle] = useState(false);
+  useUnsavedText(editingTitle);
   const [titleValue, setTitleValue] = useState("");
   const [generatingTitle, setGeneratingTitle] = useState(false);
   const [confirmCloudTitle, setConfirmCloudTitle] = useState(false);
@@ -353,7 +476,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     // A summary sends the transcript and speakers the view holds now; while a job is
     // rewriting them (Issue #102) the result would describe the old speakers.
     // Block generation from unsaved edits (#320).
-    if (processing || editingIdx !== null) return;
+    if (processing || editLock) return;
     setPresetTemplate(templateId);
     setModalOpen(true);
   };
@@ -361,7 +484,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   // Start local generation inline with progress by the heading. Confirm cloud requests.
   const startingSummary = useRef(false);
   const makeSummary = async (templateId: string) => {
-    if (processing || generating || editingIdx !== null || startingSummary.current || !detail) return;
+    if (processing || generating || editLock || startingSummary.current || !detail) return;
     startingSummary.current = true;
     setGenerating(templateId);
     let engine: Settings["engine"] = "cloud";
@@ -371,6 +494,11 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
       // Require confirmation when settings cannot be read.
     }
     startingSummary.current = false;
+    // Automatic minutes started meanwhile, and the view shows them (#603). A second run would replace them.
+    if (inflightSummary(id)) {
+      stopBeforeStart.current = false;
+      return;
+    }
     // Stop was pressed while reading settings. Do not start.
     if (stopBeforeStart.current) {
       stopBeforeStart.current = false;
@@ -395,7 +523,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
           toast(
             message,
             "success",
-            replacing ? { label: t.detail.page.undo, onClick: () => void undoRedo(forId, templateId, saved.summary_id, label) } : undefined,
+            replacing && saved.undo ? { label: t.detail.page.undo, onClick: () => void undoRedo(forId, templateId, saved.summary_id, label) } : undefined,
           );
         else toast(message, "success", { label: t.job.open, onClick: () => navigate({ view: "detail", id: forId }) });
       },
@@ -416,6 +544,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
         return;
       }
       summaryRestored(forId, previous);
+      recordingChanged(forId, true);
       toast(t.detail.page.undone(label), "success");
     } catch (e) {
       toast(translateError(e, t), "error");
@@ -430,7 +559,9 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   };
 
   // Restore progress when starting or returning.
+  const followed = useRef<InflightSummary | null>(null);
   const follow = (entry: InflightSummary) => {
+    followed.current = entry;
     setGenerating(entry.templateId);
     setGenProgress(null);
     setGenError(null);
@@ -452,19 +583,37 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   const [fixingSeg, setFixingSeg] = useState<Segment | null>(null);
   // Anchor the menu near the clicked chip in content coordinates.
   const [fixAt, setFixAt] = useState<{ top: number; left: number } | null>(null);
-  // Only one segment can be edited at once (#308).
-  const [lineEdit, setLineEdit] = useState<{ idx: number; draft: string; saving: boolean } | null>(null);
-  const editingIdx = lineEdit?.idx ?? null;
-  const lineEditing = lineEdit !== null;
+  // Only one segment can be edited at once (#308). `lineDrafts` keeps the typed text when the recording is left.
+  const [lineEdit, setLineEdit] = useState<{ idx: number; before: string; draft: string; saving: boolean } | null>(null);
+  // Minutes being corrected by hand (#591). `summaryDrafts` keeps the typed text when the recording is left.
+  const [summaryEdit, setSummaryEdit] = useState<{ templateId: string; before: string; draft: string; saving: boolean } | null>(null);
+  // Only one thing is edited at a time. The text says what to finish first.
+  // Also when it began before the page was opened again.
+  const removing = useSyncExternalStore(watchRemoving, () => isRemoving(id));
+  const editLock = removing ? t.detail.needsJobDone : lineEdit ? t.detail.finishLineEdit : summaryEdit ? t.detail.finishSummaryEdit : undefined;
+  const [naming, setNaming] = useState(false);
+  const [participantsOpen, setParticipantsOpen] = useState(false);
+  const editing = editLock !== undefined || naming || participantsOpen || cut !== null;
+  useEffect(() => (editing ? markEditing(id) : undefined), [editing, id]);
   // Close edits when processing starts elsewhere.
   useEffect(() => {
     if (processing || generating) setLineEdit(null);
   }, [processing, generating]);
   const openLine = useCallback(
-    (seg: Segment | null) => setLineEdit(seg ? { idx: seg.idx, draft: seg.text, saving: false } : null),
-    [],
+    (seg: Segment | null) => {
+      dropLineDraft(id);
+      setLineEdit(seg ? { idx: seg.idx, before: seg.text, draft: seg.text, saving: false } : null);
+    },
+    [id],
   );
-  const setLineDraft = useCallback((draft: string) => setLineEdit((cur) => cur && { ...cur, draft }), []);
+  const setLineDraft = useCallback(
+    (draft: string) => {
+      if (!lineEdit) return;
+      keepLineDraft(id, { ...lineEdit, draft });
+      setLineEdit({ ...lineEdit, draft });
+    },
+    [id, lineEdit],
+  );
   const contentRef = useRef<HTMLDivElement>(null);
   const fixRef = useRef<HTMLDivElement>(null);
   const openFix = useCallback((seg: Segment) => {
@@ -498,22 +647,37 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     // Clear stale segment selections after refetch.
     setFixingSeg(null);
     setLineEdit(null);
+    closeOffer();
     getRecording(id)
       .then((d) => {
         if (d) {
           setDetail(d);
           // Another transcript has other lines.
           setOutlinedIdx(undefined);
+          // After a failed removal the lines are the same, and the user can try again.
+          if (!sameLines(linesNow.current ?? [], d.transcript.segments)) setCut(null);
           setJob(d.active_job ?? null);
         }
       })
       .catch(() => {
         /* Keep existing content on refresh failure. */
       });
-    recordingAudioSrc(id)
-      .then(setAudioSrc)
-      .catch(() => {});
-  }, [id]);
+    readAudio();
+  }, [id, closeOffer, readAudio]);
+
+  useEffect(
+    () =>
+      onPassageSettled(id, (removed) => {
+        if (removed) {
+          // At once: the lines have other numbers now, and reading them again can fail.
+          setDetail((d) => d && { ...d, transcript: { ...d.transcript, segments: withoutPassage(d.transcript.segments, removed) } });
+          setCut(null);
+        }
+        setCutsDone((n) => n + 1);
+        reloadDetail();
+      }),
+    [id, reloadDetail],
+  );
 
   // Reconcile jobs missed between fetching details and subscribing.
   const reconcileActiveJob = useCallback(
@@ -601,7 +765,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
 
   // Queue first transcription or a rerun.
   const startTranscribe = async () => {
-    if (starting || processing || lineEditing) return;
+    if (starting || processing || editLock) return;
     setStarting(true);
     try {
       const res = await transcribeRecording(id, transcribeDiarize);
@@ -629,7 +793,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
 
   // Queue speaker separation or a rerun.
   const startDiarize = async () => {
-    if (starting || processing || generating || lineEditing || startingSummary.current) return;
+    if (starting || processing || generating || editLock || startingSummary.current) return;
     setStarting(true);
     try {
       const res = await diarizeRecording(id);
@@ -691,25 +855,18 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     // Always clear corrections when switching recordings.
     setFixingSeg(null);
     setLineEdit(null);
+    setSummaryEdit(null);
     setAudioSrc(null);
-    setHasAudioFile(false);
+    setAudio(null);
+    setAudioError(null);
+    setAudioToDelete(null);
+    setCut(null);
     setJob(null);
     setJobProgress({ done: 0, total: null });
     // Reset local selection without changing the saved preference.
     setTranscribeDiarizeState(getDiarizePref());
     // Load playback URLs independently of the main view.
-    recordingAudioSrc(id)
-      .then((src) => {
-        if (!cancelled) setAudioSrc(src);
-      })
-      .catch(() => {
-        /* Audio is optional. */
-      });
-    recordingAudioExports(id)
-      .then((a) => {
-        if (!cancelled) setHasAudioFile(a.kinds.length > 0 || a.notWav);
-      })
-      .catch(() => {});
+    readAudio();
     getRecording(id)
       .then((d) => {
         if (cancelled) return;
@@ -718,8 +875,22 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
           return;
         }
         setDetail(d);
+        // Go on with a correction that was open when this recording was left.
+        const kept = summaryDraft(id);
+        if (kept && findSummary(d.summaries, kept.templateId)) setSummaryEdit({ ...kept, saving: false });
+        const line = lineDraft(id, d.transcript.segments);
+        if (line) setLineEdit({ ...line, saving: false });
         // Prefer Minutes for existing or pending summaries. Otherwise show Transcript.
-        setTab(openedLine === undefined && (d.summaries.length > 0 || inflightSummary(id)) ? "minutes" : "transcript");
+        // Words found in a line open the search, which goes to the first match.
+        const found = openedFind !== undefined && linesWith(d.transcript.segments, openedFind).length > 0;
+        if (found) {
+          setQuery(openedFind);
+          setSearchOpen(true);
+          // Playback from the start must not scroll away from the match.
+          setFollowing(false);
+        }
+        if (openedNote && !found && !line) setTab("note");
+        else setTab(!found && !line && openedLine === undefined && (d.summaries.length > 0 || inflightSummary(id)) ? "minutes" : "transcript");
         setLoading(false);
         // Reconcile active_job once for missed events.
         if (d.active_job) {
@@ -736,7 +907,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     return () => {
       cancelled = true;
     };
-  }, [id, openedLine, navigate, reconcileActiveJob]);
+  }, [id, openedLine, openedFind, openedNote, navigate, reconcileActiveJob]);
 
   // Load saved live data without blocking details. An imported file has none.
   const isLive = detail?.recording.id === id && detail.recording.source_type !== "file";
@@ -756,14 +927,14 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     return () => {
       active = false;
     };
-  }, [id, isLive]);
+  }, [id, isLive, cutsDone]);
 
-  // Replace summaries by template. Restore ongoing generation after the ID reset.
+  // Replace summaries by template. Restore ongoing generation after the ID reset, and show one that was
+  // started without this view (#603).
   useEffect(() => {
-    const entry = inflightSummary(id);
-    if (entry) follow(entry);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Check once on open.
-  }, [id]);
+    if (inflight && inflight !== followed.current) follow(inflight);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a new run counts.
+  }, [id, inflight]);
 
   const onCreated = (summary: Summary) =>
     setDetail((prev) => {
@@ -799,6 +970,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
       toast(translateError(e, t), "error");
       return;
     }
+    if (!alive.current) recordingChanged(id);
     if (!changed) {
       // Preserve summary freshness for unchanged speakers.
       toast(t.composite.speakerUnchanged, "info");
@@ -832,6 +1004,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     let created: Speaker;
     try {
       created = await setSegmentNewSpeaker(id, segIdx);
+      if (!alive.current) recordingChanged(id);
     } catch (e) {
       toast(translateError(e, t), "error");
       return;
@@ -862,15 +1035,18 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
       let changed: boolean;
       try {
         changed = await updateSegmentText(id, seg.idx, text);
+        if (!alive.current) recordingChanged(id);
       } catch (e) {
         mark(false);
         toast(translateError(e, t), "error");
         return;
       }
+      dropLineDraft(id);
       setLineEdit((cur) => (cur?.idx === seg.idx ? null : cur));
       // Identical edits leave summaries fresh.
       if (!changed) return;
       const saved = normalizeSegmentText(text);
+      void offerTerms(seg.idx, (known) => newTerms(seg.text, saved, known));
       // Recheck the recording ID after awaiting.
       setDetail((prev) =>
         prev && prev.recording.id === id
@@ -885,8 +1061,53 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
           : prev,
       );
     },
-    [id, t, toast],
+    [id, t, toast, offerTerms],
   );
+
+  // An Undo from an earlier toast or a new speaker name can replace the saved minutes while they are open.
+  // Go on from the text saved now, or every save would be refused. Typed text stays.
+  const savedContent = summaryEdit && detail ? findSummary(detail.summaries, summaryEdit.templateId)?.content : undefined;
+  useEffect(() => {
+    if (savedContent === undefined) return;
+    setSummaryEdit((cur) => cur && { ...cur, before: savedContent, draft: cur.draft === cur.before ? savedContent : cur.draft });
+  }, [savedContent]);
+
+  const typeSummary = (draft: string) => {
+    if (!summaryEdit) return;
+    keepSummaryDraft(id, { ...summaryEdit, draft });
+    setSummaryEdit({ ...summaryEdit, draft });
+  };
+  const closeSummaryEdit = () => {
+    dropSummaryDraft(id);
+    setSummaryEdit(null);
+  };
+
+  const saveSummaryEdit = async () => {
+    if (!summaryEdit || summaryEdit.saving) return;
+    const { templateId, before, draft } = summaryEdit;
+    // Nothing to store, and an Undo would go back to a version before this one.
+    if (draft === before) {
+      closeSummaryEdit();
+      return;
+    }
+    setSummaryEdit({ ...summaryEdit, saving: true });
+    try {
+      const saved = await editSummary(id, templateId, before, draft);
+      // Also reaches a view that was opened again meanwhile.
+      summaryRestored(id, saved);
+      recordingChanged(id, true);
+      closeSummaryEdit();
+      const label = templateLabel(templateId);
+      toast(
+        t.detail.page.edited(label),
+        "success",
+        saved.undo ? { label: t.detail.page.undo, onClick: () => void undoRedo(id, templateId, saved.summary_id, label) } : undefined,
+      );
+    } catch (e) {
+      setSummaryEdit((cur) => cur && { ...cur, saving: false });
+      toast(translateError(e, t), "error");
+    }
+  };
 
   // Toggle tasks optimistically (#336).
   const todoKey = (templateId: string, index: number) => `${id}\n${templateId}\n${index}`;
@@ -928,7 +1149,8 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   };
 
   // The core puts a new name into the saved minutes, or marks them out of date (#551), so they are read
-  // again: not while a to-do is being saved, and once more after a summary that is being made.
+  // again: not while a to-do is being saved, and once more after a summary that is being made. Joining two
+  // speakers (#606) also changes the speakers and the lines. The tab and an open line stay as they are.
   const [renames, setRenames] = useState(0);
   useEffect(() => {
     if (renames === 0 || pendingTodos.size > 0) return;
@@ -936,7 +1158,11 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     getRecording(id)
       .then((d) => {
         if (!active) return;
-        setDetail((cur) => (d && cur?.recording.id === d.recording.id ? { ...cur, summaries: d.summaries } : cur));
+        setDetail((cur) =>
+          d && cur?.recording.id === d.recording.id
+            ? { ...cur, speakers: d.speakers, transcript: d.transcript, summaries: d.summaries }
+            : cur,
+        );
         if (!generating) setRenames(0);
       })
       .catch((e) => {
@@ -962,17 +1188,72 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     setRenames((n) => n + 1);
   };
 
+  // The screen shows the join even when the recording cannot be read again.
+  const onJoined = (from: string, into: string) => {
+    setDetail((prev) =>
+      prev
+        ? {
+            ...prev,
+            speakers: prev.speakers?.filter((s) => s.id !== from),
+            transcript: {
+              ...prev.transcript,
+              segments: prev.transcript.segments.map((x) => (x.speaker_id === from ? { ...x, speaker_id: into } : x)),
+            },
+            // Mirror the core's stale summary flags.
+            summaries: prev.summaries.map((x) => ({ ...x, stale: true })),
+          }
+        : prev,
+    );
+    setRenames((n) => n + 1);
+  };
+
+  // The screen shows replaced lines (#621) in the same way, also in a line that is open and not typed in.
+  useEffect(
+    () =>
+      onLinesReplaced((changed, edits) => {
+        if (changed !== id) return;
+        closeOffer();
+        const texts = new Map(edits.map((e) => [e.idx, normalizeSegmentText(e.after)]));
+        setDetail((prev) =>
+          prev && prev.recording.id === id
+            ? {
+                ...prev,
+                transcript: {
+                  ...prev.transcript,
+                  segments: prev.transcript.segments.map((x) => ({ ...x, text: texts.get(x.idx) ?? x.text })),
+                },
+                summaries: prev.summaries.map((x) => ({ ...x, stale: true })),
+              }
+            : prev,
+        );
+        setLineEdit((cur) => {
+          const edit = edits.find((e) => e.idx === cur?.idx);
+          if (!cur || !edit) return cur;
+          const after = normalizeSegmentText(edit.after);
+          return { ...cur, before: after, draft: normalizeSegmentText(edit.before) === cur.draft ? after : cur.draft };
+        });
+        setRenames((n) => n + 1);
+      }),
+    [id, closeOffer],
+  );
+
   // Confirm deletion, return to history and refresh recents.
   const onDelete = async () => {
     setDeleting(true);
     try {
       await deleteRecording(id);
+      forgetRecording(id);
       refreshRecents();
       toast(t.history.deleted, "success");
       navigate({ view: "history" });
     } catch (e) {
       toast(translateError(e, t), "error");
       setDeleting(false);
+      // A part of the audio can be gone, and a job that needed it was stopped.
+      if (processing) {
+        reloadDetail();
+        refreshRecents();
+      } else readAudio();
     }
   };
 
@@ -1000,6 +1281,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     setGeneratingTitle(true);
     try {
       const next = await generateTitle(id);
+      if (!alive.current) recordingChanged(id); // the user left the page meanwhile
       setDetail((d) => (d ? { ...d, recording: { ...d.recording, title: next } } : d));
       refreshRecents();
       toast(t.history.titleGenerated, "success");
@@ -1016,6 +1298,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     setSavingTitle(true);
     try {
       await renameRecording(id, titleValue);
+      if (!alive.current) recordingChanged(id);
       const next = titleValue.trim() || null;
       setDetail((d) => (d ? { ...d, recording: { ...d.recording, title: next } } : d));
       setEditingTitle(false);
@@ -1064,12 +1347,14 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   const canSummarize = hasTranscript && !processing;
   // Hide follow-up actions during processing (ADR-0024).
   const canTranscribe = !processing && !hasTranscript;
+  /** Its files are known to be gone. */
+  const lacksAudio = (work: "transcribe" | "diarize") => !!audio && !audioServes(work, rec.source_type, audio);
   const canDiarize =
-    !processing && hasTranscript && speakers.length === 0 && !isMeetingSource(rec.source_type);
+    !processing && !lacksAudio("diarize") && hasTranscript && speakers.length === 0 && !isMeetingSource(rec.source_type);
   // Existing speakers can be re-analysed, including meetings (remote track only; Issue #102).
   // A meeting with no speaker rows (its earlier run found no remote turns) can also retry.
   const canRediarize =
-    !processing && hasTranscript && (speakers.length > 0 || isMeetingSource(rec.source_type));
+    !processing && !lacksAudio("diarize") && hasTranscript && (speakers.length > 0 || isMeetingSource(rec.source_type));
   const queued = !!job && (job.status === "pending" || job.stage === "queued");
   const jobKind = job?.kind === "diarize" ? "diarize" : "transcribe";
   const pct = jobProgress.total
@@ -1085,6 +1370,15 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     .filter(Boolean)
     .join(" · ");
   const page = t.detail.page;
+  const termOffer = (className: string) =>
+    offer?.terms.length ? (
+      <TermOffer
+        className={className}
+        terms={offer.terms}
+        onAdded={(term) => setOffer((cur) => cur && { ...cur, terms: cur.terms.filter((other) => other !== term) })}
+        onClose={closeOffer}
+      />
+    ) : null;
   // Short status for queued, downloading or generating.
   const genLabel = (doing: string) => {
     const tm = t.detail.templateModal;
@@ -1107,6 +1401,20 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   const freeCustoms = (customTemplates ?? []).filter((c) => !findSummary(summaries, c.id));
   const newCustom = generating && !isBuiltin(generating) && !findSummary(summaries, generating) ? generating : null;
   const showTranslations = !!translationRows?.length;
+  // The question before a removal has to say which of them go. A translation without its caption has no time.
+  const captionIds = new Set(liveRows?.map((row) => row.caption_id));
+  const noTimes = liveRows?.filter((row) => row.start_ms === null || row.end_ms === null).length ?? 0;
+  const noCaption = !!translationRows?.some((row) => !captionIds.has(row.source_id));
+  const captionsGo = !noTimes && !noCaption ? undefined : noTimes === (liveRows?.length ?? 0) ? "all" : "some";
+  const liveUnread = !isLive
+    ? undefined
+    : liveLoadFailed
+      ? t.detail.liveTranscript.failed
+      : translationLoadFailed
+        ? t.meeting.translation.savedFailed
+        : !liveRows || !translationRows
+          ? t.common.loading
+          : undefined;
   const draftRows = !hasTranscript && liveRows?.length ? liveRows : null;
   // Captions saved before v16 have no track, so they have no sides.
   const draftSides = isMeetingSource(rec.source_type) && !!draftRows?.some((row) => row.track);
@@ -1116,6 +1424,15 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   const listenTo = (speakerId: string) => {
     const seg = detail.transcript.segments.find((x) => x.speaker_id === speakerId);
     if (seg) seekToSegment(seg);
+  };
+
+  const askDeleteAudio = async () => {
+    try {
+      const bytes = (await listRecordingAudio()).find((a) => a.recordingId === id)?.bytes ?? 0;
+      setAudioToDelete({ id, name: title, bytes, hasTranscript });
+    } catch (e) {
+      toast(translateError(e, t), "error");
+    }
   };
 
   const moreItems: MoreMenuItem[] = [
@@ -1129,8 +1446,25 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
           {
             label: page.rediarize,
             onSelect: () => void startDiarize(),
-            disabled: starting || generating !== null || lineEditing,
-            title: lineEditing ? t.detail.finishLineEdit : undefined,
+            disabled: starting || generating !== null || !!editLock,
+            title: editLock,
+          },
+        ]
+      : []),
+    ...(hasAudioFile && hasTranscript && !processing
+      ? [{ label: t.audioStorage.delete, onSelect: () => void askDeleteAudio(), disabled: starting }]
+      : []),
+    ...(audio && hasTranscript && !processing
+      ? [
+          {
+            label: t.passage.start,
+            onSelect: () => {
+              setTab("transcript");
+              closeSearch();
+              setCut("empty");
+            },
+            disabled: !audio.canCut || starting || generating !== null || !!editLock,
+            title: !audio.canCut ? t.passage.noFormat : editLock,
           },
         ]
       : []),
@@ -1166,17 +1500,23 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
       <div className="max-w-md text-[12px] text-muted">
         {job.error ? translateError(job.error, t) : t.job.failedToast}
       </div>
-      <button
-        onClick={() => void (job.kind === "diarize" ? startDiarize() : startTranscribe())}
-        disabled={starting}
-        className="mt-2 h-8 rounded-ctl border border-border-3 px-4 text-[12px] font-medium text-body transition-colors hover:bg-hover disabled:opacity-50"
-      >
-        {page.retry}
-      </button>
+      {!lacksAudio(jobKind) && (
+        <button
+          onClick={() => void (job.kind === "diarize" ? startDiarize() : startTranscribe())}
+          disabled={starting}
+          className="mt-2 h-8 rounded-ctl border border-border-3 px-4 text-[12px] font-medium text-body transition-colors hover:bg-hover disabled:opacity-50"
+        >
+          {page.retry}
+        </button>
+      )}
     </div>
   ) : null;
 
-  const transcribeButton = (
+  const transcribeButton = lacksAudio("transcribe") ? (
+    <span className="text-[12px] text-muted">
+      {hasAudioFile ? translateError("error.job.no_pertrack", t) : t.detail.share.audioMissing}
+    </span>
+  ) : (
     <button
       onClick={() => void startTranscribe()}
       disabled={starting}
@@ -1259,18 +1599,22 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                         speakers={speakers}
                         recordingId={id}
                         onRenamed={onRenamed}
+                        onJoined={onJoined}
+                        onNaming={setNaming}
                         onListen={audioSrc ? listenTo : undefined}
-                        locked={generating !== null}
+                        // A new name changes the saved minutes, so an open correction could not be saved.
+                        locked={generating !== null || summaryEdit !== null}
                       />
                     </div>
                   </>
                 )}
-                <ParticipantsButton key={id} recordingId={id} locked={generating !== null} />
+                <ParticipantsButton key={id} recordingId={id} locked={generating !== null} onOpen={setParticipantsOpen} />
+                <TagsButton key={`tags-${id}`} recordingId={id} />
                 {canDiarize && (
                   <button
                     onClick={() => void startDiarize()}
-                    disabled={starting || lineEditing}
-                    title={lineEditing ? t.detail.finishLineEdit : t.detail.runDiarizeDesc}
+                    disabled={starting || !!editLock}
+                    title={editLock ?? t.detail.runDiarizeDesc}
                     className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border-3 px-2 text-[11px] text-sub transition-colors hover:bg-hover hover:text-ink disabled:opacity-50"
                   >
                     {starting && <Spinner size={11} />}
@@ -1325,6 +1669,9 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                 {page.tabs.translations}
               </TabButton>
             )}
+            <TabButton active={tab === "note"} onClick={() => setTab("note")}>
+              {t.note.label}
+            </TabButton>
             {hasTranscript && tab === "transcript" && (
               <button
                 onClick={() => {
@@ -1365,17 +1712,24 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                 {page.failed[jobKind]}
                 {job.error ? `: ${translateError(job.error, t)}` : ""}
               </span>
-              <button
-                onClick={() => void (job.kind === "diarize" ? startDiarize() : startTranscribe())}
-                disabled={starting || lineEditing}
-                title={lineEditing ? t.detail.finishLineEdit : undefined}
-                className="h-8 shrink-0 rounded-ctl border border-red/40 px-3 text-[12px] font-medium text-red-light transition-colors hover:bg-red/12 disabled:opacity-50"
-              >
-                {page.retry}
-              </button>
+              {!lacksAudio(jobKind) && (
+                <button
+                  onClick={() => void (job.kind === "diarize" ? startDiarize() : startTranscribe())}
+                  disabled={starting || !!editLock}
+                  title={editLock}
+                  className="h-8 shrink-0 rounded-ctl border border-red/40 px-3 text-[12px] font-medium text-red-light transition-colors hover:bg-red/12 disabled:opacity-50"
+                >
+                  {page.retry}
+                </button>
+              )}
             </div>
           )}
 
+          {audioError && (
+            <p role="alert" className="mb-4 rounded-card border border-amber/35 bg-amber/8 px-4 py-3 text-[13px] text-sub">
+              {translateError(audioError, t)}
+            </p>
+          )}
           {tab === "transcript" && ((liveLoadFailed && !hasTranscript) || translationLoadFailed) && (
             <p role="alert" className="mb-4 rounded-card border border-amber/35 bg-amber/8 px-4 py-3 text-[13px] text-sub">
               {[
@@ -1410,6 +1764,18 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                         </span>
                       )}
                     </span>
+                    <button
+                      onClick={() =>
+                        setSummaryEdit({ templateId: s.template_id, before: s.content, draft: s.content, saving: false })
+                      }
+                      disabled={processing || starting || generating !== null || !!editLock}
+                      title={editLock}
+                      aria-label={`${page.edit} ${templateLabel(s.template_id)}`}
+                      className="ml-auto mr-1 inline-flex shrink-0 items-center gap-1 text-[12px] text-dim transition-colors hover:text-sub disabled:opacity-50"
+                    >
+                      <PencilIcon size={13} />
+                      {page.edit}
+                    </button>
                     {generating === s.template_id ? (
                       <span className="inline-flex shrink-0 items-center gap-3">
                         <span role="status" className="inline-flex items-center gap-1.5 text-[12px] text-sub">
@@ -1431,10 +1797,10 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                         disabled={
                           !canSummarize ||
                           generating !== null ||
-                          lineEditing ||
+                          !!editLock ||
                           (templatesLoading && !isBuiltin(s.template_id))
                         }
-                        title={lineEditing ? t.detail.finishLineEdit : undefined}
+                        title={editLock}
                         aria-label={`${page.redo} ${templateLabel(s.template_id)}`}
                         className="inline-flex shrink-0 items-center gap-1 text-[12px] text-dim transition-colors hover:text-sub disabled:opacity-50"
                       >
@@ -1450,6 +1816,18 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                     )}
                   >
                     {(() => {
+                      if (summaryEdit?.templateId === s.template_id)
+                        return (
+                          <SummaryEditor
+                            label={`${page.edit} ${templateLabel(s.template_id)}`}
+                            draft={summaryEdit.draft}
+                            changed={summaryEdit.draft !== summaryEdit.before}
+                            saving={summaryEdit.saving}
+                            onDraft={typeSummary}
+                            onSave={() => void saveSummaryEdit()}
+                            onCancel={closeSummaryEdit}
+                          />
+                        );
                       const body = withoutLeadHeading(s.content, s.template_id);
                       // Render tasks as checkboxes (#222). Keep the original text if any
                       // continuation or + bullet would be lost.
@@ -1473,7 +1851,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                     })()}
                   </div>
                   {/* Append tasks for older minutes without a heading. */}
-                  {s.action_items.length > 0 && !splitTodoSection(withoutLeadHeading(s.content, s.template_id)) && (
+                  {summaryEdit?.templateId !== s.template_id && s.action_items.length > 0 && !splitTodoSection(withoutLeadHeading(s.content, s.template_id)) && (
                     <div className="mt-1">
                       <ActionItemRows
                         items={s.action_items}
@@ -1507,8 +1885,8 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                     ) : (
                       <button
                         onClick={() => void makeSummary("minutes")}
-                        disabled={generating !== null || lineEditing}
-                        title={lineEditing ? t.detail.finishLineEdit : undefined}
+                        disabled={generating !== null || !!editLock}
+                        title={editLock}
                         className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-ctl bg-brand px-4 text-[13px] font-semibold text-on-brand transition-[filter] hover:brightness-110 disabled:opacity-50"
                       >
                         <SparklesIcon size={14} />
@@ -1543,13 +1921,13 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                   ) : (
                     <MoreMenu
                       label={t.detail.createFromTemplate}
-                      disabled={generating !== null || lineEditing}
+                      disabled={generating !== null || !!editLock}
                       width={240}
                       items={freeCustoms.map((c) => ({
                         key: c.id,
                         label: c.name,
                         onSelect: () => void makeSummary(c.id),
-                        disabled: generating !== null || lineEditing,
+                        disabled: generating !== null || !!editLock,
                       }))}
                     >
                       <SparklesIcon size={14} />
@@ -1569,25 +1947,28 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                 </button>
               )}
             </div>
+          ) : tab === "note" ? (
+            <NoteTab key={id} recordingId={id} playMs={flowPlay.playMs} onSeek={seekMinutes} />
           ) : tab === "translations" && translationRows ? (
             <SavedTranslationRows rows={translationRows} />
           ) : hasTranscript ? (
             <>
               {searchOpen && (
-                <div className="sticky top-12 z-10 -mx-1 mb-2 flex items-center gap-2 rounded-ctl border border-border-2 bg-surface px-2.5 py-1.5 shadow-pop">
+                <div className="sticky top-12 z-10 -mx-1 mb-2 flex flex-wrap items-center gap-2 rounded-ctl border border-border-2 bg-surface px-2.5 py-1.5 shadow-pop">
                   <SearchIcon size={14} className="shrink-0 text-muted" />
                   <input
                     ref={searchInputRef}
                     value={query}
                     onChange={(e) => {
                       setQuery(e.target.value);
-                      setMatchPos(0);
+                      setShownMatch(null);
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") {
+                      const key = editorKey({ key: e.key, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode });
+                      if (key === "save") {
                         e.preventDefault();
                         moveMatch(e.shiftKey ? -1 : 1);
-                      } else if (e.key === "Escape") {
+                      } else if (key === "cancel") {
                         e.preventDefault();
                         closeSearch();
                       }
@@ -1597,7 +1978,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                     className="min-w-0 flex-1 bg-transparent text-[13px] text-ink placeholder:text-dim"
                   />
                   <span className="shrink-0 font-mono text-[11px] text-muted tnum" aria-live="polite">
-                    {q ? t.detail.find.count(matches.length ? Math.min(matchPos, matches.length - 1) + 1 : 0, matches.length) : ""}
+                    {query.trim() ? t.detail.find.count(matches.length ? matchPos + 1 : 0, matches.length) : ""}
                   </span>
                   <button
                     onClick={() => moveMatch(-1)}
@@ -1618,44 +1999,80 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                     ↓
                   </button>
                   <button
+                    onClick={() => setReplacement(replacement === null ? "" : null)}
+                    aria-expanded={replacement !== null}
+                    className="rounded-tag px-1.5 py-0.5 text-[12px] text-sub hover:bg-hover"
+                  >
+                    {t.detail.find.replace}
+                  </button>
+                  <button
                     onClick={closeSearch}
                     aria-label={t.common.close}
                     className="rounded-tag p-1 text-muted hover:bg-hover hover:text-ink"
                   >
                     <XIcon size={13} />
                   </button>
+                  {replacement !== null && (
+                    <ReplaceRow
+                      recordingId={id}
+                      segments={detail.transcript.segments}
+                      query={query}
+                      value={replacement}
+                      locked={processing || starting || generating ? t.detail.needsJobDone : editLock}
+                      onChange={setReplacement}
+                      onReplaced={(edits) => void offerTerms("search", (known) => replacedTerms(edits, query, replacement, known))}
+                      onClose={closeSearch}
+                    />
+                  )}
+                  {offer?.at === "search" && termOffer("w-full border-t border-line pt-1.5")}
                 </div>
+              )}
+              {cut && (
+                <PassageBar
+                  recordingId={id}
+                  passage={passage}
+                  complete={cut !== "empty" && cut.from !== cut.to}
+                  hasAudio={hasAudioFile}
+                  hasMinutes={summaries.length > 0}
+                  captionsGo={captionsGo}
+                  locked={processing || starting || generating ? t.detail.needsJobDone : (editLock ?? liveUnread)}
+                  onClose={closeCut}
+                />
               )}
               <TranscriptTranslationBar
                 translation={transcriptTranslation}
                 language={detail.transcript.language}
                 segments={detail.transcript.segments}
               />
+              {!cut && <SpeakingShare segments={detail.transcript.segments} speakers={detail.speakers} />}
               <TranscriptList
                 segments={detail.transcript.segments}
                 sides={isMeetingSource(rec.source_type)}
                 speakers={detail.speakers}
                 translate={transcriptTranslation.target ? transcriptTranslation.translationOf : undefined}
                 // Handle recordings without speaker separation.
-                onSpeakerClick={speakers.length > 0 && !processing && !generating ? openFix : undefined}
+                onSpeakerClick={speakers.length > 0 && !processing && !generating && !cut && !removing ? openFix : undefined}
                 activeIdx={activeIdx}
                 onSeek={audioSrc ? seekToSegment : undefined}
                 query={searchOpen ? query : ""}
                 currentMatchIdx={currentMatchIdx ?? outlinedIdx}
                 // Lock text and speaker edits during processing or generation.
                 edit={
-                  !processing && !generating && !starting
+                  !processing && !generating && !starting && !cut
                     ? {
-                        idx: editingIdx,
+                        // No line is -1, so every line is locked while minutes are corrected or lines are removed.
+                        idx: summaryEdit || removing ? -1 : (lineEdit?.idx ?? null),
                         draft: lineEdit?.draft ?? "",
                         saving: lineEdit?.saving ?? false,
-                        lockedTitle: t.detail.finishLineEdit,
+                        lockedTitle: editLock ?? "",
                         onEdit: openLine,
                         onDraft: setLineDraft,
                         onSave: saveSegmentText,
                       }
                     : undefined
                 }
+                pick={cut ? { chosen: pickedLines, onPick: pickLine } : undefined}
+                below={offer && offer.at !== "search" ? { idx: offer.at, content: termOffer("mt-2") } : undefined}
               />
             </>
           ) : draftRows ? (
@@ -1667,7 +2084,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                 <div className="mb-4 flex items-center justify-between gap-4 rounded-card border border-amber/35 bg-amber/8 px-4 py-3">
                   <span className="text-[13px] text-sub">{page.draftNote}</span>
                   <span className="flex shrink-0 items-center gap-4">
-                    {!isMeetingSource(rec.source_type) && diarizeChoice}
+                    {!isMeetingSource(rec.source_type) && !lacksAudio("transcribe") && diarizeChoice}
                     {transcribeButton}
                   </span>
                 </div>
@@ -1717,7 +2134,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
             <div className="flex flex-col items-center gap-3 py-16 text-center">
               <div className="text-[15px] font-semibold text-ink">{page.untranscribedTitle}</div>
               {transcribeButton}
-              {diarizeChoice}
+              {!lacksAudio("transcribe") && diarizeChoice}
             </div>
           ) : (
             <EmptyState title={t.detail.noTranscriptTitle} />
@@ -1794,6 +2211,8 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
             <AudioPlayer
               ref={playerRef}
               src={audioSrc}
+              recordingId={rec.id}
+              segments={detail.transcript.segments}
               fallbackDurationMs={rec.duration_ms}
               onTime={setPlayMs}
               onPlayingChange={setPlaying}
@@ -1819,9 +2238,9 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
         open={askOpen}
         onClose={() => setAskOpen(false)}
         title={title}
-        recordingId={id}
-        onSeek={seekMinutes}
+        about={{ recordingId: id, onSeek: seekMinutes }}
       />
+      <DeleteAudioDialog target={audioToDelete} onSettled={readAudio} onClose={() => setAudioToDelete(null)} />
       <ConfirmDialog
         open={confirmCancel}
         title={t.job.cancelConfirmTitle}

@@ -14,6 +14,7 @@
 //!   Let launchd KeepAlive start the new build.
 
 mod relay;
+mod turns;
 
 use std::{
     path::{Path, PathBuf},
@@ -58,8 +59,8 @@ struct GetMeetingArgs {
     /// recording_id of the target meeting (an id returned by search_meetings /
     /// list_recent_meetings).
     recording_id: String,
-    /// When true, also return the verbatim full transcript. Defaults to false because it can
-    /// be very long.
+    /// When true, also return the verbatim full transcript, one line per speaker turn (a very
+    /// long turn takes several lines). Defaults to false because it can be very long.
     #[serde(default)]
     include_transcript: bool,
 }
@@ -279,11 +280,11 @@ fn to_json(v: &impl Serialize) -> Result<String, ErrorData> {
 #[tool_router]
 impl MojirokuMcp {
     #[tool(
-        description = "Full-text search over locally stored meeting notes (matches transcript \
-                       body and title; works for Japanese and English content). Pass **short \
-                       keywords** that identify the meeting, not a natural-language question. \
-                       Multiple space-separated terms are OR-searched. Pass a hit's \
-                       recording_id to get_meeting for details."
+        description = "Full-text search over locally stored meeting notes (matches title, \
+                       transcript, names of speakers, minutes and other summaries; works for \
+                       Japanese and English content). Pass **short keywords** that identify the \
+                       meeting, not a natural-language question. Multiple space-separated terms \
+                       are OR-searched. Pass a hit's recording_id to get_meeting for details."
     )]
     fn search_meetings(
         &self,
@@ -293,25 +294,9 @@ impl MojirokuMcp {
         // union recording IDs here. UI searches still match one contiguous phrase.
         let store = self.store.get()?;
         let terms: Vec<&str> = query.split_whitespace().collect();
-        let hits = if terms.len() <= 1 {
-            store
-                .search_recordings(query.trim())
-                .map_err(|e| db_err("search", e))?
-        } else {
-            let mut seen = std::collections::HashSet::new();
-            let mut merged = Vec::new();
-            for term in terms {
-                let part = store
-                    .search_recordings(term)
-                    .map_err(|e| db_err("search", e))?;
-                for h in part {
-                    if seen.insert(h.recording.id.clone()) {
-                        merged.push(h);
-                    }
-                }
-            }
-            merged
-        };
+        let hits = store
+            .search_recordings_any(&terms)
+            .map_err(|e| db_err("search", e))?;
         let out: Vec<SearchHitOut> = hits
             .into_iter()
             .map(|h| SearchHitOut {
@@ -494,19 +479,20 @@ impl MojirokuMcp {
                     .collect(),
             })
             .collect();
-        // Prefix each line with the speaker's display name or saved label.
-        let lang = mojiroku_core::lang::Lang::from_code(
-            detail.transcript.language.as_deref().unwrap_or("ja"),
-        );
-        let transcript = include_transcript
-            .then(|| transcript_with_speaker_names(&detail.transcript, lang, &detail.speakers));
+        // Prefix each turn with the speaker's display name or saved label.
+        let language = detail.transcript.language.clone();
+        let lang = mojiroku_core::lang::Lang::from_code(language.as_deref().unwrap_or("ja"));
+        let transcript = include_transcript.then(|| {
+            let turns = turns::join_turns(detail.transcript);
+            transcript_with_speaker_names(&turns, lang, &detail.speakers)
+        });
 
         to_json(&MeetingOut {
             recording_id: detail.recording.id.clone(),
             title: title_of(&detail.recording),
             created_at: detail.recording.created_at.clone(),
             duration_minutes: detail.recording.duration_ms / 60_000,
-            language: detail.transcript.language.clone(),
+            language,
             speakers,
             summaries,
             transcript,

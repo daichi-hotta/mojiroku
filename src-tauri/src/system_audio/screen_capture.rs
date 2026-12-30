@@ -112,14 +112,18 @@ fn set_up_sound_again(
     std::thread::spawn(move || {
         let _done = done_tx;
         let began = Instant::now();
-        watch.lock().unwrap().repair_begins();
+        let before = {
+            let mut watch = watch.lock().unwrap();
+            watch.repair_begins();
+            watch.before_zeros()
+        };
         // Once the sound is off, do not give up turning it on before Stop.
         let repaired = switch_sound(&stream, false, OFF_TRIES, &stopping)
             && switch_sound(&stream, true, usize::MAX, &stopping);
         watch.lock().unwrap().repair_ended();
         if repaired {
             eprintln!(
-                "system audio: no or broken sound, set up again in {} ms",
+                "system audio: no or broken sound, set up again in {} ms, before it in 0.1/1/5/20 ms {before:.6?}",
                 began.elapsed().as_millis()
             );
         }

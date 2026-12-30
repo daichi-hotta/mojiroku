@@ -12,10 +12,11 @@ use std::sync::Arc;
 use mojiroku_core::store::{CaptionTrack, Job, SqliteStore, TITLE_JOB_KIND, TRANSLATE_JOB_KIND};
 use tauri::{AppHandle, Manager};
 
+use crate::commands::audio_storage::{track, Track};
 use crate::commands::transcription::{cached_summary_model_path, run_local_llm, TITLE_MAX_TOKENS};
 use crate::commands::{
-    acquire_heavy_job_permit, core_err, emit_job_update, heavy_job_busy, job_progress_callback,
-    resolve_models_dir, resolve_recordings_dir, translation_holds, try_acquire_heavy_job,
+    acquire_heavy_job_permit, core_err, emit_job_update, gives_way, heavy_job_busy,
+    job_progress_callback, resolve_models_dir, resolve_recordings_dir, try_acquire_heavy_job,
     JobUpdate,
 };
 
@@ -70,6 +71,7 @@ pub fn spawn_worker(app: AppHandle) {
             }
         }
 
+        let mut kept_as_wav = crate::smaller_tracks::Kept::default();
         loop {
             // Fetch one pending job. Release State borrows before awaiting.
             let next = {
@@ -88,9 +90,11 @@ pub fn spawn_worker(app: AppHandle) {
                 }
                 Ok(Some(job)) => run_one_job(&app, job).await,
                 Ok(None) => {
-                    // Sleep until wake() when empty. A stored permit prevents missed wakeups.
+                    // Save space, or sleep until wake() when there is nothing to save. A stored
+                    // permit prevents missed wakeups.
                     let queue = app.state::<JobQueue>();
-                    queue.notify.notified().await;
+                    crate::smaller_tracks::until(queue.notify.notified(), &app, &mut kept_as_wav)
+                        .await;
                 }
                 Err(e) => {
                     // Retry temporary database errors after a short delay.
@@ -155,8 +159,8 @@ async fn run_one_job(app: &AppHandle, job: Job) {
     if permit.is_some() {
         crate::live_translation::unload(app).await;
     }
-    // A dictation waits only for a translation, which gives way to it (ADR-0062, Issue #458).
-    let translating = (translation && permit.is_some()).then(translation_holds);
+    // A dictation waits only for work that gives way to it, such as a translation (ADR-0062, Issue #458).
+    let translating = (translation && permit.is_some()).then(gives_way);
 
     let mut result = if cancel.load(Ordering::Relaxed) {
         Err(JOB_CANCELED.to_string())
@@ -236,7 +240,7 @@ async fn run_one_job(app: &AppHandle, job: Job) {
 }
 
 /// Lifecycle updates omit progress counts.
-fn emit_lifecycle(
+pub(crate) fn emit_lifecycle(
     app: &AppHandle,
     job_id: &str,
     recording_id: &str,
@@ -416,11 +420,11 @@ fn enqueue_auto_title(app: &AppHandle, store: &SqliteStore, job: &Job) {
 /// Title generation failure must leave the recording usable (Issue #4).
 async fn run_title(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Result<(), String> {
     let id = &job.recording_id;
-    let transcript = {
+    let (transcript, was) = {
         let store = app.state::<SqliteStore>();
         match store.get_recording_detail(id).map_err(|e| e.to_string())? {
             Some(d) if mojiroku_core::summarize::should_auto_title(&d.recording, &d.transcript) => {
-                d.transcript
+                (d.transcript, d.recording.title)
             }
             _ => return Ok(()),
         }
@@ -455,16 +459,10 @@ async fn run_title(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Resul
     if cancel.load(Ordering::Relaxed) {
         return Err(JOB_CANCELED.to_string());
     }
-    let store = app.state::<SqliteStore>();
-    let still_default = store
-        .get_recording_detail(id)
-        .map_err(|e| e.to_string())?
-        .is_some_and(|d| mojiroku_core::summarize::is_default_title(d.recording.title.as_deref()));
-    if still_default {
-        store
-            .rename_recording(id, Some(&title))
-            .map_err(|e| e.to_string())?;
-    }
+    // Not saved when the user gave a title or removed lines meanwhile.
+    app.state::<SqliteStore>()
+        .save_made_title(id, &title, was.as_deref(), transcript.segments.len())
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -516,19 +514,12 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
     };
 
     // For meetings, use the system audio for the others, and the microphone for people in the same room.
-    let mic = rec_dir.join(format!("{id}-mic.wav"));
-    let mic = (source_type == SourceType::Live && mic.exists()).then_some(mic);
+    let mic = track(&rec_dir, &id, Track::Mic).filter(|_| source_type == SourceType::Live);
     let audio = match source_type {
         SourceType::Live | SourceType::System => {
-            let system = rec_dir.join(format!("{id}-system.wav"));
-            if !system.exists() {
-                return Err("error.job.no_pertrack".to_string());
-            }
-            system
+            track(&rec_dir, &id, Track::System).ok_or("error.job.no_pertrack")?
         }
-        SourceType::Mic | SourceType::File => {
-            find_primary_audio(&rec_dir, &id).ok_or_else(|| "error.job.no_audio".to_string())?
-        }
+        SourceType::Mic | SourceType::File => find_primary_audio(&rec_dir, &id)?,
     };
 
     let engine = mojiroku_core::models::select_diarization_engine(&job.params.diarization_model);
@@ -691,7 +682,7 @@ impl TranscribePlan {
     }
 }
 
-/// Choose tracks from source_type and available WAV files.
+/// Choose tracks from source_type and available files.
 fn resolve_transcribe_plan(
     rec_dir: &Path,
     id: &str,
@@ -701,29 +692,24 @@ fn resolve_transcribe_plan(
     use mojiroku_core::SourceType;
     match source_type {
         SourceType::Live => {
-            let mic = rec_dir.join(format!("{id}-mic.wav"));
-            let system = rec_dir.join(format!("{id}-system.wav"));
-            match (mic.exists(), system.exists()) {
-                (true, true) => Ok(TranscribePlan::DualTrack { mic, system }),
+            match (
+                track(rec_dir, id, Track::Mic),
+                track(rec_dir, id, Track::System),
+            ) {
+                (Some(mic), Some(system)) => Ok(TranscribePlan::DualTrack { mic, system }),
                 // System only. Transcribe and separate remote speakers.
-                (false, true) => Ok(TranscribePlan::Diarize(system)),
+                (None, Some(system)) => Ok(TranscribePlan::Diarize(system)),
                 // Mic only. Transcribe as one speaker.
-                (true, false) => Ok(TranscribePlan::SttOnly(mic)),
-                (false, false) => Err("error.job.no_pertrack".to_string()),
+                (Some(mic), None) => Ok(TranscribePlan::SttOnly(mic)),
+                (None, None) => Err("error.job.no_pertrack".to_string()),
             }
         }
         // Mic-free meetings use the remote-only path (Issue #347).
-        SourceType::System => {
-            let system = rec_dir.join(format!("{id}-system.wav"));
-            if system.exists() {
-                Ok(TranscribePlan::Diarize(system))
-            } else {
-                Err("error.job.no_pertrack".to_string())
-            }
-        }
+        SourceType::System => track(rec_dir, id, Track::System)
+            .map(TranscribePlan::Diarize)
+            .ok_or_else(|| "error.job.no_pertrack".to_string()),
         SourceType::Mic | SourceType::File => {
-            let path =
-                find_primary_audio(rec_dir, id).ok_or_else(|| "error.job.no_audio".to_string())?;
+            let path = find_primary_audio(rec_dir, id)?;
             if diarize {
                 Ok(TranscribePlan::Diarize(path))
             } else {
@@ -733,16 +719,13 @@ fn resolve_transcribe_plan(
     }
 }
 
-/// Find the primary audio file by recording ID.
-fn find_primary_audio(rec_dir: &Path, id: &str) -> Option<PathBuf> {
-    let entries = std::fs::read_dir(rec_dir).ok()?;
-    for entry in entries.flatten() {
-        let p = entry.path();
-        if p.file_stem().and_then(|s| s.to_str()) == Some(id) {
-            return Some(p);
-        }
-    }
-    None
+/// Find the primary audio file by recording ID. A folder that cannot be read is not a missing file.
+fn find_primary_audio(rec_dir: &Path, id: &str) -> Result<PathBuf, String> {
+    crate::commands::audio_storage::entries(rec_dir)?
+        .into_iter()
+        .map(|entry| entry.path())
+        .find(|p| p.file_stem().and_then(|s| s.to_str()) == Some(id))
+        .ok_or_else(|| "error.job.no_audio".to_string())
 }
 
 #[cfg(test)]
@@ -824,6 +807,16 @@ mod tests {
         match resolve_transcribe_plan(&dir, "r", SourceType::System, false) {
             Ok(TranscribePlan::Diarize(p)) => assert_eq!(p, dir.join("r-system.wav")),
             _ => panic!("expected speaker detection on the system track"),
+        }
+        // Tracks that were made smaller are found as well.
+        std::fs::rename(dir.join("r-system.wav"), dir.join("r-system.flac")).unwrap();
+        std::fs::write(dir.join("r-mic.flac"), b"").unwrap();
+        match resolve_transcribe_plan(&dir, "r", SourceType::Live, false) {
+            Ok(TranscribePlan::DualTrack { mic, system }) => assert_eq!(
+                (mic, system),
+                (dir.join("r-mic.flac"), dir.join("r-system.flac"))
+            ),
+            _ => panic!("expected both tracks"),
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

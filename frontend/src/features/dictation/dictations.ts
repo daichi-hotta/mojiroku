@@ -1,5 +1,6 @@
 // Pure parts of the dictation history (ADR-0072).
 import type { Dictation, Lang } from "@/lib/types";
+import { placesOf } from "@/lib/find";
 import { formatDay } from "@/lib/types";
 
 /** Neighbours of the same day under one heading. */
@@ -87,7 +88,14 @@ const CONTRACTION = /['’](?:m|ll|ve|d|re|t)$/i;
 /** Words that have a capital letter only for their place in the sentence. */
 const EVERYDAY = /^(?:an?|the|this|that|these|those|i|we|you|he|she|it|they|my|our|your|his|her|its|their|is|are|and|but|or|so|if|in|on|at|for|to|with|please|let|yes|no|not|what|when|where|who|why|how|there|here)$/i;
 const SENTENCE_START = /(?:^|\n|[.!?。！？]["'”’)」]*|["“])\s*$/;
+const HIRAGANA = /\p{Script=Hiragana}/u;
+const HONORIFIC = /(?<=[\p{Script=Han}\p{Script=Katakana}ー])(?:さん|くん|ちゃん)/gu;
+const JAPANESE = "[\\p{Script=Han}\\p{Script=Katakana}\\p{Script=Hiragana}ー、。「」『』（）！？・]";
+const JAPANESE_START = new RegExp(`^${JAPANESE}`, "u");
+const JAPANESE_END = new RegExp(`${JAPANESE}$`, "u");
 const TITLE = /\b(?:Dr|Mr|Mrs|Ms|Prof|St)\.\s*$/;
+/** Whether what follows this text starts a sentence. */
+const startsSentence = (above: string) => SENTENCE_START.test(above) && !TITLE.test(above);
 
 type Span = { start: number; end: number };
 
@@ -108,6 +116,35 @@ function newPart(run: Span, words: (Span & { isNew: boolean })[], text: string):
   while (belongs(parts[from - 1])) from--;
   while (belongs(parts[to + 1])) to++;
   return { start: parts[from].start, end: parts[to].end };
+}
+
+/** The new words after "Replace all" (#625). The typed text is judged in a sentence of its own, because a line can have
+ *  it inside a longer word. It stands at the start there if all lines have it at a start, where a capital says nothing.
+ *  One letter is only a part of a word, so there a line decides. */
+export function replacedTerms(edits: { before: string; after: string }[], words: string, typed: string, known: string[]): string[] {
+  if (typed.trim().length < 2) {
+    return edits.map((e) => newTerms(e.before, e.after, known)).find((terms) => terms.length > 0) ?? [];
+  }
+  const places = edits.flatMap(({ before }) => {
+    const found = placesOf(before, words);
+    // The line without the words that were replaced.
+    const rest = [...found, [before.length]].map(([start], i) => before.slice(found[i - 1]?.[1] ?? 0, start)).join(" ");
+    const isJapanese = HIRAGANA.test(rest.replace(HONORIFIC, "")) || !/\p{Script=Latin}/u.test(rest);
+    return found.map(([start, end]) => ({ above: before.slice(0, start), below: before.slice(end), isJapanese }));
+  });
+  // Next to Japanese, or a space away from it in a Japanese line. An English line can name 「田中さん」 too, so
+  // that is one with other hiragana or without other Latin words.
+  const inJapanese = ({ above, below, isJapanese }: (typeof places)[number]) => {
+    const near = (text: string) => (isJapanese ? text.trim() : text);
+    return JAPANESE_END.test(near(above)) || JAPANESE_START.test(near(below));
+  };
+  const japanese = EAST_ASIAN.test(typed) || places.some(inJapanese);
+  const atStart = places.length > 0 && places.every((p) => startsSentence(p.above));
+  const within = (text: string) =>
+    japanese
+      ? `これはいつも ${text.trim()} という名前でここにあります`
+      : `${atStart ? "" : "it was about "}${text.trim()} for the rest of the day and the week`;
+  return newTerms(within(words), within(typed), known);
 }
 
 /** The words that a correction by hand brought in and that Whisper could learn as terms. None if the
@@ -142,11 +179,10 @@ export function newTerms(before: string, after: string, known: string[]): string
       if (isInJapanese) return true;
       const text = after.slice(w.start, w.end);
       const above = after.slice(0, w.start);
-      const startsSentence = SENTENCE_START.test(above) && !TITLE.test(above);
       // The first word of a sentence always has a capital letter. The next one tells whether it is a name.
       const next = latin[i + 1];
       const isInName = !!next && /\p{Lu}/u.test(after.slice(next.start, next.end));
-      return /[\p{Lu}\p{N}]/u.test(startsSentence && !isInName ? text.slice(1) : text);
+      return /[\p{Lu}\p{N}]/u.test(startsSentence(above) && !isInName ? text.slice(1) : text);
     });
     names.forEach(add);
     latin = [];

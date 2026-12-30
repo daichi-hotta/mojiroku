@@ -20,12 +20,16 @@ import {
 } from "@/lib/tauri";
 import { useModelDownloads, startModelDownload, TRANSLATION_MODEL_FILE, LIVE_MODEL_FILE, VAD_MODEL_FILE, NEMOTRON_MODEL_FILE, SEGMENTATION_MODEL_FILE, type ModelDownload } from "@/lib/modelDownloads";
 import { shownSummaryModel } from "@/lib/summaryModel";
+import { useUnsavedText } from "@/lib/unsavedText";
 import { useSettingsPatch } from "@/lib/useSettingsPatch";
 import { deleteStoredModel, formatModelBytes, groupModelRows, listStoredModels, type ModelRow, type StoredModel } from "@/lib/modelStorage";
 import { Button, ConfirmDialog, Popover, StatusBadge, Toggle } from "@/components/ui";
 import { ChevronDownIcon } from "@/components/icons";
+import { AudioStorage } from "@/features/audioStorage/AudioStorage";
+import { BackupRow } from "@/features/backup/BackupRow";
 import { IntegrationsSection } from "@/features/integrations/IntegrationsView";
-import { SilentEvents } from "./components/SilentEvents";
+import { RecordKeys } from "./components/RecordKeys";
+import { SavedEvents } from "./components/SavedEvents";
 import { SummaryTemplates } from "./components/SummaryTemplates";
 import { Terms } from "./components/Terms";
 
@@ -129,7 +133,13 @@ function useSettings() {
 // General
 function GeneralSection({ visible }: { visible: boolean }) {
   const { t, lang, setLang } = useI18n();
-  const { cfg, patch } = useSettings();
+  const { cfg, patch: save } = useSettings();
+  const [saves, setSaves] = useState(0);
+  const patch: typeof save = (p, onSaved, undo) =>
+    save(p, () => {
+      setSaves((n) => n + 1);
+      onSaved?.();
+    }, undo);
   const { applyMeetingLanguage, navigate } = useApp();
   const [diarize, setDiarize] = useState(getDiarizePref);
   const [appVersion, setAppVersion] = useState("");
@@ -144,7 +154,7 @@ function GeneralSection({ visible }: { visible: boolean }) {
         <SelectRow
           title={t.settings.language.uiLabel}
           value={lang}
-          onChange={(v) => setLang(v as "ja" | "en")}
+          onChange={(v) => void setLang(v as "ja" | "en").then(() => setSaves((n) => n + 1))}
           options={[
             { value: "ja", label: t.settings.language.names.ja },
             { value: "en", label: t.settings.language.names.en },
@@ -196,9 +206,8 @@ function GeneralSection({ visible }: { visible: boolean }) {
           desc={t.settings.general.autoRecordPrompt.desc}
           checked={cfg?.auto_record_prompt ?? false}
           onChange={(v) => patch({ auto_record_prompt: v })}
-          last={isWindows}
         />
-        <SilentEvents visible={visible && (cfg?.auto_record_prompt ?? false)} />
+        <SavedEvents visible={visible} />
         {/* Calls that are not in the calendar (ADR-0081) */}
         {!isWindows && (
           <ToggleRow
@@ -206,22 +215,28 @@ function GeneralSection({ visible }: { visible: boolean }) {
             desc={t.settings.general.callRecordPrompt.desc}
             checked={cfg?.call_record_prompt ?? false}
             onChange={(v) => patch({ call_record_prompt: v })}
-            last
+          />
+        )}
+        {cfg && (
+          <RecordKeys
+            keys={cfg.record_shortcut}
+            visible={visible}
+            saves={saves}
+            // Keys that the system refuses must not stay in the list as if they worked.
+            onChange={(p) => patch(p, undefined, true)}
           />
         )}
       </SettingsCard>
 
       {/* The switch and the keys are on their own page (#485). */}
-      {!isWindows && (
-        <div className="mt-6">
-          <SettingsCard>
-            <div className="flex items-center gap-3 px-4 py-3">
-              <div className="min-w-0 flex-1 text-[13px] font-semibold text-ink">{t.settings.dictation.group}</div>
-              <Button size="sm" onClick={() => navigate({ view: "dictation" })}>{t.common.open}</Button>
-            </div>
-          </SettingsCard>
-        </div>
-      )}
+      <div className="mt-6">
+        <SettingsCard>
+          <div className="flex items-center gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1 text-[13px] font-semibold text-ink">{t.settings.dictation.group}</div>
+            <Button size="sm" onClick={() => navigate({ view: "dictation" })}>{t.common.open}</Button>
+          </div>
+        </SettingsCard>
+      </div>
 
       <GroupLabel>{t.settings.general.aboutGroup}</GroupLabel>
       <SettingsCard>
@@ -252,6 +267,7 @@ function ModelsSection({ visible }: { visible: boolean }) {
 
   // Clear plaintext API keys from state after saving.
   const [apiKey, setApiKey] = useState("");
+  useUnsavedText(apiKey.trim() !== "");
   const [keySaved, setKeySaved] = useState(false);
   const [keyBusy, setKeyBusy] = useState(false);
   const provider = cfg?.provider ?? "anthropic";
@@ -416,7 +432,6 @@ function ModelsSection({ visible }: { visible: boolean }) {
           onSelect={() => patch({ engine: "cloud" })}
           title={t.settings.engine.cloud.title}
           desc={t.settings.engine.cloud.desc}
-          last
         >
           {engine === "cloud" && (
             <div className="mt-3 flex flex-col gap-2.5">
@@ -482,6 +497,21 @@ function ModelsSection({ visible }: { visible: boolean }) {
             </div>
           )}
         </RadioRow>
+        {/* Only with the local AI: nothing is sent anywhere without a click (#603). */}
+        <ToggleRow
+          title={t.settings.autoMinutes.title}
+          desc={
+            engine !== "local"
+              ? t.settings.autoMinutes.localOnly
+              : cfg?.auto_minutes && shownSummary && !isDownloaded(shownSummary.file, shownSummary.downloaded)
+                ? t.settings.autoMinutes.needsModel
+                : undefined
+          }
+          checked={engine === "local" && (cfg?.auto_minutes ?? false)}
+          disabled={engine !== "local"}
+          onChange={(v) => patch({ auto_minutes: v })}
+          last
+        />
       </SettingsCard>
 
       <GroupLabel>{t.settings.models.translationGroup}</GroupLabel>
@@ -499,18 +529,19 @@ function ModelsSection({ visible }: { visible: boolean }) {
         </div>
       </SettingsCard>
 
-      <ModelStorage downloads={downloads} />
+      <ModelStorage downloads={downloads} visible={visible} />
       <SummaryTemplates visible={visible} />
     </section>
   );
 }
 
 // Local storage (#225)
-function ModelStorage({ downloads }: { downloads: Record<string, ModelDownload> }) {
+function ModelStorage({ downloads, visible }: { downloads: Record<string, ModelDownload>; visible: boolean }) {
   const { toast } = useApp();
   const { t } = useI18n();
   const [models, setModels] = useState<StoredModel[] | null>(null);
   const [confirm, setConfirm] = useState<ModelRow | null>(null);
+  // Reads the space of the audio again after recordings came back.
   const [busy, setBusy] = useState(false);
   // Refresh after downloads finish.
   const doneKey = Object.values(downloads)
@@ -522,8 +553,7 @@ function ModelStorage({ downloads }: { downloads: Record<string, ModelDownload> 
     void reload();
   }, [doneKey]);
 
-  if (!models) return null;
-  const rows = groupModelRows(models);
+  const rows = groupModelRows(models ?? []);
   const total = rows.reduce((sum, r) => sum + r.bytes, 0);
   const labels = t.settings.models.storage.labels;
   const nameOf = (row: ModelRow) => (row.label === "other" ? row.key : labels[row.label]);
@@ -549,7 +579,7 @@ function ModelStorage({ downloads }: { downloads: Record<string, ModelDownload> 
       <div className="relative rounded-card border border-border bg-surface">
         <div className="flex items-center gap-4 px-4 py-3">
           <div className="min-w-0 flex-1 text-[13px] font-semibold text-ink">
-            {t.settings.models.storage.total(formatModelBytes(total))}
+            {t.settings.models.storage.total(models ? formatModelBytes(total) : "–")}
           </div>
           {rows.length > 0 && (
             <Popover
@@ -607,6 +637,8 @@ function ModelStorage({ downloads }: { downloads: Record<string, ModelDownload> 
             </Popover>
           )}
         </div>
+        <AudioStorage visible={visible} />
+        <BackupRow />
       </div>
       <ConfirmDialog
         open={confirm !== null}
@@ -634,6 +666,8 @@ function PrivacySection() {
             <li>{t.settings.privacy.sendExport}</li>
             <li>{t.settings.privacy.sendAi}</li>
             <li>{t.settings.privacy.sendByok}</li>
+            <li>{t.settings.privacy.sendMcp}</li>
+            <li>{t.settings.privacy.sendFolder}</li>
           </ul>
         </div>
       </SettingsCard>
@@ -770,12 +804,14 @@ export function ToggleRow({
   title,
   desc,
   checked,
+  disabled,
   onChange,
   last,
 }: {
   title: string;
   desc?: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (next: boolean) => void;
   last?: boolean;
 }) {
@@ -785,7 +821,7 @@ export function ToggleRow({
         <div className="text-[13px] font-semibold text-ink">{title}</div>
         {desc && <div className="mt-0.5 text-[12px] text-muted">{desc}</div>}
       </div>
-      <Toggle checked={checked} onChange={onChange} label={title} />
+      <Toggle checked={checked} disabled={disabled} onChange={onChange} label={title} />
     </div>
   );
 }

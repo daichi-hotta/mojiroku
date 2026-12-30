@@ -7,7 +7,7 @@ use crate::summarize::names::{
 };
 
 /// Set or clear a speaker's name, and bring the saved minutes and to-dos in line (Issue #551).
-fn set_name(
+pub(super) fn set_name(
     tx: &Connection,
     recording_id: &str,
     speaker_id: &str,
@@ -207,6 +207,20 @@ pub(super) fn update_old_minutes(tx: &Connection) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The library people linked to a speaker of each recording, for the rows of the history. As many recordings as
+/// `list_library_speakers` counts.
+pub(super) fn all_people(conn: &Connection) -> Result<HashMap<String, Vec<String>>> {
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT recording_id, library_id FROM speaker_matches ORDER BY recording_id, library_id",
+    )?;
+    let mut people: HashMap<String, Vec<String>> = HashMap::new();
+    for row in stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))? {
+        let (recording, person) = row?;
+        people.entry(recording).or_default().push(person);
+    }
+    Ok(people)
 }
 
 impl SqliteStore {
@@ -697,6 +711,13 @@ mod tests {
         let (content, _, owner, stale) = minutes(&s);
         assert_eq!(content, "- 送る (担当: 相手2（営業）)");
         assert_eq!((owner.as_deref(), stale), (Some("相手2（営業）"), false));
+
+        // Cleared and given again, the name is not put into itself.
+        s.rename_speaker("r1", "S2", None).unwrap();
+        s.rename_speaker("r1", "S2", Some("相手2（営業）")).unwrap();
+        let (content, _, owner, _) = minutes(&s);
+        assert_eq!(content, "- 送る (担当: 相手2（営業）)");
+        assert_eq!(owner.as_deref(), Some("相手2（営業）"));
     }
 
     fn save_minutes(s: &SqliteStore, id: &str, content: &str, owner: &str) {

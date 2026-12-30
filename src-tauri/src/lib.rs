@@ -10,10 +10,6 @@ mod data_folder;
 #[cfg(not(target_os = "macos"))]
 #[path = "data_folder_windows.rs"]
 mod data_folder;
-#[cfg(target_os = "macos")]
-mod dictation;
-#[cfg(not(target_os = "macos"))]
-#[path = "dictation_windows.rs"]
 mod dictation;
 #[cfg_attr(not(windows), allow(dead_code))] // only Windows starts it
 mod first_use;
@@ -32,6 +28,8 @@ mod saving;
 mod scheduler;
 mod secrets;
 mod settings;
+mod shortcuts;
+mod smaller_tracks;
 mod system_audio;
 mod transcript_translation;
 mod translation_history;
@@ -45,11 +43,11 @@ use tauri::Manager;
 /// Skip update checks only for CI app runs.
 const NO_UPDATE_CHECK: &str = "MOJIROKU_NO_UPDATE_CHECK";
 
-#[cfg(target_os = "macos")]
 fn set_up_dictation(app: &tauri::App) {
     app.manage(dictation::DictationState::default());
     app.manage(dictation::history::AgainCancels::default());
     dictation::setup(app.handle());
+    #[cfg(target_os = "macos")]
     if let Some(data) = app.try_state::<data_folder::DataFolder>() {
         if data.move_open {
             // For the other permissions too, whose dialogs come from macOS.
@@ -110,12 +108,9 @@ pub fn run() {
         // asks nobody for a new version there.
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
-    // Hold a shortcut to dictate into other apps (ADR-0065).
-    #[cfg(target_os = "macos")]
-    {
-        builder = builder.plugin(dictation::shortcut_plugin());
-    }
     builder
+        // Keys that work in other apps: to dictate (ADR-0065), and to start and stop a recording.
+        .plugin(shortcuts::plugin())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
@@ -148,28 +143,36 @@ pub fn run() {
             app.manage(model_downloads::ModelReservations::default());
             app.manage(commands::transcription::SummarizeCancels::default());
             app.manage(commands::ask::AskCancels::default());
-            // Start persistent background processing (ADR-0024).
-            app.manage(jobs::JobQueue::new());
-            jobs::spawn_worker(app.handle().clone());
+            app.manage(commands::backup::BackupState::default());
+            let _ = std::fs::remove_dir_all(data_dir.join(commands::backup::SCRATCH_DIR));
             // Allow detail playback through convertFileSrc and the asset protocol.
             let rec_dir = data_dir.join("recordings");
             std::fs::create_dir_all(&rec_dir)?;
             app.asset_protocol_scope()
                 .allow_directory(&rec_dir, false)?;
             // Clean up temporary recording files left by crashes (ADR-0023).
-            for folder in [commands::recording::SPOOL_DIR, ".spool"] {
+            for folder in [
+                commands::recording::SPOOL_DIR,
+                ".spool",
+                mojiroku_core::backup::INCOMING,
+            ] {
                 let _ = std::fs::remove_dir_all(rec_dir.join(folder));
             }
+            commands::audio_storage::remove_unfinished(&rec_dir);
+            // Start persistent background processing (ADR-0024). It writes files like the ones removed above.
+            app.manage(jobs::JobQueue::new());
+            jobs::spawn_worker(app.handle().clone());
             // Keep the app in the menu bar for meeting prompts (ADR-0026).
-            tray::setup_tray(app.handle())?;
+            let settings = commands::load_settings(app.handle()).unwrap_or_default();
+            let lang = mojiroku_core::lang::Lang::from_code(settings.effective_language());
+            tray::setup_tray(app.handle(), lang)?;
             // Schedule prompts at calendar event start times (ADR-0026).
             app.manage(scheduler::SchedulerState::new());
             scheduler::spawn(app.handle().clone());
             calls::spawn(app.handle().clone());
-            #[cfg(windows)]
             first_use::spawn(app.handle().clone());
-            #[cfg(target_os = "macos")]
             set_up_dictation(app);
+            shortcuts::setup(app.handle(), &settings);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -188,6 +191,7 @@ pub fn run() {
             commands::transcription::transcribe_file,
             commands::transcription::summarize,
             commands::transcription::cancel_summarize,
+            commands::transcription::edit_summary,
             commands::transcription::restore_previous_summary,
             commands::transcription::set_action_item_done,
             commands::transcription::list_open_action_items,
@@ -195,6 +199,7 @@ pub fn run() {
             commands::transcription::source_line,
             commands::transcription::generate_title,
             commands::ask::ask_recording,
+            commands::ask::ask_meetings,
             commands::ask::cancel_ask,
             commands::transcription::summary_model_info,
             commands::transcription::transcription_model_info,
@@ -203,14 +208,20 @@ pub fn run() {
             commands::history::list_recording_rows,
             commands::recording::cancel_mic_recording,
             commands::recording::recording_levels,
+            commands::recording::pause_recording,
+            commands::recording::recording_position,
             commands::history::search_recordings,
             commands::history::get_recording,
             commands::history::delete_recording,
+            commands::audio_storage::list_recording_audio,
+            commands::audio_storage::delete_recording_audio,
             commands::history::rename_recording,
             commands::history::update_segment_text,
+            commands::history::update_segment_texts,
             commands::speaker::rename_speaker,
             commands::speaker::set_segment_speaker,
             commands::speaker::set_segment_new_speaker,
+            commands::speaker::merge_speakers,
             commands::speaker::list_speaker_library,
             commands::speaker::add_speaker_to_library,
             commands::speaker::rename_speaker_library,
@@ -232,6 +243,11 @@ pub fn run() {
             commands::recording::meeting_language,
             commands::recording::get_participants,
             commands::recording::set_participants,
+            commands::recording::get_tags,
+            commands::recording::set_tag,
+            commands::recording::list_tags,
+            commands::recording::get_recording_note,
+            commands::recording::set_recording_note,
             commands::jobs::transcribe_recording,
             commands::jobs::diarize_recording,
             commands::jobs::translate_recording,
@@ -239,15 +255,34 @@ pub fn run() {
             commands::jobs::list_jobs,
             commands::jobs::cancel_job,
             commands::settings::get_settings,
+            tray::set_tray_recording,
             commands::settings::set_settings,
+            commands::settings::change_terms,
+            commands::settings::ask_for_keys,
+            commands::settings::record_shortcut_works,
             commands::settings::set_secret,
             commands::settings::delete_secret,
             commands::settings::has_secret,
             commands::settings::export_text_file,
+            commands::backup::make_backup,
+            commands::backup::open_backup,
+            commands::backup::restore_backup,
+            commands::backup::close_backup,
+            commands::backup::stop_backup,
+            commands::minutes_folder::choose_minutes_folder,
+            commands::minutes_folder::forget_minutes_folder,
+            commands::minutes_folder::owe_minutes_file,
+            commands::minutes_folder::owed_minutes_files,
+            commands::minutes_folder::save_minutes_file,
+            commands::passage::remove_passage,
+            commands::settings::export_docx,
             dictation::dictation_status,
             dictation::request_dictation_access,
+            #[cfg(target_os = "macos")]
             dictation::guide::access_guide,
+            #[cfg(target_os = "macos")]
             dictation::guide::close_access_guide,
+            #[cfg(target_os = "macos")]
             dictation::guide::return_to_system_settings,
             dictation::history::list_dictations,
             dictation::history::count_dictations,
@@ -273,18 +308,20 @@ pub fn run() {
             scheduler::clear_pending_meeting,
             scheduler::resolve_current_event,
             scheduler::remember_event_choice,
-            scheduler::list_silent_events,
-            scheduler::ask_about_event
+            scheduler::list_event_choices,
+            scheduler::forget_event_choice
         ])
         .build(context)
         .expect("error while running tauri application")
-        .run(|_app_handle, event| match event {
+        .run(|app_handle, event| match event {
             // Handle macOS reactivation such as clicking the Dock icon.
             #[cfg(target_os = "macos")]
-            tauri::RunEvent::Reopen { .. } => tray::show_main(_app_handle),
+            tauri::RunEvent::Reopen { .. } => tray::show_main(app_handle),
             // Every way to quit or restart comes through here.
             tauri::RunEvent::Exit => {
+                app_handle.state::<commands::backup::BackupState>().stop();
                 saving::wait();
+                first_use::cut_off(app_handle);
                 #[cfg(target_os = "macos")]
                 quit::skip_cleanup();
             }

@@ -14,7 +14,7 @@ import {
 import type { Dictation } from "@/lib/types";
 import { cx } from "@/lib/cx";
 import { SearchIcon, SettingsIcon, XIcon } from "@/components/icons";
-import { Button, ConfirmDialog, Drawer, IconButton, Toggle } from "@/components/ui";
+import { Button, ConfirmDialog, DialogTitle, Drawer, IconButton, Toggle } from "@/components/ui";
 import { DictationRow } from "./DictationRow";
 import { byDay, withFirstPage, withOpen } from "./dictations";
 import { DictationSettings, keyOptions } from "./DictationSettings";
@@ -127,14 +127,17 @@ export function DictationView() {
   );
 
   // In place of the guide, so that nothing below it is lost.
-  const isFirstTry = ready && justAllowed;
+  // It comes together with the end of the settings, because behind them its field could not take the focus.
+  const [showsTry, setShowsTry] = useState(justAllowed);
+  const isFirstTry = ready && justAllowed && showsTry;
   useEffect(() => {
     if (justAllowed) setShowsSettings(false);
+    setShowsTry(justAllowed);
   }, [justAllowed]);
 
   // The text spoken into the box is the first entry of the history. The box stays, or the text would
   // disappear in front of the user.
-  const isEmpty = shown !== null && count === 0 && ready && !isFirstTry;
+  const isEmpty = shown !== null && count === 0 && ready && !justAllowed;
   const [hasTryBox, setHasTryBox] = useState(false);
   useEffect(() => {
     if (isEmpty) setHasTryBox(true);
@@ -290,7 +293,7 @@ export function DictationView() {
       {/* Escape closes the question first and the settings after it. */}
       <Drawer open={showsSettings} onClose={() => question === null && setShowsSettings(false)}>
         <div className="flex items-center justify-between border-b border-line px-5 py-4">
-          <h2 className="text-[15px] font-bold text-ink">{td.settingsTitle}</h2>
+          <DialogTitle>{td.settingsTitle}</DialogTitle>
           <IconButton label={t.common.close} onClick={() => setShowsSettings(false)}><XIcon size={16} /></IconButton>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">{settings}</div>

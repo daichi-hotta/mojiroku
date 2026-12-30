@@ -1,14 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { askRecording } from "@/lib/tauri";
+import { askMeetings, askRecording } from "@/lib/tauri";
 import type { AskAnswer, Progress } from "@/lib/types";
 import {
   MAX_QUESTION_CHARS,
   ask,
+  askAbout,
   askProgressOf,
   asksOf,
   clampQuestion,
   clearStoppedAsk,
+  forgetAnswers,
+  forgetDeletions,
+  forgetRecording,
   isAsking,
+  lastAsked,
+  meetingsKey,
   stoppedAskOf,
   subscribeAsks,
 } from "./asks";
@@ -20,6 +26,7 @@ vi.mock("@/lib/tauri", () => ({
   askRecording: vi.fn(
     (recordingId: string) => new Promise((resolve, reject) => pending.set(recordingId, { resolve, reject })),
   ),
+  askMeetings: vi.fn(() => new Promise((resolve, reject) => pending.set("meetings", { resolve, reject }))),
   isAskCancelled: (e: unknown) => String(e) === "ask.cancelled",
   onAskProgress: (h: (p: Progress) => void) => {
     progressHandlers.push(h);
@@ -62,6 +69,23 @@ describe("asks", () => {
     await first;
     off();
     expect(isAsking("rec-c")).toBe(false);
+  });
+
+  it("forgets the answers after a passage was removed, also one that is on its way", async () => {
+    const first = ask("rec-cut", "first");
+    pending.get("rec-cut")!.resolve(ANSWER);
+    await first;
+    const second = ask("rec-cut", "second");
+    forgetAnswers("rec-cut");
+    expect(asksOf("rec-cut")).toMatchObject([{ question: "second", state: "running" }]);
+    pending.get("rec-cut")!.resolve(ANSWER);
+    await second;
+    expect(asksOf("rec-cut")).toEqual([]);
+    expect(stoppedAskOf("rec-cut")).toBe("second");
+    const third = ask("rec-cut", "third");
+    pending.get("rec-cut")!.resolve(ANSWER);
+    await third;
+    expect(asksOf("rec-cut")).toMatchObject([{ question: "third", state: "answered" }]);
   });
 
   it("keeps a failure as text", async () => {
@@ -127,5 +151,60 @@ describe("asks", () => {
     pending.get("rec-h")!.resolve(ANSWER);
     await next;
     expect(stoppedAskOf("rec-h")).toBeNull();
+  });
+
+  it("keeps a question about several apart from those of each, and forgets it with a passage of one", async () => {
+    const meetings = ["rec-m", "rec-n"].map((recording_id) => ({ recording_id, day: "2026-11-05", title: "Sync", imported: false }));
+    const key = meetingsKey(meetings);
+    expect(meetingsKey(meetings.slice(0, 1))).not.toBe("rec-m");
+    const asked = { meetings, without: 1 };
+    const first = askAbout(asked, "when?");
+    expect(lastAsked()).toBe(asked);
+    expect(asksOf("rec-m")).toEqual([]);
+    pending.get("meetings")!.resolve(ANSWER);
+    await first;
+    expect(asksOf(key)).toMatchObject([{ state: "answered" }]);
+    forgetAnswers("rec-other");
+    expect(asksOf(key)).toHaveLength(1);
+    // One on its way can quote the passage too.
+    const second = askAbout(asked, "who?");
+    forgetAnswers("rec-n");
+    pending.get("meetings")!.resolve(ANSWER);
+    await second;
+    expect(asksOf(key)).toEqual([]);
+    clearStoppedAsk(key);
+    expect(lastAsked()).toBeNull();
+    expect(askMeetings).toHaveBeenCalledTimes(2);
+  });
+
+  it("leads back to the question before when the last one is stopped, and to none about a deleted recording", async () => {
+    const set = (id: string) => ({ meetings: [{ recording_id: id, day: "2026-11-05", title: "Sync", imported: false }], without: 0 });
+    const [before, after] = [set("rec-x"), set("rec-y")];
+    const first = askAbout(before, "when?");
+    pending.get("meetings")!.resolve(ANSWER);
+    await first;
+    const second = askAbout(after, "who?");
+    expect(lastAsked()).toBe(after);
+    pending.get("meetings")!.reject("ask.cancelled");
+    await second;
+    expect(lastAsked()).toBe(after);
+    clearStoppedAsk(meetingsKey(after.meetings));
+    expect(lastAsked()).toBe(before);
+    // It is still running when its recording goes.
+    const third = askAbout(before, "why?");
+    forgetRecording("rec-x");
+    pending.get("meetings")!.reject("ask.cancelled");
+    await third;
+    expect(lastAsked()).toBeNull();
+    const fourth = askAbout(before, "again?");
+    expect(lastAsked()).toBeNull();
+    pending.get("meetings")!.reject("ask.cancelled");
+    await fourth;
+    // It came back from a backup.
+    forgetDeletions();
+    const fifth = askAbout(before, "again?");
+    expect(lastAsked()).toBe(before);
+    pending.get("meetings")!.reject("ask.cancelled");
+    await fifth;
   });
 });

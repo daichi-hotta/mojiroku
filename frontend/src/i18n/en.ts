@@ -1,5 +1,12 @@
 // UI dictionary (English). Must match the shape of ja.ts (`Dict`); tsc enforces it.
 import type { Dict } from "./ja";
+import type { MissingHere } from "@/lib/tauri";
+
+const count = (n: number, one: string) => (n === 0 ? [] : [`${n} ${one}${n === 1 ? "" : "s"}`]);
+const missingHere = ({ recordings = 0, terms, templates }: Pick<MissingHere, "terms" | "templates"> & { recordings?: number }) => {
+  const parts = [...count(recordings, "recording"), ...count(terms, "term"), ...count(templates, "summary template")];
+  return [parts.slice(0, -1).join(", "), ...parts.slice(-1)].filter(Boolean).join(" and ");
+};
 
 const en: Dict = {
   common: {
@@ -72,13 +79,20 @@ const en: Dict = {
     },
     file: {
       title: "Audio file",
-      desc: "Transcribe a file you already have",
+      desc: "Transcribe a recording or a video",
     },
     busyDesc: "Not available while a meeting is recording",
     upcoming: "Coming up",
     recordThisMeeting: "Record this meeting",
     todos: "To-dos",
     todosMore: (n: number) => `Show ${n} more`,
+    todoOwner: "Filter by person",
+    todosOfAll: "Everyone",
+    todosOfMe: "Me",
+    noTodosOfOne: "This person has no open to-dos.",
+    todosUnsure: (n: number) => `Show ${n} more without a clear owner`,
+    copyTodos: "Copy the to-dos",
+    todosCopied: "Copied the to-dos",
     recordOnly: {
       label: "Save audio only",
       title: "Save audio only (transcribe later)",
@@ -91,7 +105,10 @@ const en: Dict = {
     micBusy: "A recording is in progress. Stop it first, then try again",
     meetingBusy: "A meeting is being recorded. Stop it first, then try again",
     unsupportedFile: "Unsupported file type",
-    audioFilterName: "Audio files",
+    otherFilesSkipped: "Files of other types were not added",
+    filesAdded: (n: number) => (n === 1 ? "1 file added" : `${n} files added`),
+    moreFilesFailed: (n: number) => (n === 1 ? "1 more file could not be added" : `${n} more files could not be added`),
+    audioFilterName: "Audio and video files",
     dictationHint: {
       text: "Type into other apps by voice. Hold a key and speak.",
       open: "Have a look",
@@ -102,13 +119,16 @@ const en: Dict = {
 
   history: {
     title: "History",
-    searchPlaceholder: "Search titles and what was said",
+    searchPlaceholder: "Search titles, people, what was said, minutes and notes",
     clearSearch: "Clear search",
     filters: {
       all: "All",
       week: "This week",
       untranscribed: "Not transcribed",
     },
+    month: "Filter by month",
+    allMonths: "All months",
+    clearPerson: (name: string) => `Showing only recordings with ${name}. Click to show all`,
     count: (n: number) => (n === 1 ? "1 item" : `${n} items`),
     countMatch: (n: number) => (n === 1 ? "1 match" : `${n} matches`),
     empty: {
@@ -140,6 +160,42 @@ const en: Dict = {
     deleteConfirmTitle: "Delete this recording?",
     deleteConfirmBody: (title: string) =>
       `“${title}”, along with its transcript and summaries, will be deleted. This cannot be undone.`,
+    select: "Select",
+    selectAll: "Select all",
+    selectDone: "Done",
+    ask: {
+      open: "Ask",
+      again: "Back to the last question",
+      added: (day: string) => `added ${day}`,
+      title: "Ask about the selected recordings",
+      about: (n: number) => (n === 1 ? "1 recording" : `${n} recordings`),
+      note: "Answers are made on this Mac from the minutes or summaries, not from the transcripts. They can be wrong, so open the meetings behind an answer to check it.",
+      placeholder: "Ask about the selected recordings",
+      suggestions: ["What was decided?", "What changed since the earlier ones?", "What is still open?"],
+      sources: "Meetings behind this answer",
+      noSource: "No meeting could be shown for this answer. Check it in the minutes.",
+      leftOut: (n: number) => `There are many recordings, so the oldest ${n === 1 ? "one was" : `${n} were`} not read.`,
+      cut: "The minutes are long, so a part of them was not read. Select fewer recordings to have all of them read.",
+      withoutMinutes: (n: number) => (n === 1 ? "1 without minutes is not read." : `${n} without minutes are not read.`),
+    },
+    chosen: (n: number) => `${n} selected`,
+    deleteManyTitle: (n: number) => `Delete ${n} recordings?`,
+    deleteManyBody: (n: number) =>
+      `${n} recordings, along with their transcripts and summaries, will be deleted. This cannot be undone.`,
+    deleteLeft: (n: number, reason: string) =>
+      `${n === 1 ? "1 recording" : `${n} recordings`} could not be deleted. First reason: ${reason}`,
+    transcribeChosen: "Transcribe",
+    transcribeStarted: (n: number, left: number, reason: string) =>
+      (n === 0 ? "No transcription started." : `Transcription started for ${n === 1 ? "1 recording" : `${n} recordings`}.`) +
+      (left > 0 ? ` ${left} left out.` : "") +
+      (reason && ` First reason: ${reason}`),
+    saveChosen: "Save to folder",
+    savedChosen: (n: number, left: number, gone: number) =>
+      (n > 0 ? `The minutes of ${n === 1 ? "1 recording are" : `${n} recordings are`} in the folder.` : "No minutes were saved.") +
+      (left > 0 ? ` ${left} without minutes left out.` : "") +
+      (gone > 0 ? ` ${gone} already deleted.` : ""),
+    saveLeft: (n: number, reason: string) =>
+      `The minutes of ${n === 1 ? "1 recording" : `${n} recordings`} could not be saved. First reason: ${reason}`,
   },
 
   setup: {
@@ -257,6 +313,7 @@ const en: Dict = {
     emptyTitle: "No one here yet",
     emptyBody: "Name a speaker in a recording's detail view and they will appear here.",
     recordingCount: (n: number) => (n === 1 ? "1 recording" : `${n} recordings`),
+    showRecordings: (name: string) => `Show the recordings with ${name} in the history`,
     nameLabel: "Name",
     rename: "Rename",
     deleteTitle: "Delete this person?",
@@ -278,6 +335,10 @@ const en: Dict = {
     remaining: (min: number) => (min <= 1 ? "~1 min left" : `~${min} min left`),
     cancel: "Stop",
     transcribeCompletedNamed: (name: string) => `Transcription complete for "${name}"`,
+    minutesReadyNamed: (name: string) => `Minutes are ready for "${name}"`,
+    minutesReady: "Minutes are ready",
+    minutesFailedNamed: (name: string) => `Couldn't make the minutes for "${name}"`,
+    minutesFailed: "Couldn't make the minutes",
     diarizeCompletedNamed: (name: string) => `Speaker separation complete for "${name}"`,
     open: "Open",
     transcribeCompleted: "Transcription complete",
@@ -325,16 +386,32 @@ const en: Dict = {
   },
 
   recording: {
+    pause: "Pause",
+    resume: "Resume",
+    paused: "Paused",
+    pausedNote: "Paused. Nothing is recorded or transcribed until you resume.",
     title: "In-person recording",
     mic: "Microphone",
     draftFooter: "The live view is a draft. Saving rebuilds it.",
     silentWarning: "The microphone isn’t picking up any sound. Check that it isn’t muted and that the right input device is selected.",
     discarded: "Recording discarded",
+    started: "Recording started",
     saved: "Recording saved",
     stopAndSaveOnly: "Stop & save audio only",
   },
 
 
+  tags: {
+    label: "Tags",
+    add: "Add tags",
+    button: (names: string) => `Tags: ${names}`,
+    new: "New tag",
+    save: "Add",
+    more: (n: number) => `${n} more`,
+    takeOff: (name: string) => `Take off ${name}`,
+    left: (n: number, reason: string) =>
+      `Couldn't change the tags of ${n} ${n === 1 ? "recording" : "recordings"}. First reason: ${reason}`,
+  },
   participants: {
     label: "Participants",
     add: "Add a participant",
@@ -348,6 +425,20 @@ const en: Dict = {
     repeated: (name: string) => `${name} is already on the list`,
     notSaved: (names: string) => `Not saved as participants: ${names}`,
     button: (count: number) => (count === 0 ? "Add participants" : count === 1 ? "1 participant" : `${count} participants`),
+  },
+  // The user's own note to a recording (#644).
+  note: {
+    label: "Note",
+    placeholder: "Write down a thought or something to check later. It is saved only on this computer.",
+    saved: "Saved",
+    notSaved: "The note could not be saved",
+    readFailed: "The note could not be read",
+    full: "A note can have up to 20,000 characters",
+    addTime: "Add the time",
+    times: "Times in the note",
+    copy: "Copy the note",
+    copied: "Copied",
+    copyFailed: (e: string) => `Copying failed: ${e}`,
   },
   update: {
     newVersion: (version: string) => `New version ${version}`,
@@ -388,6 +479,8 @@ const en: Dict = {
       redoing: "Redoing…",
       creating: "Creating…",
       redone: (name: string) => `${name} redone`,
+      edit: "Edit",
+      edited: (name: string) => `${name} updated`,
       created: (name: string) => `${name} created`,
       undo: "Undo",
       undone: (name: string) => `${name} restored`,
@@ -428,6 +521,9 @@ const en: Dict = {
       notThisPerson: "Not this person",
       all: (n: number) => `Speakers (${n})`,
       more: (n: number) => `${n} more`,
+      joinTitle: (name: string) => `There are two speakers named ${name}. Are they the same person?`,
+      join: "Join them",
+      keepBoth: "Keep both",
     },
     templateNames: {
       minutes: "Minutes",
@@ -435,6 +531,7 @@ const en: Dict = {
       action_items: "To-dos",
     },
     regenerate: "Regenerate",
+    speakingShare: "Share of the speaking time",
     // The live transcript saved with a meeting (#154, ADR-0048).
     liveTranscript: {
       unfinished: "Unfinished at Stop",
@@ -449,6 +546,7 @@ const en: Dict = {
     summaryStale: "May be out of date",
     summaryStaleTitle: "The transcript or speakers were updated. Regenerating is recommended.",
     finishLineEdit: "Save or cancel the line you are editing first",
+    finishSummaryEdit: "Save or cancel the minutes you are editing first",
     createMinutes: "Create minutes",
     createFromTemplate: "Create from a template",
     customTemplate: "Custom",
@@ -458,6 +556,10 @@ const en: Dict = {
       count: (i: number, n: number) => `${i} / ${n}`,
       prev: "Previous match",
       next: "Next match",
+      replace: "Replace",
+      replaceWith: "Replace with",
+      replaceAll: "Replace all",
+      replaced: (n: number) => `Replaced in ${n} ${n === 1 ? "line" : "lines"}`,
     },
     ask: {
       open: "Ask",
@@ -485,6 +587,8 @@ const en: Dict = {
       rate: (r: number) => `Playback speed ${r}× (click to change)`,
       volume: "Volume",
       mute: "Mute",
+      skipQuiet: "Skip silence",
+      skipQuietHint: "Jumps to the next line where the transcript has nothing for 3 seconds or more",
     },
     templateModal: {
       titleFor: (what: string, custom?: boolean) => `Create ${custom ? what : what.toLowerCase()}`,
@@ -527,6 +631,7 @@ const en: Dict = {
       secDocument: "Document",
       fmtMarkdown: "Markdown",
       fmtText: "Text",
+      fmtWord: "Word",
       fmtSrt: "Subtitles",
       fmtPdf: "PDF (print)",
       pdfHint: "Choose \"Save as PDF\" in the print dialog",
@@ -552,12 +657,85 @@ const en: Dict = {
       notionFailed: (e: string) => `Failed to send to Notion: ${e}`,
       slackTitle: "Send to Slack",
       slackSub: "Sends the minutes and summaries (not the transcript)",
-      privacyFooter: "Data leaves this Mac only when you press AI, Notion or Slack",
+      privacyFooter: "From this menu, data leaves this Mac only when you press AI, Notion or Slack",
       slackSending: "Sending to Slack…",
       slackSent: "Sent to Slack",
       slackFailed: (e: string) => `Failed to send to Slack: ${e}`,
       connect: "Connect Notion or Slack",
     },
+  },
+
+  audioStorage: {
+    group: "Recording audio",
+    total: (size: string) => `Recording audio ${size}`,
+    tidy: "Clean up",
+    tidyLabel: "Clean up recording audio",
+    delete: "Delete only the audio",
+    deleteOf: (name: string) => `Delete only the audio of ${name}`,
+    confirmTitle: "Delete only the audio?",
+    confirmBody: (name: string, size: string) =>
+      `The transcript and minutes of "${name}" stay. You can no longer play it, transcribe it again or redetect its speakers. This cannot be undone. The audio is ${size}.`,
+    confirmBodyNoText: (name: string, size: string) =>
+      `"${name}" has no transcript yet, so nothing of it is left without its audio. This cannot be undone. The audio is ${size}.`,
+    deleted: (size: string) => `Deleted the audio (${size})`,
+  },
+
+  passage: {
+    start: "Remove a passage",
+    noFormat: "The audio of this recording has a format that cannot be changed in part",
+    chooseFirst: "Click the first line of what should go.",
+    chooseLast: "Click the last line to remove more.",
+    chooseAnew: "Click another line to choose anew.",
+    chosen: (range: string, n: number) => `${range} (${n === 1 ? "1 line" : `${n} lines`}).`,
+    pick: "Choose for removal",
+    remove: "Remove passage",
+    range: (start: string, end: string | null) => `${start} – ${end ?? "the end"}`,
+    confirmTitle: (n: number, hasAudio: boolean) => {
+      if (!hasAudio) return n === 1 ? "Remove 1 line?" : `Remove ${n} lines?`;
+      return n === 1 ? "Remove 1 line and its audio?" : `Remove ${n} lines and their audio?`;
+    },
+    confirmBody: ({ range, hasAudio, hasMinutes, captionsGo }: { range: string; hasAudio: boolean; hasMinutes: boolean; captionsGo?: "all" | "some" }) =>
+      (hasAudio ? `The audio of ${range} becomes silent. ` : `The transcript of ${range} is deleted. `) +
+      "This cannot be undone. " +
+      (captionsGo === "all" ? "All live captions and live translations of this recording go too, because they were saved without times. " : "") +
+      (captionsGo === "some" ? "Live captions and live translations that were saved without times go too. " : "") +
+      (hasMinutes ? "The minutes stay as they are, so make them again if they mention it. " : "") +
+      "Your note, the title, exported files and backups keep what they have.",
+    removed: (n: number, hasAudio: boolean) => {
+      if (!hasAudio) return n === 1 ? "Removed 1 line." : `Removed ${n} lines.`;
+      return n === 1 ? "Removed 1 line and its audio." : `Removed ${n} lines and their audio.`;
+    },
+  },
+
+  backup: {
+    title: "Backup",
+    desc: "Copies recordings, transcripts, minutes, notes, terms and summary templates to a folder. The dictation history and the other settings are not included.",
+    make: "Back up",
+    restore: "Restore",
+    withAudio: (size: string | null) => (size === null ? "Include the audio" : `Include the audio (${size})`),
+    note: "The voice profiles that tell speakers apart are included too. Anyone who can open the folder can read the backup. If a service such as iCloud Drive syncs the folder, it gets a copy too.",
+    choosePlace: "Choose a place",
+    preparing: "Preparing…",
+    copying: (percent: number) => `Copying ${percent}%`,
+    stop: "Stop",
+    stopped: "Stopped. Nothing was copied.",
+    made: (name: string) => `The backup is in the folder "${name}".`,
+    notAllIn: (reasons) => ` Not everything is in it. ${reasons}`,
+    noRecordingMissing: "All recordings in this backup are already in the app.",
+    leftOver: ({ termsLeft, templatesLeft, wordsDamaged, wordsIncomplete }) =>
+      (termsLeft + templatesLeft === 0
+        ? ""
+        : ` No room is left for ${missingHere({ terms: termsLeft, templates: templatesLeft })}. Delete some that you do not need, then restore again.`) +
+      (wordsDamaged ? " The terms and summary templates in the backup cannot be read, so they do not come back." : "") +
+      (wordsIncomplete ? " Some terms or summary templates could not be read when this backup was made, so they are not in it." : ""),
+    notAllBack: (reasons) => ` Not everything can be restored. ${reasons}`,
+    nothingMissing: "Everything in this backup is already in the app. Audio that was deleted on its own does not come back.",
+    confirmTitle: (m) => `Restore ${missingHere(m)}?`,
+    confirmBody: ({ recordings: n, withoutAudio }) =>
+      "This is in the backup but not in the app. What the app has now stays as it is." +
+      (withoutAudio === 0 ? "" : withoutAudio === n ? " This backup has no audio for the recordings." : ` ${withoutAudio} of the recordings have no audio in the backup.`),
+    confirm: "Restore",
+    restored: (m) => `Restored ${missingHere(m)}.`,
   },
 
   integrations: {
@@ -596,6 +774,17 @@ const en: Dict = {
       connectedToast: "Connected to Slack",
       connectFailed: (e: string) => `Failed to connect to Slack: ${e}`,
       disconnectedToast: "Slack disconnected",
+    },
+    folder: {
+      name: "Folder",
+      desc: "Saves the minutes with the transcript as Markdown each time you make them. Obsidian can open the files. Select earlier recordings in the history to save theirs.",
+      choose: "Choose a folder",
+      change: "Change",
+      changeCta: "Change the folder for minutes",
+      stop: "Stop",
+      stopCta: "Stop saving to the folder",
+      note: "The files stay when you delete a recording. A folder synced by iCloud or a similar service also sends them there.",
+      saveFailed: (e: string) => `Couldn't save the minutes to the folder: ${e}`,
     },
     claudeGroup: "Claude",
     claude: {
@@ -689,13 +878,19 @@ const en: Dict = {
       },
       terms: {
         group: "Terms",
-        note: "Names and words that transcription should write correctly. The list stays on this Mac.",
+        note: "Names and words that transcription should write correctly. The list is saved on this Mac and in backups that you make.",
         applies: "A change applies to recordings and files added after it.",
         long: "The list is long, so terms near the end may not be used",
         newTerm: "New term",
+        left: (terms: string[]) => `There is room for 100 terms, so these were not kept: ${terms.join(", ")}`,
         add: "Add",
         edit: (term: string) => `Edit ${term}`,
       },
+    },
+    autoMinutes: {
+      title: "Make minutes automatically after transcription",
+      localOnly: "Available with \"Make on this Mac\".",
+      needsModel: "Works once the AI is downloaded.",
     },
     engine: {
       local: { title: "Make on this Mac" },
@@ -713,10 +908,12 @@ const en: Dict = {
     },
     privacy: {
       storedHere: "Recordings, transcripts and minutes are stored on this Mac.",
-      sentWhen: "Content is sent to an outside service only when you do one of these:",
+      sentWhen: "Content goes to an outside service only in these cases:",
       sendExport: "Send to Notion or Slack",
       sendAi: "Open in ChatGPT or Claude",
       sendByok: "Make minutes with your own API key",
+      sendMcp: "An AI app you connected, such as Claude, reads your meetings",
+      sendFolder: "The folder for minutes or for a backup is one that iCloud Drive or a similar service syncs",
     },
     general: {
       languageGroup: "Language",
@@ -739,10 +936,17 @@ const en: Dict = {
         title: "Also ask about meetings outside the calendar",
         desc: "Asks whether to record when the Zoom or Teams app starts to use the microphone. It does not notice meetings in a browser. Needs macOS 14.2 or later.",
       },
-      silentEvents: {
-        title: "Events without a prompt",
-        askAgain: "Ask again",
-        askAgainFor: (title: string) => `Ask again for "${title}"`,
+      recordKeys: {
+        title: "Keys to start and stop a recording",
+        desc: "They work in any app: press them to start recording a meeting, and again to stop and save it.",
+        none: "None",
+        refused: "These keys could not be used, so they start no recording. Choose others.",
+      },
+      savedEvents: {
+        title: "Events with a saved choice",
+        choice: { online: "Online", in_person: "In person", silent: "No prompt" },
+        forget: "Forget",
+        forgetFor: (title: string) => `Forget the choice for "${title}"`,
       },
     },
     dictation: {
@@ -752,8 +956,14 @@ const en: Dict = {
       shortcut: "Keys to press",
       rightCommand: "Right ⌘",
       rightOption: "Right ⌥",
+      rightControl: "Right Ctrl",
+      rightAlt: "Right Alt",
       otherKeys: "Other keys…",
       sounds: "Play a sound at the start and the end",
+      lineBreaks: "Start a new line when I say “new line”",
+      lineBreaksDesc: "Pause a little before and after it. “New paragraph” leaves a line empty, and in Japanese it is 「改行」. In a terminal, a new line can run a command.",
+      paragraphs: "Split long text into paragraphs",
+      paragraphsDesc: "Pause for about two seconds after a sentence, and the next one starts a new paragraph after an empty line. Short text stays in one piece. In a terminal, a new line can run a command.",
       history: "Keep a history",
       historyDesc: "The text stays until you delete it, the audio for 3 days. Nothing is kept while you type a password.",
       deleteAll: "Delete the whole history…",
@@ -902,9 +1112,15 @@ const en: Dict = {
       "The meeting audio was almost silent (check that the permission is still granted and that neither side is muted)",
     "error.recording.not_found": "Recording not found",
     "error.recording.audio_missing": "This recording's audio file was not kept",
-    "error.recording.audio_write": "Couldn't write the audio file",
-    "error.recording.export_into_app_data": "Audio can't be exported into the app's data folder. Choose another place",
+    "error.recording.audio_busy": "This recording is being processed. You can delete its audio once the current processing ends",
+    "error.recording.audio_delete": "Some audio files could not be deleted. Please try again",
+    "error.recording.audio_read": "The folder with the saved audio could not be read",
+    "error.recording.audio_write": "Couldn't write the file",
+    "error.recording.export_into_app_data": "Files can't be exported into the app's data folder. Choose another place",
     "error.recording.unsupported_file": "Unsupported file type",
+    "error.recording.video_broken":
+      "Couldn't read the video. It may be cut off or damaged. Get the file again",
+    "error.recording.no_sound": "This video has no sound that mojiroku can read",
     "error.recording.not_a_file": "Only regular files can be imported (folders and similar items are not supported)",
     "error.system_audio.busy": "Already capturing system audio",
     "error.system_audio.permission":
@@ -923,6 +1139,7 @@ const en: Dict = {
     "error.ask.empty": "Enter a question",
     "error.ask.too_long": "A question can be up to 500 characters",
     "error.ask.no_transcript": "Transcribe this recording first. Questions are answered from the transcript",
+    "error.ask.no_minutes": "Make the minutes first. Questions are answered from the minutes",
     "error.ask.no_answer": "Couldn't create an answer. Rephrase the question and try again",
     "error.ask.sidecar_failed": "Answering the question locally failed",
     "error.title.changed": "The title was changed while generating, so the generated one was not used",
@@ -971,18 +1188,38 @@ const en: Dict = {
       "Couldn't verify the authorization response (stopped for safety — please try again)",
     "error.speaker.name_empty": "Name is empty",
     "error.speaker.unknown_for_recording": "That speaker does not exist in this recording",
+    "error.speaker.cannot_merge": "These two speakers cannot be joined.",
     "error.segment.not_found": "Could not find that line (try reopening the recording)",
     "error.segment.self_speaker": "Your own lines in a meeting stay with you",
     "error.segment.empty_text": "The line is empty",
+    "error.segment.changed": "The transcript has changed, so nothing was done.",
     "error.action_item.changed": "The minutes were made again, so this was not saved.",
+    "error.summary.changed": "Another change was saved first, so this was not saved.",
+    "error.summary.empty": "The text is empty, so it was not saved.",
+    "error.summary.busy": "Minutes or a summary are being made, so this was not saved. Save it again once they are done.",
+    "error.passage.audio": "The audio could not be silenced. Try again",
+    "error.passage.half": "Only part of the audio is silent now, and the lines are still there. Try again",
+    "error.passage.lines": "The audio is silent now, but the lines could not be deleted. Try again",
+    "error.passage.format": "The audio of this recording has a format that cannot be changed in part",
     "error.segment.busy": "This recording is being processed. You can edit the line once the current processing ends",
-    "error.dictation.not_on_windows": "Dictation is not available on Windows yet",
     "error.dictation.shortcut": "These keys could not be used. Choose others",
     "error.dictation.keys": "Choose a combination with ⌃, ⌥ or ⇧⌘, or a key such as F1",
     "error.dictation.history": "The history could not be opened. Open mojiroku again",
     "error.dictation.gone": "This text is no longer in the history",
     "error.dictation.audio_gone": "The audio is no longer there. It is deleted after 3 days",
+    "error.settings.save_failed": "The settings could not be saved (check the free disk space)",
+    "error.settings.read_failed": "The settings could not be read. The file may be damaged (settings.json)",
     "error.settings.dictionary_too_long": "Use up to 100 terms, each up to 50 characters",
+    "error.minutes_folder.none": "No folder is chosen for the minutes",
+    "error.minutes_folder.write": "The folder is missing or can't be written to",
+    "error.backup.write": "The copy could not be written. Check that the disk is connected and has enough space",
+    "error.backup.read": "The files could not be read",
+    "error.backup.unreadable": "This is no backup. Choose the folder that mojiroku made, such as \"mojiroku 2026-12-30\"",
+    "error.backup.newer": "This backup is from a newer version. Update mojiroku first",
+    "error.backup.busy": "Another backup is running",
+    "error.note.too_long": "A note can have up to 20,000 characters",
+    "error.tag.too_many": "A recording can have up to 10 tags",
+    "error.tag.too_long": "A tag can have up to 30 characters",
     "error.participant.too_many": "Add up to 30 participants",
     "error.participant.too_long": "Use up to 50 characters for each name",
     "error.participant.email": "Enter a name, not an email address",

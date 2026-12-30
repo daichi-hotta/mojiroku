@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { termsMayBeCut } from "./Terms";
+import { termsMayBeCut, withRestored } from "./Terms";
 
 describe("termsMayBeCut", () => {
   it("counts the UTF-8 bytes of the terms and the separators of the transcription language", () => {
@@ -13,5 +13,21 @@ describe("termsMayBeCut", () => {
     expect(termsMayBeCut(["あ".repeat(74)], "ja")).toBe(false);
     expect(termsMayBeCut(["あ".repeat(75)], "ja")).toBe(true);
     expect(termsMayBeCut([], "ja")).toBe(false);
+  });
+});
+
+describe("withRestored", () => {
+  const terms = (n: number, name = "t") => Array.from({ length: n }, (_, i) => `${name}${i}`);
+  it("keeps the terms on the screen and adds the others", () => {
+    expect(withRestored(["a", "b"], ["b", "c"])).toEqual({ terms: ["a", "b", "c"], left: [] });
+    // Whisper takes the terms from the top, so their order counts.
+    expect(withRestored(["a", "b"], ["a", "c"])).toEqual({ terms: ["a", "b", "c"], left: [] });
+  });
+  it("names the terms for which there is no room", () => {
+    expect(withRestored(terms(60), terms(40, "u"))).toMatchObject({ left: [] });
+    const { terms: kept, left } = withRestored(terms(52), terms(50, "u"));
+    expect(kept).toHaveLength(100);
+    expect(left).toEqual(["t50", "t51"]);
+    expect(withRestored(terms(100), terms(100))).toEqual({ terms: terms(100), left: [] });
   });
 });

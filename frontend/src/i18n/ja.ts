@@ -1,4 +1,8 @@
 // The Japanese dictionary defines the shape of all locales.
+import type { MissingHere } from "@/lib/tauri";
+
+const missingHere = ({ recordings = 0, terms, templates }: Pick<MissingHere, "terms" | "templates"> & { recordings?: number }) =>
+  [recordings && `録音${recordings}件`, terms && `用語${terms}件`, templates && `要約テンプレート${templates}件`].filter(Boolean).join("、");
 
 const ja = {
   common: {
@@ -70,13 +74,20 @@ const ja = {
     },
     file: {
       title: "音声ファイル",
-      desc: "録音済みのファイルを文字起こし",
+      desc: "録音や動画のファイルを文字起こし",
     },
     busyDesc: "会議の記録中は使えません",
     upcoming: "これからの予定",
     recordThisMeeting: "この会議を記録",
     todos: "やること",
     todosMore: (n: number) => `ほか ${n} 件を表示`,
+    todoOwner: "担当者で絞り込む",
+    todosOfAll: "全員",
+    todosOfMe: "自分",
+    noTodosOfOne: "この人の未完了のやることはありません。",
+    todosUnsure: (n: number) => `担当者がはっきりしない ${n} 件も表示`,
+    copyTodos: "やることをコピー",
+    todosCopied: "やることをコピーしました",
     recordOnly: {
       label: "音声だけ保存",
       title: "音声だけ保存（後から文字起こし）",
@@ -89,7 +100,10 @@ const ja = {
     micBusy: "録音中です。停止してからお試しください",
     meetingBusy: "会議を記録中です。停止してからお試しください",
     unsupportedFile: "対応していないファイル形式です",
-    audioFilterName: "音声ファイル",
+    otherFilesSkipped: "対応していないファイルは追加していません",
+    filesAdded: (n: number) => `${n}件のファイルを追加しました`,
+    moreFilesFailed: (n: number) => `ほか${n}件のファイルも追加できませんでした`,
+    audioFilterName: "音声・動画ファイル",
     dictationHint: {
       text: "声でほかのアプリに入力できます。キーを押しながら話すだけです。",
       open: "見てみる",
@@ -100,13 +114,16 @@ const ja = {
 
   history: {
     title: "履歴",
-    searchPlaceholder: "タイトルや話した内容で検索",
+    searchPlaceholder: "タイトル、名前、話した内容、議事録、メモで検索",
     clearSearch: "検索をクリア",
     filters: {
       all: "すべて",
       week: "今週",
       untranscribed: "未文字起こし",
     },
+    month: "月で絞り込む",
+    allMonths: "すべての月",
+    clearPerson: (name: string) => `${name} さんの録音だけを表示中。クリックすると解除します`,
     count: (n: number) => `${n}件`,
     countMatch: (n: number) => `${n}件 一致`,
     empty: {
@@ -138,6 +155,40 @@ const ja = {
     deleteConfirmTitle: "録音を削除しますか？",
     deleteConfirmBody: (title: string) =>
       `『${title}』と、その文字起こし・要約をすべて削除します。元に戻せません。`,
+    // Choosing several recordings (#637).
+    select: "選択",
+    selectAll: "すべて選択",
+    selectDone: "完了",
+    ask: {
+      open: "質問する",
+      again: "前の質問に戻る",
+      added: (day: string) => `${day} 取り込み`,
+      title: "選んだ録音に質問",
+      about: (n: number) => `${n}件の録音`,
+      note: "答えはこの Mac の中で作ります。読むのは議事録か要約だけで、文字起こしは読みません。間違えることもあるので、根拠の会議を開いて確かめてください。",
+      placeholder: "選んだ録音について質問する",
+      suggestions: ["決まったことは？", "前と変わったことは？", "まだ決まっていないことは？"],
+      sources: "根拠の会議",
+      noSource: "根拠になる会議を示せませんでした。議事録で確かめてください。",
+      leftOut: (n: number) => `録音が多いため、古い${n}件は読んでいません。`,
+      cut: "議事録が長いため、一部を読んでいません。録音を減らすと、すべて読みます。",
+      withoutMinutes: (n: number) => `議事録のない${n}件は読みません。`,
+    },
+    chosen: (n: number) => `${n}件を選択中`,
+    deleteManyTitle: (n: number) => `${n}件の録音を削除しますか？`,
+    deleteManyBody: (n: number) => `${n}件の録音と、その文字起こし・要約をすべて削除します。元に戻せません。`,
+    deleteLeft: (n: number, reason: string) => `${n}件を削除できませんでした。最初の理由：${reason}`,
+    transcribeChosen: "文字起こし",
+    transcribeStarted: (n: number, left: number, reason: string) =>
+      (n === 0 ? "文字起こしを始められませんでした。" : `${n}件の文字起こしを始めました。`) +
+      (left > 0 ? `${left}件は除きました。` : "") +
+      (reason && `最初の理由：${reason}`),
+    saveChosen: "フォルダに保存",
+    savedChosen: (n: number, left: number, gone: number) =>
+      (n > 0 ? `${n}件の議事録をフォルダに保存しました。` : "保存した議事録はありません。") +
+      (left > 0 ? `議事録のない${left}件は除きました。` : "") +
+      (gone > 0 ? `${gone}件は、すでに削除されていました。` : ""),
+    saveLeft: (n: number, reason: string) => `${n}件の議事録を保存できませんでした。最初の理由：${reason}`,
   },
 
   // Initial model setup (#112).
@@ -256,6 +307,7 @@ const ja = {
     emptyTitle: "まだだれもいません",
     emptyBody: "録音の詳細で話者に名前をつけると、ここに並びます。",
     recordingCount: (n: number) => `${n}件の録音`,
+    showRecordings: (name: string) => `${name} さんの録音を履歴で見る`,
     nameLabel: "名前",
     rename: "名前を変える",
     deleteTitle: "この人を削除しますか？",
@@ -277,6 +329,10 @@ const ja = {
     remaining: (min: number) => (min <= 1 ? "残り約1分" : `残り約${min}分`),
     cancel: "中断",
     transcribeCompletedNamed: (name: string) => `「${name}」の文字起こしが完了しました`,
+    minutesReadyNamed: (name: string) => `「${name}」の議事録ができました`,
+    minutesReady: "議事録ができました",
+    minutesFailedNamed: (name: string) => `「${name}」の議事録を作れませんでした`,
+    minutesFailed: "議事録を作れませんでした",
     diarizeCompletedNamed: (name: string) => `「${name}」の話者分離が完了しました`,
     open: "開く",
     transcribeCompleted: "文字起こしが完了しました",
@@ -320,16 +376,31 @@ const ja = {
   },
 
   recording: {
+    pause: "一時停止",
+    resume: "再開",
+    paused: "一時停止中",
+    pausedNote: "一時停止中です。再開するまで、音は録音にも文字起こしにも残りません。",
     title: "対面の録音",
     mic: "マイク",
     draftFooter: "ライブ表示は下書きです。保存すると作り直します。",
     silentWarning: "マイクの音を拾えていません。マイクがミュートされていないか、入力装置が正しいか確認してください。",
     discarded: "録音を破棄しました",
+    started: "録音を始めました",
     saved: "録音を保存しました",
     stopAndSaveOnly: "停止して音声だけ保存",
   },
 
 
+  tags: {
+    label: "タグ",
+    add: "タグを付ける",
+    button: (names: string) => `タグ: ${names}`,
+    new: "新しいタグ",
+    save: "追加",
+    more: (n: number) => `ほか ${n} 個`,
+    takeOff: (name: string) => `「${name}」を外す`,
+    left: (n: number, reason: string) => `${n}件の録音のタグを変えられませんでした。最初の理由：${reason}`,
+  },
   participants: {
     label: "参加者",
     add: "参加者を追加",
@@ -343,6 +414,20 @@ const ja = {
     repeated: (name: string) => `${name} はもう入っています`,
     notSaved: (names: string) => `参加者に入れませんでした: ${names}`,
     button: (count: number) => (count === 0 ? "参加者を追加" : `参加者 ${count}人`),
+  },
+  // The user's own note to a recording (#644).
+  note: {
+    label: "メモ",
+    placeholder: "気づいたことや、あとで確認することを書けます。このパソコンの中だけに保存します。",
+    saved: "保存しました",
+    notSaved: "メモを保存できませんでした",
+    readFailed: "メモを読めませんでした",
+    full: "メモは 20,000 文字までです",
+    addTime: "時刻を入れる",
+    times: "メモに入れた時刻",
+    copy: "メモをコピー",
+    copied: "コピーしました",
+    copyFailed: (e: string) => `コピーに失敗しました: ${e}`,
   },
   update: {
     newVersion: (version: string) => `新しいバージョン ${version}`,
@@ -383,6 +468,8 @@ const ja = {
       redoing: "作り直しています…",
       creating: "作成しています…",
       redone: (name: string) => `${name}を作り直しました`,
+      edit: "編集",
+      edited: (name: string) => `${name}を直しました`,
       created: (name: string) => `${name}を作成しました`,
       undo: "元に戻す",
       undone: (name: string) => `${name}を元に戻しました`,
@@ -423,6 +510,9 @@ const ja = {
       notThisPerson: "この人ではない",
       all: (n: number) => `話者（${n}人）`,
       more: (n: number) => `ほか ${n} 人`,
+      joinTitle: (name: string) => `「${name}」が2人います。同じ人ですか？`,
+      join: "1人にまとめる",
+      keepBoth: "別の人のまま",
     },
     // Template labels in recording details.
     templateNames: {
@@ -431,6 +521,7 @@ const ja = {
       action_items: "やること",
     } as Record<string, string>,
     regenerate: "再生成",
+    speakingShare: "話した時間の割合",
     // Live captions saved with meetings (#154).
     liveTranscript: {
       unfinished: "停止時に未確定",
@@ -446,6 +537,7 @@ const ja = {
     summaryStaleTitle: "文字起こしまたは話者が更新されました。作り直しをおすすめします。",
     // Block summaries and speaker separation during edits.
     finishLineEdit: "編集中の行を保存するか、キャンセルしてください",
+    finishSummaryEdit: "編集中の議事録を保存するか、キャンセルしてください",
     createMinutes: "議事録を作成",
     // Generate from a custom template (#324).
     createFromTemplate: "テンプレートから作成",
@@ -456,6 +548,10 @@ const ja = {
       count: (i: number, n: number) => `${i} / ${n}`,
       prev: "前の一致",
       next: "次の一致",
+      replace: "置き換え",
+      replaceWith: "置き換える文字",
+      replaceAll: "すべて置き換え",
+      replaced: (n: number) => `${n}行を置き換えました`,
     },
     ask: {
       open: "質問する",
@@ -483,6 +579,8 @@ const ja = {
       rate: (r: number) => `再生速度 ${r} 倍（押すと切り替え）`,
       volume: "音量",
       mute: "消音",
+      skipQuiet: "無音をとばす",
+      skipQuietHint: "文字起こしのない部分が 3 秒以上続くと、次の発言までとばします",
     },
     templateModal: {
       // Use the custom template name.
@@ -526,6 +624,7 @@ const ja = {
       secDocument: "文書",
       fmtMarkdown: "Markdown",
       fmtText: "テキスト",
+      fmtWord: "Word",
       fmtSrt: "字幕",
       fmtPdf: "PDF（印刷）",
       pdfHint: "印刷画面で「PDF として保存」",
@@ -552,12 +651,82 @@ const ja = {
       notionFailed: (e: string) => `Notion 送信に失敗: ${e}`,
       slackTitle: "Slack に送る",
       slackSub: "議事録・要約を送ります（文字起こしは送りません）",
-      privacyFooter: "外へ送るのは、AI・Notion・Slack を押したときだけです",
+      privacyFooter: "このメニューから外へ送られるのは、AI・Notion・Slack を押したときだけです",
       slackSending: "Slack に送信中…",
       slackSent: "Slack に送りました",
       slackFailed: (e: string) => `Slack 送信に失敗: ${e}`,
       connect: "Notion や Slack とつなぐ",
     },
+  },
+
+  /** Deleting only the audio of a recording, in Settings and in the recording (#626). */
+  audioStorage: {
+    group: "録音の音声",
+    total: (size: string) => `録音の音声 ${size}`,
+    tidy: "整理する",
+    tidyLabel: "録音の音声を整理する",
+    delete: "音声だけ削除",
+    deleteOf: (name: string) => `${name}の音声だけ削除`,
+    confirmTitle: "音声だけを削除しますか？",
+    confirmBody: (name: string, size: string) =>
+      `『${name}』の文字起こしと議事録は残ります。再生や、文字起こし・話者分離のやり直しはできなくなります。元に戻せません。音声の大きさは ${size} です。`,
+    confirmBodyNoText: (name: string, size: string) =>
+      `『${name}』はまだ文字起こしがないため、音声を削除すると内容が残りません。元に戻せません。音声の大きさは ${size} です。`,
+    deleted: (size: string) => `音声を削除しました（${size}）`,
+  },
+
+  // Part of a recording that is taken out (ADR-0095).
+  passage: {
+    start: "一部を消す",
+    noFormat: "この録音の音声は、一部だけを消せない形式です",
+    chooseFirst: "消したい部分の、最初の行をクリックしてください。",
+    chooseLast: "続きも消すときは、最後の行をクリックしてください。",
+    chooseAnew: "別の行をクリックすると、選び直せます。",
+    chosen: (range: string, n: number) => `${range}（${n}行）`,
+    pick: "消す行として選ぶ",
+    remove: "この部分を消す",
+    range: (start: string, end: string | null) => `${start} – ${end ?? "最後"}`,
+    confirmTitle: (n: number, hasAudio: boolean) => (hasAudio ? `${n}行と、その音声を消しますか？` : `${n}行を消しますか？`),
+    confirmBody: ({ range, hasAudio, hasMinutes, captionsGo }: { range: string; hasAudio: boolean; hasMinutes: boolean; captionsGo?: "all" | "some" }) =>
+      (hasAudio ? `${range} の音声は無音になります。元に戻せません。` : `${range} の文字起こしを消します。元に戻せません。`) +
+      (captionsGo === "all" ? "この録音のライブ字幕とライブ翻訳は時刻がわからないため、すべて消えます。" : "") +
+      (captionsGo === "some" ? "この録音のライブ字幕とライブ翻訳のうち、時刻がわからないものも消えます。" : "") +
+      (hasMinutes ? "議事録は変わらないので、消した話が入っているときは作り直してください。" : "") +
+      "メモ、タイトル、書き出したファイル、バックアップにあるものは消えません。",
+    removed: (n: number, hasAudio: boolean) => (hasAudio ? `${n}行と、その音声を消しました。` : `${n}行を消しました。`),
+  },
+
+  // Copies of the history in a folder of the user (ADR-0094).
+  backup: {
+    title: "バックアップ",
+    desc: "録音、文字起こし、議事録、メモ、用語、要約テンプレートをフォルダにコピーします。音声入力の履歴と、ほかの設定は含みません。",
+    make: "バックアップを作る",
+    restore: "バックアップから戻す",
+    withAudio: (size: string | null) => (size === null ? "音声も含める" : `音声も含める（${size}）`),
+    note: "話者を見分けるための声の特徴も含みます。フォルダを開ける人は、中身を読めます。iCloud Drive などで同期しているフォルダを選ぶと、そのサービスにもコピーが送られます。",
+    choosePlace: "保存先を選ぶ",
+    preparing: "準備しています…",
+    copying: (percent: number) => `コピー中 ${percent}%`,
+    stop: "中止",
+    stopped: "中止しました。コピーは残っていません。",
+    made: (name: string) => `バックアップをフォルダ「${name}」に作りました。`,
+    notAllIn: (reasons: string) => `入っていないものがあります。${reasons}`,
+    noRecordingMissing: "バックアップにある録音は、すべてアプリにあります。",
+    // What of the backup does not come back.
+    leftOver: ({ termsLeft, templatesLeft, wordsDamaged, wordsIncomplete }: Pick<MissingHere, "termsLeft" | "templatesLeft"> & { wordsDamaged?: boolean; wordsIncomplete?: boolean }) =>
+      (termsLeft + templatesLeft === 0
+        ? ""
+        : `${missingHere({ terms: termsLeft, templates: templatesLeft })}は、保存できる数を超えるため戻せません。不要なものを減らしてから、もう一度戻してください。`) +
+      (wordsDamaged ? "バックアップの用語と要約テンプレートは、ファイルを読めないため戻せません。" : "") +
+      (wordsIncomplete ? "用語か要約テンプレートの一部は、バックアップを作ったときに読めなかったため、入っていません。" : ""),
+    notAllBack: (reasons: string) => `戻せないものがあります。${reasons}`,
+    nothingMissing: "このバックアップの内容は、すべてアプリにあります。音声だけを削除した録音に、音声は戻せません。",
+    confirmTitle: (m: MissingHere) => `${missingHere(m)}を戻しますか？`,
+    confirmBody: ({ recordings: n, withoutAudio }: MissingHere) =>
+      "バックアップにあって、アプリにないものです。いまアプリにあるものは変わりません。" +
+      (withoutAudio === 0 ? "" : withoutAudio === n ? "このバックアップには、音声がありません。" : `録音のうち${withoutAudio}件は、バックアップに音声がありません。`),
+    confirm: "戻す",
+    restored: (m: Parameters<typeof missingHere>[0]) => `${missingHere(m)}を戻しました。`,
   },
 
   integrations: {
@@ -596,6 +765,17 @@ const ja = {
       connectedToast: "Slack と連携しました",
       connectFailed: (e: string) => `Slack 連携に失敗: ${e}`,
       disconnectedToast: "Slack の連携を解除しました",
+    },
+    folder: {
+      name: "フォルダ",
+      desc: "議事録を作るたびに、文字起こしと一緒に Markdown で保存します。Obsidian でも開けます。これまでの議事録は、履歴で録音を選んで保存できます。",
+      choose: "フォルダを選ぶ",
+      change: "変更",
+      changeCta: "議事録を保存するフォルダを変更",
+      stop: "やめる",
+      stopCta: "フォルダへの保存をやめる",
+      note: "録音を消しても、保存したファイルは残ります。iCloud などで同期しているフォルダでは、そのサービスにも送られます。",
+      saveFailed: (e: string) => `議事録をフォルダに保存できませんでした: ${e}`,
     },
     claudeGroup: "Claude",
     claude: {
@@ -689,13 +869,19 @@ const ja = {
       },
       terms: {
         group: "用語",
-        note: "文字起こしで正しく書いてほしい名前や言葉です。一覧はこの Mac に保存されます。",
+        note: "文字起こしで正しく書いてほしい名前や言葉です。一覧はこの Mac と、作ったバックアップに保存されます。",
         applies: "変更は、このあと追加する録音やファイルから使われます。",
         long: "語が多いため、下のほうの語は使われないことがあります",
         newTerm: "新しい用語",
+        left: (terms: string[]) => `用語は100個までのため、次の用語は残せませんでした：${terms.join("、")}`,
         add: "追加",
         edit: (term: string) => `${term}を編集`,
       },
+    },
+    autoMinutes: {
+      title: "文字起こしのあとに議事録を自動で作成する",
+      localOnly: "「この Mac で作る」を選んでいるときに使えます。",
+      needsModel: "AI をダウンロードすると作成できるようになります。",
     },
     engine: {
       local: { title: "この Mac で作る" },
@@ -713,10 +899,12 @@ const ja = {
     },
     privacy: {
       storedHere: "録音・文字起こし・議事録は、この Mac に保存されます。",
-      sentWhen: "次の操作をしたときだけ、内容が外部のサービスに送信されます。",
+      sentWhen: "次の場合にだけ、内容が外部のサービスに送られます。",
       sendExport: "Notion・Slack に送る",
       sendAi: "ChatGPT・Claude で開く",
       sendByok: "自分の API キーで議事録を作る",
+      sendMcp: "接続した Claude などの AI アプリが会議を読む",
+      sendFolder: "議事録やバックアップの保存先に、iCloud Drive などで同期しているフォルダを選んでいる",
     },
     general: {
       languageGroup: "言語",
@@ -739,10 +927,17 @@ const ja = {
         title: "予定にない会議でも知らせる",
         desc: "Zoom か Teams のアプリがマイクを使い始めると、録音するか聞きます。ブラウザの会議には気づけません。macOS 14.2 以降で使えます。",
       },
-      silentEvents: {
-        title: "聞かない予定",
-        askAgain: "また聞く",
-        askAgainFor: (title: string) => `「${title}」でまた聞く`,
+      recordKeys: {
+        title: "録音を始める・止めるキー",
+        desc: "ほかのアプリを使っているときでも、押すと会議の録音が始まり、もう一度押すと止まって保存されます。",
+        none: "なし",
+        refused: "このキーは使えないため、押しても録音は始まりません。ほかのキーを選んでください。",
+      },
+      savedEvents: {
+        title: "録音のしかたを覚えている予定",
+        choice: { online: "オンライン", in_person: "対面", silent: "聞かない" },
+        forget: "選択を消す",
+        forgetFor: (title: string) => `「${title}」の選択を消す`,
       },
     },
     dictation: {
@@ -752,8 +947,14 @@ const ja = {
       shortcut: "押すキー",
       rightCommand: "右 ⌘",
       rightOption: "右 ⌥",
+      rightControl: "右 Ctrl",
+      rightAlt: "右 Alt",
       otherKeys: "ほかのキー…",
       sounds: "開始と終了の音を鳴らす",
+      lineBreaks: "「改行」と言ったら行を変える",
+      lineBreaksDesc: "前後に少し間をあけて言ってください。英語では「new line」、1行あけるときは「new paragraph」です。ターミナルでは、改行でコマンドが実行されることがあります。",
+      paragraphs: "長い文章を段落に分ける",
+      paragraphsDesc: "文の終わりで2秒ほど間をあけると、1行あけて次の段落になります。短い文章は分けません。ターミナルでは、改行でコマンドが実行されることがあります。",
       history: "履歴を残す",
       historyDesc: "文章は消すまで、音声は3日残ります。パスワードの入力中は残しません。",
       deleteAll: "履歴をすべて消す…",
@@ -908,9 +1109,15 @@ const ja = {
       "会議の音声がほぼ無音でした（許可の失効や相手/自分のミュートを確認してください）",
     "error.recording.not_found": "録音が見つかりません",
     "error.recording.audio_missing": "この録音の音声ファイルは残っていません",
-    "error.recording.audio_write": "音声ファイルを書き出せませんでした",
+    "error.recording.audio_busy": "この録音は処理中です。いまの処理が終わってから音声を削除できます",
+    "error.recording.audio_delete": "音声ファイルの一部を削除できませんでした。もう一度お試しください",
+    "error.recording.audio_read": "音声の保存フォルダを確認できませんでした",
+    "error.recording.audio_write": "ファイルを書き出せませんでした",
     "error.recording.export_into_app_data": "アプリのデータフォルダには書き出せません。別の場所を選んでください",
     "error.recording.unsupported_file": "対応していないファイル形式です",
+    "error.recording.video_broken":
+      "動画を読み込めませんでした。途中で切れているか、壊れている可能性があります。ファイルをもう一度入手してください",
+    "error.recording.no_sound": "この動画には、取り込める音声がありません",
     "error.recording.not_a_file": "通常のファイルではないため取り込めません（フォルダなどは選べません）",
     "error.system_audio.busy": "すでにシステム音声をキャプチャ中です",
     "error.system_audio.permission":
@@ -929,6 +1136,7 @@ const ja = {
     "error.ask.empty": "質問を入力してください",
     "error.ask.too_long": "質問は 500 文字までです",
     "error.ask.no_transcript": "先に文字起こしを実行してください。質問は文字起こしから答えます",
+    "error.ask.no_minutes": "先に議事録を作成してください。質問は議事録から答えます",
     "error.ask.no_answer": "答えを作れませんでした。質問を変えてもう一度試してください",
     "error.ask.sidecar_failed": "ローカルでの質問への回答に失敗しました",
     "error.title.changed": "生成中にタイトルが変更されたため、生成したタイトルは使いませんでした",
@@ -977,18 +1185,38 @@ const ja = {
       "連携の応答を検証できませんでした（安全のため中断しました。もう一度お試しください）",
     "error.speaker.name_empty": "名前が空です",
     "error.speaker.unknown_for_recording": "この録音に存在しない話者です",
+    "error.speaker.cannot_merge": "この2人はまとめられません。",
     "error.segment.not_found": "対象の発言が見つかりません（画面を開き直してください）",
     "error.segment.self_speaker": "会議の自分の発言はほかの人に移せません",
     "error.segment.empty_text": "発言の本文が空です",
+    "error.segment.changed": "文字起こしが変わったため、変更できませんでした。",
     "error.action_item.changed": "議事録が作り直されたため、保存できませんでした。",
+    "error.summary.changed": "ほかの変更が先に保存されたため、保存できませんでした。",
+    "error.summary.empty": "本文が空のため、保存できませんでした。",
+    "error.summary.busy": "議事録や要約を作成しているため、保存できませんでした。作成が終わってから保存してください。",
+    "error.passage.audio": "音声を消せませんでした。もう一度試してください",
+    "error.passage.half": "音声の一部だけが無音になり、文字起こしの行は残っています。もう一度試してください",
+    "error.passage.lines": "音声は無音になりましたが、文字起こしの行を消せませんでした。もう一度試してください",
+    "error.passage.format": "この録音の音声は、一部だけを消せない形式です",
     "error.segment.busy": "この録音は処理中です。いまの処理が終わってから発言を直せます",
-    "error.dictation.not_on_windows": "音声入力は、まだ Windows では使えません",
     "error.dictation.shortcut": "このキーは使えませんでした。ほかのキーを選んでください",
     "error.dictation.keys": "⌃、⌥、⇧⌘ のどれかを含む組み合わせか、F1 などのキーを選んでください",
     "error.dictation.history": "履歴のファイルを開けませんでした。mojiroku を開き直してください",
     "error.dictation.gone": "この文章は、すでに履歴から消えています",
     "error.dictation.audio_gone": "音声は3日で消えるため、もう残っていません",
+    "error.settings.save_failed": "設定を保存できませんでした（ディスクの空き容量を確認してください）",
+    "error.settings.read_failed": "設定を読めません。ファイルが壊れている可能性があります（settings.json）",
     "error.settings.dictionary_too_long": "用語は 100 個まで、1 つ 50 文字までです",
+    "error.minutes_folder.none": "保存先のフォルダが選ばれていません",
+    "error.minutes_folder.write": "フォルダが見つからないか、書き込めません",
+    "error.backup.write": "コピーを書き込めませんでした。ディスクの接続と空き容量を確認してください",
+    "error.backup.read": "ファイルを読み取れませんでした",
+    "error.backup.unreadable": "バックアップではありません。「mojiroku 2026-12-30」のような、mojiroku が作ったフォルダを選んでください",
+    "error.backup.newer": "新しいバージョンのバックアップです。先に mojiroku を更新してください",
+    "error.backup.busy": "ほかのバックアップを処理しています",
+    "error.note.too_long": "メモは 20,000 文字までです",
+    "error.tag.too_many": "タグは 1 つの録音に 10 個まで付けられます",
+    "error.tag.too_long": "タグは 30 文字までです",
     "error.participant.too_many": "参加者は 30 人まで入れられます",
     "error.participant.too_long": "名前は 1 人 50 文字までです",
     "error.participant.email": "メールアドレスではなく名前を入れてください",

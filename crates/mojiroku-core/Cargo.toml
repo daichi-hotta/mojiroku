@@ -45,6 +45,8 @@ symphonia = { version = "0.5", default-features = false, features = [
     "pcm",
 ] }
 rubato = "0.16"
+# Keep the tracks of a meeting without loss in less space. Pure Rust.
+flacenc = { version = "0.5.1", default-features = false }
 
 # Download models, call cloud providers and fetch iCalendar feeds.
 ureq = { version = "2", features = ["json", "native-certs"] }
@@ -60,9 +62,9 @@ hound = "3.5.1"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 # NFKC for repeated participant names and for meeting words in event titles. Already in Cargo.lock through url/idna.
 icu_normalizer = { version = "2.2", default-features = false, features = ["compiled_data"] }
-
-[dev-dependencies]
-# Folders for the tests of the data folder move. Same version as mojiroku-mcp.
+# Pack Word files without compression, so no feature is needed. Already in Cargo.lock through the updater.
+zip = { version = "9.9", default-features = false }
+# A place for a backup while it is read, which goes away also after an error. Same version as mojiroku-mcp.
 tempfile = "3"
 
 # Read installed RAM through sysctl hw.memsize (Issue #30).

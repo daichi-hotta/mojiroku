@@ -25,6 +25,12 @@ export interface Route {
   id?: string;
   /** The `idx` of the transcript line to show in the details (#38). */
   line?: number;
+  /** Words to find in the transcript when the details open (#614). */
+  find?: string;
+  /** Open the note of the user, because only that has the words searched for (#644). */
+  note?: boolean;
+  /** Show only the recordings with this person of the speaker library in the history. */
+  person?: { id: string; name: string };
   /** Initial settings section. */
   section?: SettingsSection;
 }
@@ -35,6 +41,8 @@ export type ToastKind = "info" | "success" | "error";
 export interface ToastAction {
   label: string;
   onClick: () => void;
+  /** Stays until it is used or closed, for an action that has to wait for other work. */
+  keep?: boolean;
 }
 
 /**
@@ -56,10 +64,14 @@ export interface MeetingState {
   title: string | null;
   /** Save audio without transcription on stop. */
   recordOnly?: boolean;
+  /** The clock goes on, but silence takes the place of the sound (ADR-0091). */
+  paused?: boolean;
   /** Capture system audio without opening the mic. */
   withoutMic?: boolean;
   /** Who takes part, saved on stop (#481). */
   participants?: ParticipantList;
+  /** What the user writes during the recording, saved on stop (#644). */
+  note?: string;
   /** The guests of the calendar event it was started from, offered as participants (#523). */
   guests?: string[];
 }
@@ -91,11 +103,14 @@ export interface AppApi {
   route: Route;
   navigate: (route: Route) => void;
   /** Show toasts for two seconds or six with an action. */
-  toast: (message: string, kind?: ToastKind, action?: ToastAction) => void;
+  /** Returns what takes the message away, for one that stays. */
+  toast: (message: string, kind?: ToastKind, action?: ToastAction) => () => void;
   /** Refresh recents after recording changes. */
   refreshRecents: () => void;
   /** The running recording. */
   meeting: MeetingState;
+  /** What records or starts to at this moment, for work that goes on after its page was left. */
+  recordingNow: () => "mic" | "meeting" | null;
   /**
    * Record only the microphone and open the recording. Without a title, the calendar event in
    * progress names it. False if it did not start; the reason is shown.
@@ -115,6 +130,9 @@ export interface AppApi {
   meetingLanguage: TranslationTarget | null;
   /** Follows a language change of the running meeting, and moves the translation target off it. */
   applyMeetingLanguage: (language: TranslationTarget) => void;
+  /** The switch on Home that leaves the mic out. It goes back when Home is left. */
+  withoutMic: boolean;
+  setWithoutMic: (withoutMic: boolean) => void;
   /** Check permissions before capturing system and mic audio. */
   /** Use the supplied title when saving. */
   /** Only home sets withoutMic for system audio alone. */
@@ -129,6 +147,8 @@ export interface AppApi {
   /** Toggle audio-only mode for this meeting. */
   setMeetingRecordOnly: (recordOnly: boolean) => void;
   setMeetingParticipants: (participants: ParticipantList) => void;
+  setMeetingNote: (note: string) => void;
+  pauseMeeting: (paused: boolean) => Promise<void>;
   /** Discard accidental recordings without saving. */
   discardMeeting: () => Promise<void>;
 }

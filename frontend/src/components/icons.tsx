@@ -87,6 +87,13 @@ export const UsersIcon = (p: IconProps) => (
   </Svg>
 );
 
+export const TagIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3 3h8l10 10-8 8L3 11z" />
+    <path d="M7.5 7.5h.01" />
+  </Svg>
+);
+
 export const HomeIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M3 10.5 12 3l9 7.5" />
@@ -277,6 +284,14 @@ export const AlertIcon = (p: IconProps) => (
   <Svg {...p}>
     <circle cx="12" cy="12" r="9" />
     <path d="M12 7.5v5.5M12 16.5h.01" />
+  </Svg>
+);
+
+/** Playback goes from one spoken part straight to the next. */
+export const SkipQuietIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3 9v6M6 6v12M18 6v12M21 9v6" />
+    <path d="M9.5 12h5M12.5 9.5 15 12l-2.5 2.5" />
   </Svg>
 );
 

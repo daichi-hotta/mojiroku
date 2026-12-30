@@ -5,7 +5,9 @@ import {
   formatTimestamp,
   speakerName,
   type CustomTemplate,
+  recordingStart,
   type Lang,
+  type Recording,
   type RecordingDetail,
   type Summary,
   speakingSpeakerNames,
@@ -84,13 +86,21 @@ function yamlStr(s: string): string {
   return `"${s.replace(/["\\]/g, "\\$&").replace(/[\r\n]+/g, " ")}"`;
 }
 
-/**
- * Obsidian Markdown with YAML front matter.
- */
-export function obsidianMarkdown(detail: RecordingDetail, lang: Lang, custom?: CustomTemplate[] | null): string {
+/** The tags of the front matter, each once: capitals make no other tag. Obsidian takes only letters, numbers, `_`, `-` and `/` in a tag, and no tag that is only a number. */
+function obsidianTags(tags: string[]): string[] {
+  const names = tags
+    .filter((tag) => /[\p{L}\p{N}]/u.test(tag))
+    .map((tag) => tag.replace(/[^\p{L}\p{M}\p{N}_/-]+/gu, "-"))
+    .map((tag) => (/^\p{N}+$/u.test(tag) ? `_${tag}` : tag));
+  const all = new Map(["mojiroku", "meeting"].map((tag) => [tag, tag]));
+  for (const name of names) if (!all.has(name.toLowerCase())) all.set(name.toLowerCase(), yamlStr(name));
+  return [...all.values()];
+}
+
+/** Obsidian Markdown with YAML front matter. */
+export function obsidianMarkdown(detail: RecordingDetail, lang: Lang, custom?: CustomTemplate[] | null, tags: string[] = [], date = localDay(detail.recording)): string {
   const r = detail.recording;
   const title = r.title?.trim() || dicts[lang].output.fallbackTitle;
-  const date = r.created_at.slice(0, 10); // RFC3339 → YYYY-MM-DD
   const durMin = Math.round(r.duration_ms / 60000);
   const speakers = speakingSpeakerNames(detail);
 
@@ -101,7 +111,7 @@ export function obsidianMarkdown(detail: RecordingDetail, lang: Lang, custom?: C
     `duration_min: ${durMin}`,
     `source: ${r.source_type}`,
     `speakers: [${speakers.map(yamlStr).join(", ")}]`,
-    "tags: [mojiroku, meeting]",
+    `tags: [${obsidianTags(tags).join(", ")}]`,
     "---",
     "",
   ].join("\n");
@@ -119,11 +129,19 @@ export function obsidianMarkdown(detail: RecordingDetail, lang: Lang, custom?: C
   return parts.join("\n");
 }
 
+/** The day on which the recording began, where the user is: YYYY-MM-DD. `created_at` is in UTC. */
+export function localDay(rec: Pick<Recording, "created_at" | "duration_ms" | "source_type">): string {
+  const d = recordingStart(rec);
+  if (Number.isNaN(d.getTime())) return rec.created_at.slice(0, 10);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+
 /** Export basename without extension. */
 export function exportBaseName(detail: RecordingDetail): string {
   const raw = detail.recording.title?.trim() || "mojiroku";
   const safe = raw.replace(/[/\\:*?"<>|\n\r\t]/g, "_").slice(0, 80);
-  const date = detail.recording.created_at.slice(0, 10);
+  const date = localDay(detail.recording);
   return `${safe}_${date}`;
 }
 

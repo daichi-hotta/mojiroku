@@ -30,7 +30,16 @@ export function startSummary(recordingId: string, templateId: string, run: Promi
     notify();
   };
   run.then(clear, clear);
+  run.then(() => savedListeners.forEach((fn) => fn(recordingId))).catch(() => undefined);
   return entry;
+}
+
+const savedListeners = new Set<(recordingId: string) => void>();
+
+/** Called when any summary has been saved, for lists that show summaries or to-dos of all recordings. */
+export function onSummarySaved(fn: (recordingId: string) => void): () => void {
+  savedListeners.add(fn);
+  return () => savedListeners.delete(fn);
 }
 
 export const inflightSummary = (recordingId: string): InflightSummary | null => runs.get(recordingId) ?? null;
@@ -50,6 +59,19 @@ export function markDetailOpen(recordingId: string): () => void {
     else openDetails.delete(recordingId);
   };
 }
+
+const editing = new Set<string>();
+
+/** Something in this recording is being corrected by hand, until cleanup. Tells the subscribers too. */
+export function markEditing(recordingId: string): () => void {
+  editing.add(recordingId);
+  return () => {
+    editing.delete(recordingId);
+    notify();
+  };
+}
+
+export const isEditing = (recordingId: string): boolean => editing.has(recordingId);
 
 export const isDetailOpen = (recordingId: string): boolean => (openDetails.get(recordingId) ?? 0) > 0;
 

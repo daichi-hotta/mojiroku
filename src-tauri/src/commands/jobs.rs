@@ -181,6 +181,7 @@ pub(crate) fn transcribe_recording(
     Ok(StartJobResult {
         recording_id,
         job_id: Some(job_id),
+        note_error: None,
     })
 }
 
@@ -202,6 +203,7 @@ pub(crate) fn diarize_recording(
     Ok(StartJobResult {
         recording_id,
         job_id: Some(job_id),
+        note_error: None,
     })
 }
 
@@ -279,6 +281,7 @@ pub(crate) fn translate_recording(
     Ok(StartJobResult {
         recording_id,
         job_id: Some(job_id),
+        note_error: None,
     })
 }
 

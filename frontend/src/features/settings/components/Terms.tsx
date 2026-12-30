@@ -2,9 +2,11 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { translateError, useI18n } from "@/i18n";
 import { editorKey } from "@/components/composite";
-import { getSettings, setSettings } from "@/lib/tauri";
+import { changeTerms, getSettings } from "@/lib/tauri";
 import { effectiveTranscribeLanguage, type Settings } from "@/lib/types";
+import { useUnsavedText } from "@/lib/unsavedText";
 import { Button } from "@/components/ui";
+import { onRestored } from "@/features/backup/backupWork";
 import { GroupLabel, SettingsCard } from "../SettingsView";
 
 const FIELD =
@@ -20,6 +22,22 @@ export const termsMayBeCut = (terms: string[], language: "ja" | "en") => {
   return new TextEncoder().encode(terms.join(separator)).length > 223;
 };
 
+const cannotRead = (e: unknown) => String(e).startsWith("error.settings.read_failed");
+
+/** As in Rust (MAX_TERMS in settings.rs). */
+const MAX_TERMS = 100;
+
+/**
+ * The terms on the screen, which no file has, with those that a backup brought behind them. The latter are saved
+ * already, so when there are too many, the last ones that only the screen has are `left`.
+ */
+export const withRestored = (shown: string[], restored: string[]): { terms: string[]; left: string[] } => {
+  const own = shown.filter((term) => !restored.includes(term));
+  const left = own.slice(Math.max(0, MAX_TERMS - restored.length));
+  const kept = shown.filter((term) => !left.includes(term));
+  return { terms: [...kept, ...restored.filter((term) => !shown.includes(term))], left };
+};
+
 const key = (e: KeyboardEvent) => editorKey({ key: e.key, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode });
 
 type Row = { id: number; term: string };
@@ -33,31 +51,98 @@ export function Terms({ visible }: { visible: boolean }) {
   const [rows, setRows] = useState<Row[]>([]);
   const terms = rows.map((r) => r.term);
   const fresh = (list: string[]) => setRows(list.map((term) => ({ id: nextId.current++, term })));
+  // The list that the app has confirmed last. A refused change goes back to it.
+  const confirmed = useRef<string[]>([]);
+  // The settings could not be read. Whatever replaces them does not have the terms on the screen.
+  const unread = useRef(false);
   const [draft, setDraft] = useState("");
+  // The row whose field differs from its term. It is saved when the field is left.
+  const [changed, setChanged] = useState<number | null>(null);
+  useUnsavedText(draft.trim() !== "" || rows.some((r) => r.id === changed));
   const [error, setError] = useState<unknown>(null);
+  // Terms that had no room beside those of a backup.
+  const [left, setLeft] = useState<string[]>([]);
 
   useEffect(() => {
-    getSettings().then((s) => (setSaved(s), fresh(s.dictionary)), setError);
+    getSettings().then((s) => (setSaved(s), fresh((confirmed.current = s.dictionary))), setError);
   }, []);
+  // The list as it was saved, also with terms that came from a backup.
+  // A row that stays keeps its field, in which the user may be typing.
+  const merge = (list: string[]) =>
+    setRows((cur) => {
+      const left = [...cur];
+      return list.map((term) => {
+        const i = left.findIndex((r) => r.term === term);
+        return i < 0 ? { id: nextId.current++, term } : left.splice(i, 1)[0];
+      });
+    });
+  useEffect(
+    () =>
+      onRestored(() => {
+        void inTurn(async () => {
+          const s = await getSettings();
+          // Settings that cannot be read come as an empty list, and a backup never removes a term.
+          if (s.dictionary.length === 0) return;
+          setSaved(s);
+          if (unread.current) {
+            const { terms, left } = withRestored(confirmed.current, s.dictionary);
+            if (await send(s.dictionary, terms)) setLeft((cur) => [...new Set([...cur, ...left])]);
+            return;
+          }
+          confirmed.current = s.dictionary;
+          setLeft((cur) => cur.filter((term) => !s.dictionary.includes(term)));
+          if (waiting.current === 0) merge(s.dictionary);
+        }).catch(setError);
+      }),
+    [],
+  );
   // Refresh on opening because sections stay mounted.
   useEffect(() => {
     if (visible) getSettings().then((s) => setSaved((cur) => cur && s), () => {});
   }, [visible]);
 
-  // Read fresh settings and patch only dictionary.
-  const save = async (next: Row[]) => {
+  // One after the other: after unread settings a change is compared with what the one before it saved.
+  const last = useRef<Promise<unknown>>(Promise.resolve());
+  const waiting = useRef(0);
+  const inTurn = <T,>(work: () => Promise<T>): Promise<T> => {
+    waiting.current++;
+    const done = last.current.then(() => {
+      waiting.current--;
+      return work();
+    });
+    last.current = done.catch(() => {});
+    return done;
+  };
+  const save = (next: Row[]): Promise<boolean> => {
     setRows(next);
     setError(null);
-    const dictionary = next.map((r) => r.term);
-    let cur: Settings | null = null;
+    return inTurn(() => send(terms, next.map((r) => r.term)));
+  };
+  const send = async (before: string[], after: string[]) => {
     try {
-      cur = await getSettings();
-      await setSettings({ ...cur, dictionary });
-      setSaved({ ...cur, dictionary });
+      let to = after;
+      if (unread.current) {
+        // The terms on the screen count. Saved ones that were never on it, as from a backup, stay.
+        const now = (await getSettings()).dictionary;
+        const known = new Set([...confirmed.current, ...before, ...after]);
+        before = now;
+        to = [...after, ...now.filter((term) => !known.has(term))];
+      }
+      const dictionary = await changeTerms(before, to);
+      unread.current = false;
+      confirmed.current = dictionary;
+      setSaved((cur) => cur && { ...cur, dictionary });
+      // Those that the user has added again.
+      setLeft((cur) => cur.filter((term) => !dictionary.includes(term)));
+      // A refusal just before may have put other rows there. With a further change on its way, the rows are those of it.
+      if (waiting.current === 0) merge(dictionary);
+      setError((cur: unknown) => (cannotRead(cur) ? null : cur));
       return true;
     } catch (e) {
       setError(e);
-      fresh(cur?.dictionary ?? saved?.dictionary ?? []);
+      if (cannotRead(e)) unread.current = true;
+      // Nothing was changed. New rows, so that the fields show it.
+      fresh(confirmed.current);
       return false;
     }
   };
@@ -78,7 +163,19 @@ export function Terms({ visible }: { visible: boolean }) {
   };
 
   if (!saved && !error) return null;
-  const alert = error !== null && <p role="alert" className="mt-2 ml-0.5 text-[12px] text-red">{translateError(error, t)}</p>;
+  const alert = (error !== null || left.length > 0) && (
+    <div role="alert" className="mt-2 ml-0.5 text-[12px] text-red">
+      {error !== null && <p>{translateError(error, t)}</p>}
+      {left.length > 0 && (
+        <p>
+          {tt.left(left)}{" "}
+          <button type="button" className="underline" onClick={() => setLeft([])}>
+            {t.common.close}
+          </button>
+        </p>
+      )}
+    </div>
+  );
   // Prevent edits after a failed load to avoid overwriting unseen terms.
   if (!saved)
     return (
@@ -100,12 +197,19 @@ export function Terms({ visible }: { visible: boolean }) {
                 maxLength={50}
                 aria-label={tt.edit(term)}
                 className={FIELD}
-                onBlur={(e) => edit(i, e.currentTarget)}
+                onChange={(e) => setChanged(e.currentTarget.value === term ? null : id)}
+                onBlur={(e) => {
+                  edit(i, e.currentTarget);
+                  setChanged(null);
+                }}
                 onKeyDown={(e) => {
                   const k = key(e);
                   if (k) e.preventDefault();
                   if (k === "save") e.currentTarget.blur();
-                  else if (k === "cancel") e.currentTarget.value = term;
+                  else if (k === "cancel") {
+                    e.currentTarget.value = term;
+                    setChanged(null);
+                  }
                 }}
               />
               <Button size="sm" variant="danger" aria-label={`${t.common.delete} ${term}`}

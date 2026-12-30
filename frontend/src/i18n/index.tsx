@@ -36,8 +36,8 @@ export function translateError(e: unknown, t: Dict): string {
 export interface I18nApi {
   lang: Locale;
   t: Dict;
-  /** Switch and persist the UI language. */
-  setLang: (lang: Locale) => void;
+  /** Switch and persist the UI language. Resolves after the save, also when it failed. */
+  setLang: (lang: Locale) => Promise<void>;
 }
 
 export const I18nCtx = createContext<I18nApi | null>(null);

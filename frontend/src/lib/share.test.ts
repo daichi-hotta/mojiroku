@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  localDay,
   notesPlain,
   obsidianMarkdown,
   summaryMarkdown,
@@ -109,6 +110,15 @@ describe("obsidianMarkdown", () => {
     expect(md).toContain("## Minutes");
     expect(md).toContain("## Transcript");
     expect(md).not.toContain("## 文字起こし");
+    expect(md).toContain("tags: [mojiroku, meeting]");
+  });
+
+  it("has the tags of the user in a form that Obsidian takes", () => {
+    const md = obsidianMarkdown(detail(), "ja", null, ["顧客 A", "R&D/2026", "データ"]);
+    expect(md).toContain('tags: [mojiroku, meeting, "顧客-A", "R-D/2026", "データ"]');
+    expect(obsidianMarkdown(detail(), "ja", null, ["2026", "🎉", "R&D", "R-D"])).toContain('tags: [mojiroku, meeting, "_2026", "R-D"]');
+    expect(obsidianMarkdown(detail(), "ja", null, ["Meeting", "mojiroku", "Sales", "sales!"])).toContain('tags: [mojiroku, meeting, "Sales", "sales-"]');
+    expect(obsidianMarkdown(detail(), "ja", null, ["R&D", "r-d"])).toContain('tags: [mojiroku, meeting, "R-D"]');
   });
 
   it("defaults to Meeting for missing English titles", () => {
@@ -143,4 +153,13 @@ describe("notesPlain", () => {
     expect(t).toBeGreaterThan(0);
     for (const s of detail().summaries) expect(text.indexOf(s.content.trim())).toBeLessThan(t);
   });
+});
+
+it("takes the day on which the recording began, where the user is", () => {
+  // The same moment in every time zone that the tests may run in.
+  const end = new Date(2026, 11, 29, 0, 20).toISOString();
+  expect(localDay({ created_at: end, duration_ms: 50 * 60_000, source_type: "live" })).toBe("2026-12-28");
+  expect(localDay({ created_at: end, duration_ms: 10 * 60_000, source_type: "mic" })).toBe("2026-12-29");
+  expect(localDay({ created_at: end, duration_ms: 50 * 60_000, source_type: "file" })).toBe("2026-12-29");
+  expect(localDay({ created_at: "2026-12-29 old", duration_ms: 0, source_type: "file" })).toBe("2026-12-29");
 });

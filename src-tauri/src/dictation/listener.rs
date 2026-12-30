@@ -6,10 +6,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
+use mojiroku_core::dictation::LineBreaks;
 use mojiroku_core::error::{CoreError, Result};
 use mojiroku_core::lang::Lang;
 use mojiroku_core::models::{DEFAULT_VAD_MODEL, DEFAULT_WHISPER_MODEL};
-use mojiroku_core::stt::{last_pause, SttEngine, WhisperStt};
+use mojiroku_core::stt::{last_pause, WhisperStt};
 use mojiroku_core::Transcript;
 
 use super::WHISPER_RATE;
@@ -27,6 +28,7 @@ pub(super) struct Listener {
     whisper: WhisperStt,
     vad_model: PathBuf,
     lang: Lang,
+    breaks: LineBreaks,
     /// The text of the first `heard` samples.
     transcript: Transcript,
     heard: usize,
@@ -40,6 +42,7 @@ impl Listener {
         models_dir: &Path,
         terms: &[String],
         lang: Lang,
+        breaks: LineBreaks,
         keeps_audio: bool,
     ) -> Result<Self> {
         let vad_model = models_dir.join(DEFAULT_VAD_MODEL);
@@ -55,6 +58,7 @@ impl Listener {
             whisper,
             vad_model,
             lang,
+            breaks,
             transcript: Transcript::default(),
             heard: 0,
             kept: keeps_audio.then(Vec::new),
@@ -114,7 +118,14 @@ impl Listener {
 
     fn transcribe(&mut self, part: &[f32]) -> Result<()> {
         if !part.is_empty() {
-            let text = self.whisper.transcribe(part, Some(self.lang.code()))?;
+            let lang = Some(self.lang.code());
+            let mut text =
+                (self.whisper).transcribe_to_pauses(part, lang, self.breaks.paragraphs)?;
+            let before_ms = self.heard as u64 * 1000 / u64::from(WHISPER_RATE);
+            for segment in &mut text.segments {
+                segment.start_ms += before_ms;
+                segment.end_ms += before_ms;
+            }
             self.transcript.segments.extend(text.segments);
             self.heard += part.len();
             if let Some(kept) = &mut self.kept {

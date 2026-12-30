@@ -18,12 +18,16 @@ import argparse
 import bisect
 import html
 from collections import Counter, defaultdict
+from contextlib import contextmanager
 import json
+import os
 from pathlib import Path
 import re
 import sqlite3
+import shutil
 import statistics
 import sys
+import tempfile
 
 from metrics import NORMALIZATION, tokens
 
@@ -830,15 +834,34 @@ def _dbfs(handle, start_ms: float, end_ms: float) -> float | None:
     return 10 * math.log10(max(power / 32768 ** 2, 1e-12))  # the same −120 dBFS floor
 
 
-def segment_levels(recordings: Path, recording: dict, segments: list[dict]) -> dict[int, tuple[float, float]]:
-    """Mic and system dBFS over each mic segment, in the tracks' own time."""
+@contextmanager
+def open_track(path: Path):
+    """The samples of a track. The app keeps it as FLAC after a while; macOS decodes that."""
+    import subprocess
+    import tempfile
     import wave
 
-    tracks = {label: (path, shift) for path, label, shift in recording_tracks(recordings, recording)}
+    with tempfile.TemporaryDirectory() as folder:
+        if path.suffix == ".flac":
+            decoded = Path(folder, "track.wav")
+            subprocess.run(["afconvert", "-f", "WAVE", "-d", "LEI16", str(path), str(decoded)], check=True)
+            path = decoded
+        with wave.open(str(path)) as track:
+            yield track
+
+
+def segment_levels(recordings: Path, recording: dict, segments: list[dict]) -> dict[int, tuple[float, float]]:
+    """Mic and system dBFS over each mic segment, in the tracks' own time."""
+    with tempfile.TemporaryDirectory() as folder:
+        return _segment_levels(own_tracks(recordings, recording, Path(folder)), segments)
+
+
+def _segment_levels(tracks: list[tuple[Path, str, int]], segments: list[dict]) -> dict[int, tuple[float, float]]:
+    tracks = {label: (path, shift) for path, label, shift in tracks}
     if "self" not in tracks or "system" not in tracks:
         return {}
     levels = {}
-    with wave.open(str(tracks["self"][0])) as mic, wave.open(str(tracks["system"][0])) as system:
+    with open_track(tracks["self"][0]) as mic, open_track(tracks["system"][0]) as system:
         if mic.getsampwidth() != 2 or system.getsampwidth() != 2:
             return {}
         for n, segment in enumerate(segments):
@@ -941,7 +964,11 @@ VARIANTS = {
 def recording_tracks(recordings: Path, recording: dict) -> list[tuple[Path, str, int]]:
     """Audio the app would transcribe, as (path, speaker label, shift ms) like merge_tracks."""
     rid = recording["id"]
-    mic, system = recordings / f"{rid}-mic.wav", recordings / f"{rid}-system.wav"
+    # The app keeps the tracks as FLAC with the same samples after a while (ADR-0090).
+    mic, system = (
+        next((p for p in (recordings / f"{rid}-{name}.wav", recordings / f"{rid}-{name}.flac") if p.exists()),
+             recordings / f"{rid}-{name}.wav")
+        for name in ("mic", "system"))
     offset = recording.get("mic_offset_ms") or 0
     if recording["source_type"] == "live" and (mic.exists() or system.exists()):
         tracks = []
@@ -954,6 +981,30 @@ def recording_tracks(recordings: Path, recording: dict) -> list[tuple[Path, str,
     if not primary:
         raise SystemExit("no audio for this recording in the recordings folder")
     return [(primary[0], "-", 0)]
+
+
+def own_tracks(recordings: Path, recording: dict, folder: Path) -> list[tuple[Path, str, int]]:
+    """The same as recording_tracks, in files of this script: the app can replace a WAV file by a
+    FLAC file at any time while it is open (ADR-0090)."""
+    while True:
+        tracks = recording_tracks(recordings, recording)
+        try:
+            return [(own_file(path, folder / path.name), speaker, shift) for path, speaker, shift in tracks]
+        except FileNotFoundError:
+            if recording_tracks(recordings, recording) == tracks:
+                raise
+
+
+def own_file(path: Path, own: Path) -> Path:
+    own.unlink(missing_ok=True)
+    try:
+        # A second name for the file takes no space.
+        os.link(path, own)
+    except FileNotFoundError:
+        raise
+    except OSError:
+        shutil.copyfile(path, own)
+    return own
 
 
 def transcribe(binary: Path, audio: Path, models: Path, language: str, decoder: str,
@@ -1110,7 +1161,9 @@ def main(argv: list[str] | None = None) -> None:
         last_job = next((job for job in reversed(rec["jobs"])
                          if job["kind"] == "transcribe" and job["status"] == "done"), {})
         language = args.language or last_job.get("stt_lang") or "auto"
-        tracks = recording_tracks(args.recordings, recording)
+        # Kept until the end of the script.
+        folder = tempfile.TemporaryDirectory()
+        tracks = own_tracks(args.recordings, recording, Path(folder.name))
         print(f"Re-running {len(tracks)} track(s), language {language}, extra args {args.extra_arg}")
         rows = [summary_row("saved in app", saved, None)]
         report["variants"] = {}

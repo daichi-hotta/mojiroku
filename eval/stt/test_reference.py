@@ -4,6 +4,7 @@ import json
 import math
 from pathlib import Path
 import random
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -251,6 +252,28 @@ class LevelTests(unittest.TestCase):
             recording = {"id": "r", "source_type": "live", "mic_offset_ms": 500}
             per_segment = reference.segment_levels(root, recording, segments)
             levels = reference.mic_levels(per_segment, segments, {0: (5, 5), 1: (0, 6)})
+            # The app keeps a track as FLAC after a while. The stand-in for the decoder copies.
+            (root / "r-mic.wav").rename(root / "r-mic.flac")
+            with mock.patch("subprocess.run", lambda command, check: shutil.copy(*command[-2:])):
+                self.assertEqual(reference.segment_levels(root, recording, segments), per_segment)
+            own = root / "own"
+            own.mkdir()
+            system, mic = root / "r-system.wav", root / "r-mic.flac"
+            sound = system.read_bytes()
+            link = reference.os.link
+
+            def replaced_meanwhile(path, name):
+                # The app replaces the second track after the first one is taken.
+                if path == system and system.exists():
+                    system.rename(root / "r-system.flac")
+                link(path, name)
+
+            with mock.patch("reference.os.link", replaced_meanwhile):
+                tracks = reference.own_tracks(root, recording, own)
+            self.assertEqual([path.name for path, _, _ in tracks], ["r-mic.flac", "r-system.flac"])
+            mic.unlink()
+            (root / "r-system.flac").unlink()
+            self.assertEqual(tracks[1][0].read_bytes(), sound)
         self.assertEqual(levels["supported"]["segments"], 1)
         self.assertGreater(levels["supported"]["mic_dbfs_q1_median_q3"][0], -13)
         self.assertLess(levels["not_in_reference"]["mic_minus_system_db_q1_median_q3"][0], -35)

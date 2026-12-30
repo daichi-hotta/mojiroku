@@ -1,6 +1,6 @@
 [package]
 name = "mojiroku"
-version = "0.14.0"
+version = "0.15.0"
 description = "mojiroku — local transcription & meeting minutes"
 authors = ["daichi"]
 edition = "2021"
@@ -52,6 +52,10 @@ hound = "3.5.1"
 # to relaunch. See docs/operations/release-and-update.md.
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+# Free space of the disk with the recordings.
+fs4 = "0.13"
+# Keys that work in other apps: dictation (ADR-0065) and recording.
+tauri-plugin-global-shortcut = "2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Delete Keychain items without reading them first. keyring uses the same versions.
@@ -59,8 +63,7 @@ security-framework = "3"
 security-framework-sys = "2"
 # Capture system audio for meetings (Phase 7, ADR-0017).
 screencapturekit = "8.0"
-# Hold-to-talk dictation into other apps (ADR-0065): the shortcut, the clipboard and the ⌘V event.
-tauri-plugin-global-shortcut = "2"
+# Hold-to-talk dictation into other apps (ADR-0065): the clipboard and the ⌘V event.
 block2 = "0.6"
 libc = "0.2"
 objc2 = "0.6"
@@ -74,6 +77,9 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 [target.'cfg(windows)'.dependencies]
 # Windows starts a second copy of the app where macOS brings the first one to the front.
 tauri-plugin-single-instance = "2"
+# Dictation (ADR-0093): the held key, the clipboard, Ctrl+V, the display and password fields. cpal uses the same
+# version.
+windows = { version = "0.62", features = ["Win32_Devices_FunctionDiscovery", "Win32_Devices_Properties", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Security", "Win32_Storage_FileSystem", "Win32_Storage_Packaging_Appx", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Power", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Variant", "Win32_System_WindowsProgramming", "Win32_UI_Accessibility", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging"] }
 
 [[test]]
 name = "keyboard_layouts"

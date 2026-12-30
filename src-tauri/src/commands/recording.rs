@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use super::audio_storage::{track, Track};
 use super::*;
 use crate::jobs::JobQueue;
 use crate::meeting_language::MeetingLanguageState;
@@ -25,18 +26,8 @@ fn resolve_spool_dir(app: &AppHandle) -> Result<PathBuf, String> {
 /// Return the absolute playback path for a recording ID.
 #[tauri::command]
 pub(crate) fn recording_audio_src(app: AppHandle, id: String) -> Result<Option<String>, String> {
-    let rec_dir = resolve_recordings_dir(&app)?;
-    let entries = match std::fs::read_dir(&rec_dir) {
-        Ok(e) => e,
-        Err(_) => return Ok(None),
-    };
-    for entry in entries.flatten() {
-        let p = entry.path();
-        if p.file_stem().and_then(|s| s.to_str()) == Some(id.as_str()) {
-            return Ok(Some(p.to_string_lossy().to_string()));
-        }
-    }
-    Ok(None)
+    let file = single_audio_file(&resolve_recordings_dir(&app)?, &id)?;
+    Ok(file.map(|p| p.to_string_lossy().to_string()))
 }
 
 /// What a recording can export as WAV (Issue #192), from the files that are still on disk.
@@ -49,20 +40,22 @@ pub(crate) struct AudioExports {
     /// The audio is kept but in another format (an imported mp3 or m4a), which this export
     /// does not convert. False with empty `kinds` = the audio was not kept.
     not_wav: bool,
+    /// A passage can be taken out (ADR-0095): what is kept is WAV or FLAC with 16 bits, or no audio at all.
+    can_cut: bool,
 }
 
 /// The single-file audio `<id>.<ext>` that playback uses (`recording_audio_src`), if any.
-fn single_audio_file(rec_dir: &Path, id: &str) -> Option<PathBuf> {
-    std::fs::read_dir(rec_dir)
-        .ok()?
-        .flatten()
+/// A folder that cannot be read is an error, not a recording without audio.
+fn single_audio_file(rec_dir: &Path, id: &str) -> Result<Option<PathBuf>, String> {
+    Ok(super::audio_storage::entries(rec_dir)?
+        .into_iter()
         .map(|e| e.path())
-        .find(|p| p.is_file() && p.file_stem().and_then(|s| s.to_str()) == Some(id))
+        .find(|p| p.is_file() && p.file_stem().and_then(|s| s.to_str()) == Some(id)))
 }
 
-fn audio_exports(rec_dir: &Path, id: &str) -> AudioExports {
-    let has = |suffix: &str| rec_dir.join(format!("{id}{suffix}.wav")).is_file();
-    let (mic, system) = (has("-mic"), has("-system"));
+fn audio_exports(rec_dir: &Path, id: &str) -> Result<AudioExports, String> {
+    let has = |which| track(rec_dir, id, which).is_some();
+    let (mic, system) = (has(Track::Mic), has(Track::System));
     if mic || system {
         let mut kinds = Vec::new();
         if mic && system {
@@ -74,25 +67,29 @@ fn audio_exports(rec_dir: &Path, id: &str) -> AudioExports {
         if system {
             kinds.push("system");
         }
-        return AudioExports {
+        return Ok(AudioExports {
             kinds,
             not_wav: false,
-        };
+            can_cut: true,
+        });
     }
-    let Some(file) = single_audio_file(rec_dir, id) else {
-        return AudioExports {
+    let Some(file) = single_audio_file(rec_dir, id)? else {
+        return Ok(AudioExports {
             kinds: Vec::new(),
             not_wav: false,
-        };
+            // The lines can go without it.
+            can_cut: true,
+        });
     };
     let wav = file
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("wav"));
-    AudioExports {
+    Ok(AudioExports {
         kinds: if wav { vec!["recording"] } else { Vec::new() },
         not_wav: !wav,
-    }
+        can_cut: mojiroku_core::audio::flac::Pcm16Reader::open(&file).is_ok(),
+    })
 }
 
 #[tauri::command]
@@ -102,7 +99,7 @@ pub(crate) fn recording_audio_exports(app: AppHandle, id: String) -> Result<Audi
         return Err("error.recording.not_found".into());
     }
     let rec_dir = resolve_recordings_dir(&app)?;
-    Ok(audio_exports(&rec_dir, &id))
+    audio_exports(&rec_dir, &id)
 }
 
 /// Write a recording's audio to a WAV file the user picks (Issue #192). As with
@@ -122,7 +119,7 @@ pub(crate) async fn export_recording_audio(
         return Err("error.recording.not_found".into());
     }
     let rec_dir = resolve_recordings_dir(&app)?;
-    if !audio_exports(&rec_dir, &id)
+    if !audio_exports(&rec_dir, &id)?
         .kinds
         .iter()
         .any(|k| *k == kind)
@@ -144,35 +141,18 @@ pub(crate) async fn export_recording_audio(
     };
     let dest = path.into_path().map_err(|e| e.to_string())?;
     // The dialog can stay open for a long time: the recording may have been deleted meanwhile.
-    if !audio_exports(&rec_dir, &id)
+    if !audio_exports(&rec_dir, &id)?
         .kinds
         .iter()
         .any(|k| *k == kind)
     {
         return Err("error.recording.audio_missing".into());
     }
-    let track = |suffix: &str| rec_dir.join(format!("{id}{suffix}.wav"));
-    let sources: Vec<PathBuf> = match kind.as_str() {
-        "mixed" => vec![track("-mic"), track("-system")],
-        "mic" => vec![track("-mic")],
-        "system" => vec![track("-system")],
-        _ => single_audio_file(&rec_dir, &id).into_iter().collect(),
-    };
     let app_dir = resolve_app_data_dir(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
-        write_export(&app_dir, &dest, |tmp| match sources.as_slice() {
-            [mic, system] => crate::audio::mix::write_mixed_wav(
-                Some(mic.as_path()),
-                Some(system.as_path()),
-                tmp,
-                48_000,
-                offset,
-            )
-            .map_err(|e| format!("error.recording.audio_write: {e}")),
-            [src] => std::fs::copy(src, tmp)
-                .map(|_| ())
-                .map_err(|e| format!("error.recording.audio_write: {e}")),
-            _ => Err("error.recording.audio_missing".into()),
+        write_export(&app_dir, &dest, |tmp| {
+            let sources = || export_sources(&rec_dir, &id, &kind);
+            with_sources(sources, |sources| write_sources(sources, tmp, offset))
         })
     })
     .await
@@ -180,21 +160,84 @@ pub(crate) async fn export_recording_audio(
     Ok(true)
 }
 
+fn export_sources(rec_dir: &Path, id: &str, kind: &str) -> Result<Vec<PathBuf>, String> {
+    let mic = track(rec_dir, id, Track::Mic);
+    let system = track(rec_dir, id, Track::System);
+    Ok(match kind {
+        // One track alone is no mix.
+        "mixed" => match (mic, system) {
+            (Some(mic), Some(system)) => vec![mic, system],
+            _ => vec![],
+        },
+        "mic" => mic.into_iter().collect(),
+        "system" => system.into_iter().collect(),
+        _ => single_audio_file(rec_dir, id)?.into_iter().collect(),
+    })
+}
+
+/// A FLAC file can take the place of a track between the look and the read (ADR-0090). Then the
+/// files have other names, and `write` runs again with those. It also runs again when a passage was
+/// silenced meanwhile (ADR-0095), or the new file would still have the words.
+fn with_sources(
+    find: impl Fn() -> Result<Vec<PathBuf>, String>,
+    write: impl Fn(&[PathBuf]) -> Result<(), String>,
+) -> Result<(), String> {
+    let find = || {
+        let counted = |file: PathBuf| (mojiroku_core::audio::silence::changes(&file), file);
+        Ok::<_, String>(find()?.into_iter().map(counted).collect::<Vec<_>>())
+    };
+    let mut sources = find()?;
+    loop {
+        let paths: Vec<_> = sources.iter().map(|(_, file)| file.clone()).collect();
+        let written = write(&paths);
+        let now = find()?;
+        let silenced =
+            |(n, file): &(u64, PathBuf)| mojiroku_core::audio::silence::changes(file) != *n;
+        // What was written stays good when the audio was only deleted since.
+        if now == sources || (written.is_ok() && now.is_empty() && !sources.iter().any(silenced)) {
+            return written;
+        }
+        sources = now;
+    }
+}
+
+fn write_sources(sources: &[PathBuf], tmp: &Path, offset: i64) -> Result<(), String> {
+    let failed = |e: String| format!("error.recording.audio_write: {e}");
+    match sources {
+        [mic, system] => {
+            crate::audio::mix::write_mixed_wav(Some(mic), Some(system), tmp, 48_000, offset)
+                .map_err(failed)
+        }
+        [track] if track.extension().is_some_and(|e| e == "flac") => {
+            mojiroku_core::audio::flac::write_wav(track, tmp).map_err(|e| failed(e.to_string()))
+        }
+        [src] => std::fs::copy(src, tmp)
+            .map(|_| ())
+            .map_err(|e| failed(e.to_string())),
+        _ => Err("error.recording.audio_missing".into()),
+    }
+}
+
+/// Whether `folder` is the app data folder or in it. Compared lowercased, since APFS is
+/// case-insensitive.
+pub(super) fn is_in_app_data(app_dir: &Path, folder: &Path) -> bool {
+    let lower = |p: PathBuf| PathBuf::from(p.to_string_lossy().to_lowercase());
+    match (folder.canonicalize(), app_dir.canonicalize()) {
+        (Ok(folder), Ok(app_dir)) => lower(folder).starts_with(lower(app_dir)),
+        _ => false,
+    }
+}
+
 /// Write an export to a temp file beside `dest`, then rename it into place, so a failure
 /// partway leaves a file the user chose to replace intact. A `dest` inside the app data folder
 /// is refused: it could replace any recording's audio, the database or the settings.
-/// Compared lowercased, since APFS is case-insensitive.
-fn write_export(
+pub(super) fn write_export(
     app_dir: &Path,
     dest: &Path,
     write: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
-    let lower = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
-    let parent = dest.parent().and_then(|d| d.canonicalize().ok());
-    if let (Some(parent), Ok(app_dir)) = (parent, app_dir.canonicalize()) {
-        if lower(&parent).starts_with(lower(&app_dir)) {
-            return Err("error.recording.export_into_app_data".into());
-        }
+    if dest.parent().is_some_and(|d| is_in_app_data(app_dir, d)) {
+        return Err("error.recording.export_into_app_data".into());
     }
     if dest.file_name().is_none() {
         return Err("error.recording.audio_write".into());
@@ -310,6 +353,125 @@ pub(crate) fn recording_levels(
     }
 }
 
+/// How long the running recording is by now, in ms. The clock goes on while the computer sleeps, its
+/// sound does not.
+#[tauri::command]
+pub(crate) fn recording_position(
+    mic: State<'_, mic::MicState>,
+    sys: State<'_, system_audio::SystemAudioState>,
+) -> Result<u64, String> {
+    let mic = mic::live_handle(&mic).map(|(pcm, rate, channels)| {
+        let ms = mic::duration_ms(pcm.len_so_far() as usize, channels, rate);
+        (pcm.first_push_at(), ms)
+    });
+    let sys = system_audio::live_handle(&sys).map(|(pcm, rate)| {
+        (
+            pcm.first_push_at(),
+            mic::duration_ms(pcm.len_so_far() as usize, 1, rate),
+        )
+    });
+    position_ms(mic, sys).ok_or_else(|| "error.meeting.not_running".into())
+}
+
+/// Each track: when its first sound came, and how long it is. The recording begins with the first one.
+fn position_ms(
+    mic: Option<(Option<std::time::Instant>, u64)>,
+    sys: Option<(Option<std::time::Instant>, u64)>,
+) -> Option<u64> {
+    let tracks = [mic, sys];
+    let begin = tracks
+        .iter()
+        .flatten()
+        .filter_map(|(first, _)| *first)
+        .min();
+    tracks
+        .iter()
+        .flatten()
+        .map(|(first, ms)| match (first, begin) {
+            (Some(first), Some(begin)) => ms + (*first - begin).as_millis() as u64,
+            _ => 0,
+        })
+        .max()
+}
+
+/// Remind of a pause this often. A forgotten one loses the rest of a meeting.
+const PAUSE_REMINDER: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// Leave out the sound of the running recording, or take it in again (ADR-0091).
+#[tauri::command]
+pub(crate) fn pause_recording(
+    app: AppHandle,
+    mic: State<'_, mic::MicState>,
+    sys: State<'_, system_audio::SystemAudioState>,
+    paused: bool,
+) -> Result<(), String> {
+    let tracks: Vec<_> = mic::live_handle(&mic)
+        .map(|(pcm, _, _)| pcm)
+        .into_iter()
+        .chain(system_audio::live_handle(&sys).map(|(pcm, _)| pcm))
+        .collect();
+    let Some(first) = tracks.first().cloned() else {
+        return Err("error.meeting.not_running".into());
+    };
+    let was_paused = first.is_paused();
+    for pcm in &tracks {
+        pcm.set_paused(paused);
+    }
+    if paused && !was_paused {
+        let pause = first.pause_number();
+        // Only while the recording goes on. After Stop nobody else holds its sound.
+        let pcm = std::sync::Arc::downgrade(&first);
+        drop((first, tracks));
+        tauri::async_runtime::spawn(async move {
+            loop {
+                tokio::time::sleep(PAUSE_REMINDER).await;
+                match pcm.upgrade() {
+                    Some(pcm) if pcm.is_paused() && pcm.pause_number() == pause => remind(
+                        &app,
+                        [
+                            "録音は一時停止したままです",
+                            "いまの音は録音されていません。mojiroku で再開できます。",
+                        ],
+                        [
+                            "The recording is still paused",
+                            "Nothing is being recorded. Resume it in mojiroku.",
+                        ],
+                    ),
+                    _ => return,
+                }
+            }
+        });
+    }
+    Ok(())
+}
+
+/// For a recording that somebody forgot to stop.
+pub(crate) fn remind_that_nobody_talks(app: &AppHandle) {
+    remind(
+        app,
+        [
+            "録音したままになっていませんか？",
+            "15分ほど話し声がありません。録音は続いています。",
+        ],
+        [
+            "Still recording",
+            "Nobody has talked for about 15 minutes. The recording goes on.",
+        ],
+    );
+}
+
+/// Show a notification with a title and a text.
+fn remind(app: &AppHandle, ja: [&str; 2], en: [&str; 2]) {
+    use tauri_plugin_notification::NotificationExt;
+    let settings = load_settings(app).unwrap_or_default();
+    let [title, body] = match settings.effective_language() {
+        "en" => en,
+        _ => ja,
+    };
+    // Shown only with permission.
+    let _ = app.notification().builder().title(title).body(body).show();
+}
+
 /// Stop mic capture and rename the finalized WAV.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
@@ -328,6 +490,8 @@ pub(crate) async fn stop_mic_recording(
     record_only: bool,
     // Who took part (Issue #489). A list the store refuses is dropped, not an error.
     participants: Option<Vec<String>>,
+    // What the user wrote during the recording (Issue #644).
+    note: Option<String>,
 ) -> Result<StartJobResult, String> {
     let translations = translations.unwrap_or_default();
     validate_live_translations(&translations)
@@ -400,7 +564,34 @@ pub(crate) async fn stop_mic_recording(
         &captions,
         &switches,
         &participants.unwrap_or_default(),
+        note.as_deref().unwrap_or_default(),
     )
+}
+
+/// The tags of a recording.
+#[tauri::command]
+pub(crate) fn get_tags(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+) -> Result<Vec<String>, String> {
+    store.tags(&recording_id).map_err(core_err)
+}
+
+/// Puts one tag on a recording or takes it off, and returns all of them.
+#[tauri::command]
+pub(crate) fn set_tag(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+    tag: String,
+    on: bool,
+) -> Result<Vec<String>, String> {
+    store.set_tag(&recording_id, &tag, on).map_err(core_err)
+}
+
+/// Every tag in use, the most used first.
+#[tauri::command]
+pub(crate) fn list_tags(store: State<'_, SqliteStore>) -> Result<Vec<String>, String> {
+    store.list_tags().map_err(core_err)
 }
 
 /// The people who took part in a recording, in their order (Issue #489).
@@ -422,6 +613,27 @@ pub(crate) fn set_participants(
     store
         .set_participants(&recording_id, &names)
         .map_err(core_err)
+}
+
+/// What the user wrote to a recording, empty without a note (Issue #644).
+#[tauri::command]
+pub(crate) fn get_recording_note(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+) -> Result<String, String> {
+    store.note(&recording_id).map_err(core_err)
+}
+
+/// Replace the whole note. A text of only white space removes it.
+#[tauri::command]
+pub(crate) fn set_recording_note(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+    content: String,
+) -> Result<(), String> {
+    // Quitting waits for the last words.
+    let _saving = crate::saving::begin();
+    store.set_note(&recording_id, &content).map_err(core_err)
 }
 
 /// Check screen and system audio access.
@@ -527,6 +739,8 @@ pub(crate) async fn stop_meeting_recording(
     record_only: Option<bool>,
     // Who took part (Issue #489). A list the store refuses is dropped, not an error.
     participants: Option<Vec<String>>,
+    // What the user wrote during the recording (Issue #644).
+    note: Option<String>,
 ) -> Result<StartJobResult, String> {
     let translations = translations.unwrap_or_default();
     validate_live_translations(&translations)
@@ -714,21 +928,23 @@ pub(crate) async fn stop_meeting_recording(
         &captions,
         &switches,
         &participants.unwrap_or_default(),
+        note.as_deref().unwrap_or_default(),
     )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{audio_exports, write_export};
+    use super::{audio_exports, export_sources, with_sources, write_export, write_sources};
 
     #[test]
     fn audio_exports_follow_the_files_on_disk() {
         let dir = std::env::temp_dir().join(format!("mojiroku-export-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let touch = |name: &str| std::fs::write(dir.join(name), b"").unwrap();
-        let kinds = |id: &str| audio_exports(&dir, id).kinds;
+        let kinds = |id: &str| audio_exports(&dir, id).unwrap().kinds;
         assert!(kinds("gone").is_empty());
-        assert!(!audio_exports(&dir, "gone").not_wav);
+        let gone = audio_exports(&dir, "gone").unwrap();
+        assert!(!gone.not_wav && gone.can_cut);
 
         touch("m.wav");
         assert_eq!(kinds("m"), ["recording"]);
@@ -737,7 +953,27 @@ mod tests {
         // An imported mp3 is kept but not offered, and the UI says why.
         touch("i.mp3");
         assert!(kinds("i").is_empty());
-        assert!(audio_exports(&dir, "i").not_wav);
+        let mp3 = audio_exports(&dir, "i").unwrap();
+        assert!(mp3.not_wav && !mp3.can_cut);
+        // An imported FLAC file is not exported as WAV either, but a passage can be taken out of it.
+        let pcm = dir.join("p.WAV");
+        crate::commands::write_wav(&pcm, &[0.5; 900], 48_000, 1).unwrap();
+        assert!(audio_exports(&dir, "p").unwrap().can_cut);
+        let copy = mojiroku_core::audio::flac::copy_of(&pcm).unwrap();
+        copy.take_the_place().unwrap();
+        let flac = audio_exports(&dir, "p").unwrap();
+        assert!(flac.not_wav && flac.can_cut);
+        // Samples of another size.
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 48_000,
+            bits_per_sample: 24,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let wav = hound::WavWriter::create(dir.join("q.wav"), spec).unwrap();
+        wav.finalize().unwrap();
+        let fine = audio_exports(&dir, "q").unwrap();
+        assert!(!fine.not_wav && !fine.can_cut);
 
         // A meeting: the combined playback <id>.wav is not offered; the mix is rebuilt.
         touch("g.wav");
@@ -747,7 +983,119 @@ mod tests {
         // Only one track kept: there is nothing to mix.
         touch("s-system.wav");
         assert_eq!(kinds("s"), ["system"]);
+        assert!(export_sources(&dir, "s", "mixed").unwrap().is_empty());
+        // One track is smaller already, the other not yet.
+        touch("f.wav");
+        touch("f-mic.flac");
+        touch("f-system.wav");
+        assert_eq!(kinds("f"), ["mixed", "mic", "system"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_export_goes_on_with_the_file_that_took_the_place_of_a_track() {
+        let dir = std::env::temp_dir().join(format!("mojiroku-export-r-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("r-mic.wav");
+        crate::commands::write_wav(&wav, &[0.5; 9_000], 48_000, 1).unwrap();
+        let before = std::fs::read(&wav).unwrap();
+        let out = dir.join("out");
+        with_sources(
+            || export_sources(&dir, "r", "mic"),
+            |sources| {
+                if wav.exists() {
+                    let copy = mojiroku_core::audio::flac::copy_of(&wav).unwrap();
+                    copy.take_the_place().unwrap();
+                }
+                write_sources(sources, &out, 0)
+            },
+        )
+        .unwrap();
+        assert!(std::fs::read(&out).unwrap() == before);
+        // A failure for another reason is reported.
+        let failed = with_sources(
+            || export_sources(&dir, "r", "mic"),
+            |_| Err("disk full".to_string()),
+        );
+        assert_eq!(failed, Err("disk full".to_string()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_export_does_not_keep_a_passage_that_was_removed_meanwhile() {
+        use mojiroku_core::audio::silence::{prepare, Passage};
+        let dir = std::env::temp_dir().join(format!("mojiroku-export-p-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("out");
+        for flac in [false, true] {
+            let id = if flac { "f" } else { "w" };
+            let mut file = dir.join(format!("{id}-mic.wav"));
+            crate::commands::write_wav(&file, &[0.5; 9_000], 48_000, 1).unwrap();
+            if flac {
+                let copy = mojiroku_core::audio::flac::copy_of(&file).unwrap();
+                file = copy.take_the_place().unwrap();
+            }
+            let removed = std::cell::Cell::new(false);
+            with_sources(
+                || export_sources(&dir, id, "mic"),
+                |sources| {
+                    write_sources(sources, &out, 0)?;
+                    if !removed.replace(true) {
+                        let passage = Passage {
+                            file: file.clone(),
+                            ms: 0..1_000,
+                        };
+                        prepare(&[passage])
+                            .unwrap()
+                            .apply(&Default::default())
+                            .unwrap();
+                    }
+                    Ok(())
+                },
+            )
+            .unwrap();
+            let mut samples = hound::WavReader::open(&out).unwrap();
+            assert!(samples.samples::<i16>().all(|s| s.unwrap() == 0), "{id}");
+        }
+        // Also when the audio was deleted after that.
+        let file = dir.join("d-mic.wav");
+        crate::commands::write_wav(&file, &[0.5; 9_000], 48_000, 1).unwrap();
+        let kept = with_sources(
+            || export_sources(&dir, "d", "mic"),
+            |sources| {
+                write_sources(sources, &out, 0)?;
+                let passage = Passage {
+                    file: file.clone(),
+                    ms: 0..1_000,
+                };
+                prepare(&[passage])
+                    .unwrap()
+                    .apply(&Default::default())
+                    .unwrap();
+                std::fs::remove_file(&file).map_err(|e| e.to_string())
+            },
+        );
+        assert_eq!(kept, Err("error.recording.audio_missing".to_string()));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_position_counts_from_the_track_that_began_first() {
+        let start = std::time::Instant::now();
+        let later = start + std::time::Duration::from_millis(300);
+        let position = |mic, sys| super::position_ms(mic, sys);
+        assert_eq!(position(None, None), None);
+        assert_eq!(position(Some((None, 0)), None), Some(0));
+        assert_eq!(position(Some((Some(start), 5_000)), None), Some(5_000));
+        assert_eq!(
+            position(Some((Some(later), 5_000)), Some((Some(start), 5_100))),
+            Some(5_300)
+        );
+        // No sound of the computer yet.
+        assert_eq!(
+            position(Some((Some(later), 5_000)), Some((None, 0))),
+            Some(5_000)
+        );
     }
 
     #[test]

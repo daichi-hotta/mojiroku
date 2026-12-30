@@ -71,6 +71,12 @@ of the running stream off and on again:
 
 While there is sound, this happens at most once in 10 s.
 
+In 3 of 13 runs of the meeting test the app waited 3 s after a loss in the middle of sound, and one of them failed
+(2026-12-30). By chance the last sample would be that quiet in 1 of 50, so something quiet must often stand between
+the sound and the zeros. What, is not known: the app now writes to its log how loud the sound was in the last 0.1, 1,
+5 and 20 ms before a repair, and the test prints that. Change the first two signs only with such values: windows of a
+few milliseconds without them took short fades for cuts, or pauses inside a voice for fades.
+
 It takes about 0.1 s, in which no blocks come. The time stamps of the blocks tell how long the gap was, and it is
 filled with zeros, so the system track keeps its length and stays in step with the microphone. The two calls run on
 a thread of their own, because they wait for macOS: neither the recording nor Stop may hang on them. If the first

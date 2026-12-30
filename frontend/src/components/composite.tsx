@@ -2,6 +2,7 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
+import { placesOf } from "@/lib/find";
 import {
   formatTimestamp,
   speakerChipStyle,
@@ -132,22 +133,16 @@ export function SpeakerChip({
 
 /** Highlight case-insensitive matches (#111). */
 export function markMatches(text: string, query: string): ReactNode {
-  const q = query.trim();
-  if (!q) return text;
-  const lower = text.toLowerCase();
-  const needle = q.toLowerCase();
   const out: ReactNode[] = [];
   let from = 0;
-  let at = lower.indexOf(needle, from);
-  while (at >= 0) {
+  for (const [at, end] of placesOf(text, query)) {
     if (at > from) out.push(text.slice(from, at));
     out.push(
       <mark key={at} className="rounded-sm bg-amber/30 px-px text-ink">
-        {text.slice(at, at + needle.length)}
+        {text.slice(at, end)}
       </mark>,
     );
-    from = at + needle.length;
-    at = lower.indexOf(needle, from);
+    from = end;
   }
   if (from < text.length) out.push(text.slice(from));
   return out;
@@ -211,6 +206,8 @@ export function TranscriptList({
   query = "",
   currentMatchIdx = null,
   edit,
+  below,
+  pick,
   className,
 }: {
   segments: Segment[];
@@ -249,11 +246,16 @@ export function TranscriptList({
     onDraft: (text: string) => void;
     onSave: (seg: Segment, text: string) => Promise<void>;
   };
+  /** Shown under one line while it is not edited (#625). */
+  below?: { idx: number; content: ReactNode };
+  /** Choose lines instead of anything else (ADR-0095). A click on the time still plays. */
+  pick?: { chosen: ReadonlySet<number>; onPick: (seg: Segment) => void };
   className?: string;
 }) {
   const bubbles = sides && segments.some((seg) => seg.speaker_id);
   return (
-    <ol className={cx(!bubbles && "divide-y divide-line", className)}>
+    // The buttons that lie over the lines must not lie over the bars of the page.
+    <ol className={cx(!bubbles && "divide-y divide-line", pick && "isolate", className)}>
       {segments.map((seg, i) => (
         <TranscriptRow
           key={seg.idx}
@@ -273,6 +275,9 @@ export function TranscriptList({
           editor={edit?.idx === seg.idx ? edit : undefined}
           editLockedTitle={edit && edit.idx !== null ? edit.lockedTitle : undefined}
           onEdit={edit?.onEdit}
+          below={below?.idx === seg.idx ? below.content : undefined}
+          onPick={pick?.onPick}
+          picked={pick?.chosen.has(seg.idx) ?? false}
         />
       ))}
     </ol>
@@ -351,6 +356,9 @@ const TranscriptRow = memo(function TranscriptRow({
   editor,
   editLockedTitle,
   onEdit,
+  below,
+  onPick,
+  picked,
 }: {
   seg: Segment;
   sides: boolean;
@@ -372,6 +380,9 @@ const TranscriptRow = memo(function TranscriptRow({
   };
   editLockedTitle?: string;
   onEdit?: (seg: Segment | null) => void;
+  below?: ReactNode;
+  onPick?: (seg: Segment) => void;
+  picked: boolean;
 }) {
   const { t, lang } = useI18n();
   const own = seg.speaker_id === SELF_SPEAKER_ID;
@@ -386,6 +397,7 @@ const TranscriptRow = memo(function TranscriptRow({
         aria-label={`${t.composite.playFromHere} ${formatTimestamp(seg.start_ms)}`}
         className={cx(
           "h-fit shrink-0 rounded-tag px-1 font-mono text-[11px] tnum transition-colors hover:bg-hover hover:text-brand-light",
+          onPick && "relative z-20",
           sides ? "py-1" : "pt-1",
           active ? "text-brand-light" : "text-dim",
         )}
@@ -432,6 +444,15 @@ const TranscriptRow = memo(function TranscriptRow({
       )}
     </>
   );
+  // Over the whole line, so that any place of it can be clicked.
+  const picker = onPick && (
+    <button
+      aria-pressed={picked}
+      aria-label={`${t.passage.pick} ${formatTimestamp(seg.start_ms)} ${seg.text}`}
+      onClick={() => onPick(seg)}
+      className={cx("absolute -inset-x-1 inset-y-0 z-10 rounded-ctl transition-colors", picked ? "bg-red/13" : "hover:bg-hover/50")}
+    />
+  );
   // Shown on hover and focus.
   const action = "h-6 w-6 shrink-0 self-start opacity-0 group-focus-within:opacity-100 group-hover:opacity-100";
   const pencil = onEdit && !editor && (
@@ -451,8 +472,9 @@ const TranscriptRow = memo(function TranscriptRow({
       <li
         data-seg-idx={seg.idx}
         aria-current={active ? "true" : undefined}
-        className={cx("group", sameSpeaker ? "mt-1" : "mt-4 first:mt-0")}
+        className={cx("group", onPick && "relative", sameSpeaker ? "mt-1" : "mt-4 first:mt-0")}
       >
+        {picker}
         <SpeechBubble
           own={own}
           // Name a speaker once for consecutive lines.
@@ -478,6 +500,7 @@ const TranscriptRow = memo(function TranscriptRow({
         >
           {body}
         </SpeechBubble>
+        {below && !editor && <div className={cx("flex", own && "justify-end")}>{below}</div>}
       </li>
     );
   }
@@ -487,13 +510,18 @@ const TranscriptRow = memo(function TranscriptRow({
       aria-current={active ? "true" : undefined}
       className={cx(
         "group flex gap-3 rounded-ctl px-1 py-2.5 text-[15px] leading-relaxed transition-colors",
+        onPick && "relative",
         active && "bg-brand/10",
         currentMatch && "outline outline-2 outline-amber/60",
       )}
     >
+      {picker}
       {time}
       {chip}
-      <div className={cx("min-w-0", onEdit && "flex-1")}>{body}</div>
+      <div className={cx("min-w-0", onEdit && "flex-1")}>
+        {body}
+        {!editor && below}
+      </div>
       {pencil}
     </li>
   );
@@ -666,5 +694,15 @@ export function EmptyState({
       <div className="text-[14px] text-sub">{title}</div>
       {hint && <div className="max-w-sm text-[12px] text-muted">{hint}</div>}
     </div>
+  );
+}
+
+/** Blinks while sound is recorded. */
+export function RecordingDot({ paused, title }: { paused: boolean; title?: string }) {
+  return (
+    <span
+      title={title}
+      className={cx("h-2 w-2 rounded-full ring-[3px]", paused ? "bg-amber ring-amber/20" : "animate-mjpulse bg-live ring-live/20")}
+    />
   );
 }

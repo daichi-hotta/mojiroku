@@ -5,6 +5,8 @@ import { cx } from "@/lib/cx";
 import { clearJobStart, markJobStart, markStageStart } from "@/lib/jobClock";
 import { isJobShown } from "@/lib/jobFocus";
 import { longRecordingAction } from "@/lib/longRecording";
+import { noteIsSaved, readNote, saveNote, whenSaved, writeNote } from "@/lib/notes";
+import { copyText } from "@/lib/share";
 import { finishParticipants, type ParticipantList } from "@/lib/participants";
 import {
   cancelMeetingRecording,
@@ -24,7 +26,11 @@ import {
   stopMicRecording,
   useJobUpdate,
   useCallOver,
+  pauseRecording,
+  setTrayRecording,
   useMeetingStarting,
+  useTrayPause,
+  useTrayRecord,
   useMeetingLiveSnapshot,
   type LiveSnapshot,
 } from "@/lib/tauri";
@@ -49,6 +55,10 @@ import { MeetingView } from "@/features/meeting/MeetingView";
 import { SpeakersView } from "@/features/speakers/SpeakersView";
 import { DictationView } from "@/features/dictation/DictationView";
 import { SeriesDigest } from "@/features/digest/SeriesDigest";
+import { isDetailOpen } from "@/lib/inflightSummaries";
+import { hasUnsavedText } from "@/lib/unsavedText";
+import { useAutoMinutes } from "@/lib/useAutoMinutes";
+import { useMinutesFolder } from "@/lib/minutesFolder";
 import { useLiveTranslation } from "@/lib/useLiveTranslation";
 import type { TranslationTarget } from "@/lib/liveTranslation";
 
@@ -115,6 +125,14 @@ function App() {
   });
   const meetingRef = useRef(meeting);
   meetingRef.current = meeting;
+  // The ref at once, so that a late answer of an earlier call does not bring the recording back.
+  // Takes the message with "Open" away that a recording has started.
+  const dropStarted = useRef(() => {});
+  const endMeeting = useCallback(() => {
+    dropStarted.current();
+    meetingRef.current = { status: "idle", startedAt: null, title: null };
+    setMeeting(meetingRef.current);
+  }, []);
   // Block repeated starts synchronously while waiting on permission checks.
   const startingRef = useRef(false);
   // Disable competing home cards during startup.
@@ -192,16 +210,14 @@ function App() {
   }, []);
 
   // Switch immediately and patch only language on fresh settings.
-  const setLang = useCallback((next: Locale) => {
+  const setLang = useCallback(async (next: Locale) => {
     setLangState(next);
-    void (async () => {
-      try {
-        const cur = await getSettings();
-        await setSettings({ ...cur, language: next });
-      } catch {
-        /* If saving fails, the old locale returns on restart. */
-      }
-    })();
+    try {
+      const cur = await getSettings();
+      await setSettings({ ...cur, language: next });
+    } catch {
+      /* If saving fails, the old locale returns on restart. */
+    }
   }, []);
 
   const navigate = useCallback((next: Route) => {
@@ -214,8 +230,9 @@ function App() {
   const toast = useCallback((message: string, kind: ToastKind = "info", action?: ToastAction) => {
     const id = ++toastSeq.current;
     setToasts((t) => [...t, { id, message, kind, action }]);
-    // Leave actionable toasts visible longer.
-    window.setTimeout(() => dropToast(id), action ? 6000 : 2200);
+    // Actions and errors need more time.
+    if (!action?.keep) window.setTimeout(() => dropToast(id), action || kind === "error" ? 6000 : 2200);
+    return () => dropToast(id);
   }, [dropToast]);
   // Read sidebar titles synchronously for completion toasts.
   const recentsRef = useRef<RecordingRow[]>([]);
@@ -272,6 +289,22 @@ function App() {
     }
   });
 
+  const minutesEnded = useRef((_id: string, _made: boolean) => {});
+  minutesEnded.current = (id, made) => {
+    const row = recentsRef.current.find((r) => r.recording.id === id);
+    const name = row && recordingTitle(row.recording, lang);
+    const ready = name ? t.job.minutesReadyNamed(name) : t.job.minutesReady;
+    const failed = name ? t.job.minutesFailedNamed(name) : t.job.minutesFailed;
+    const open = { label: t.job.open, onClick: () => navigate({ view: "detail", id }) };
+    toast(made ? ready : failed, made ? "success" : "error", isDetailOpen(id) ? undefined : open);
+  };
+  useMinutesFolder(lang, toast);
+  useAutoMinutes(
+    meeting.status !== "idle" || meetingStarting,
+    useCallback(() => meetingRef.current.status !== "idle" || startingRef.current, []),
+    useCallback((id, made) => minutesEnded.current(id, made), []),
+  );
+
   // The prompt of another event that started meanwhile stays.
   const dismissPendingMeeting = useCallback((id: string) => {
     setPendingMeeting((cur) => (cur?.id === id ? null : cur));
@@ -289,6 +322,11 @@ function App() {
   const peekDeniedMeeting = useCallback(() => deniedRef.current, []);
   useEffect(() => {
     if (route.view !== "meeting") deniedRef.current = { title: null, withoutMic: false, guests: [] };
+  }, [route.view]);
+  // Here and not on Home, because the menu bar icon follows the switch too.
+  const [withoutMic, setWithoutMic] = useState(false);
+  useEffect(() => {
+    if (route.view !== "home") setWithoutMic(false);
   }, [route.view]);
   /** The state of the captions and the translation for a recording that has just started. */
   const begin = useCallback((language: TranslationTarget | null, next: Omit<MeetingState, "status" | "startedAt">) => {
@@ -375,18 +413,45 @@ function App() {
     const wasTranslating = translationNow.current.enabled || translationNow.current.starting;
     translation.stop();
     const translations = translation.completed();
-    const { micOnly, title, recordOnly = false } = meetingRef.current;
+    const { micOnly, title, recordOnly = false, note = "" } = meetingRef.current;
     meetingRef.current = { ...meetingRef.current, status: "stopping", stoppedAt: Date.now() };
     setMeeting(meetingRef.current);
     const participants = finishParticipants(meetingRef.current.participants);
-    // Somebody who left a microphone recording while it is saved stays where they are.
-    const stay = () => micOnly && routeRef.current.view !== "recording";
+    // Somebody who left a microphone recording while it is saved, or who is typing, stays where they are.
+    const stay = () => (micOnly && routeRef.current.view !== "recording") || hasUnsavedText();
+    // For a note that has no other place left. It stays until the user takes it. `shown` gets what
+    // removes the message that a failed copy shows.
+    const copy = (read: () => Promise<string>, shown?: (remove: () => void) => void): ToastAction => ({
+      label: t.note.copy,
+      keep: true,
+      onClick: () =>
+        void read().then(copyText).then(
+          () => toast(t.note.copied, "success"),
+          (error) => {
+            const remove = toast(t.note.copyFailed(String(error)), "error", copy(read, shown));
+            shown?.(remove);
+          },
+        ),
+    });
     try {
       const res = await (micOnly
-        ? stopMicRecording(micOnly.diarize, title, translations, recordOnly, participants.names)
-        : stopMeetingRecording(title, translations, recordOnly, participants.names));
+        ? stopMicRecording(micOnly.diarize, title, translations, recordOnly, participants.names, note)
+        : stopMeetingRecording(title, translations, recordOnly, participants.names, note));
       if (participants.refused) toast(t.participants.notSaved(participants.refused), "error");
-      setMeeting({ status: "idle", startedAt: null, title: null });
+      if (res.note_error) {
+        writeNote(res.recording_id, note);
+        saveNote(res.recording_id).catch((e) => {
+          // Its page can have saved a newer text in the meantime, or do it later.
+          if (noteIsSaved(res.recording_id)) return;
+          const shown = (remove: () => void) => {
+            if (noteIsSaved(res.recording_id)) remove();
+            else whenSaved(res.recording_id, remove);
+          };
+          const action = copy(() => readNote(res.recording_id), shown);
+          shown(toast(`${t.note.notSaved}: ${translateError(e, t)}`, "error", action));
+        });
+      }
+      endMeeting();
       refreshRecents();
       const open = () => navigate({ view: "detail", id: res.recording_id });
       if (stay()) toast(t.recording.saved, "success", { label: t.job.open, onClick: open });
@@ -397,14 +462,42 @@ function App() {
         setMeeting(meetingRef.current);
         if (wasTranslating) setResumeTranslation(true);
         toast(t.meeting.translation.saveInvalid, "error");
-        navigate({ view: micOnly ? "recording" : "meeting" });
+        if (!hasUnsavedText()) navigate({ view: micOnly ? "recording" : "meeting" });
         return;
       }
-      toast(translateError(e, t), "error");
-      setMeeting({ status: "idle", startedAt: null, title: null });
+      toast(translateError(e, t), "error", note.trim() ? copy(async () => note) : undefined);
+      endMeeting();
       if (!stay()) navigate({ view: "home" });
     }
   }, [toast, refreshRecents, navigate, t]);
+
+  // The menu bar icon starts and stops a recording too (#630). A click that no longer fits does nothing. It
+  // starts what the screen in front would: with the switch of Home, or the meeting that waits for the permission.
+  useTrayRecord((start) => {
+    if (!start) return void stopMeeting();
+    if (meetingRef.current.status !== "idle") return;
+    const denied = deniedRef.current;
+    void startMeeting(denied.title, denied.withoutMic || withoutMic, denied.guests).then((result) => {
+      if (result !== "started" && result !== "denied") return;
+      const open = () => navigate({ view: "meeting" });
+      if (!hasUnsavedText()) return open();
+      const action = { label: t.job.open, onClick: open };
+      if (result === "started") dropStarted.current = toast(t.recording.started, "success", action);
+      else toast(t.meeting.permission.title, "error", action);
+    });
+  });
+  useEffect(() => {
+    const idle = meeting.status === "idle";
+    // Without the menu bar icon there is nothing to tell.
+    const enabled = idle ? !meetingStarting : meeting.status === "capturing";
+    setTrayRecording(!idle, !!meeting.paused, enabled).catch(() => {});
+  }, [meeting.status, meeting.paused, meetingStarting]);
+
+  const recordingNow = useCallback(() => {
+    const { status, micOnly } = meetingRef.current;
+    if (status !== "idle") return micOnly ? "mic" : "meeting";
+    return startingRef.current ? "meeting" : null;
+  }, []);
 
   const setMeetingRecordOnly = useCallback((recordOnly: boolean) => {
     if (meetingRef.current.status !== "capturing") return;
@@ -417,6 +510,28 @@ function App() {
     meetingRef.current = { ...meetingRef.current, participants };
     setMeeting(meetingRef.current);
   }, []);
+
+  const setMeetingNote = useCallback((note: string) => {
+    if (meetingRef.current.status !== "capturing") return;
+    meetingRef.current = { ...meetingRef.current, note };
+    setMeeting(meetingRef.current);
+  }, []);
+
+  const pauseMeeting = useCallback(async (paused: boolean) => {
+    const { status, startedAt } = meetingRef.current;
+    if (status !== "capturing") return;
+    try {
+      await pauseRecording(paused);
+    } catch (e) {
+      toast(translateError(e, t), "error");
+      return;
+    }
+    // Kept while Stop is saving too: a refused Stop goes on with the recording.
+    if (meetingRef.current.startedAt !== startedAt) return;
+    meetingRef.current = { ...meetingRef.current, paused };
+    setMeeting(meetingRef.current);
+  }, [toast, t]);
+  useTrayPause((paused) => void pauseMeeting(paused));
 
   useEffect(() => {
     if (!resumeTranslation || meeting.status !== "capturing") return;
@@ -431,12 +546,12 @@ function App() {
     const { micOnly } = meetingRef.current;
     translation.reset();
     setLiveSnapshot(null);
-    setMeeting({ status: "idle", startedAt: null, title: null });
+    endMeeting();
     // Resources of a meeting may already be released.
     discardingRef.current = micOnly
       ? cancelMicRecording().then(
-          () => toast(t.recording.discarded, "info"),
-          (e) => toast(translateError(e, t), "error"),
+          () => void toast(t.recording.discarded, "info"),
+          (e) => void toast(translateError(e, t), "error"),
         )
       : cancelMeetingRecording().catch(() => {});
     await discardingRef.current;
@@ -528,11 +643,12 @@ function App() {
   return (
     <I18nCtx.Provider value={{ lang, t: dicts[lang], setLang }}>
     <AppCtx.Provider
-      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, startMic, silencedCount, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, setMeetingParticipants, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
+      value={{ route, navigate, toast, refreshRecents, meeting, recordingNow, meetingStarting, startMic, silencedCount, withoutMic, setWithoutMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, setMeetingParticipants, setMeetingNote, pauseMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
     >
-      <div className="flex h-screen w-screen overflow-hidden bg-bg text-body">
+      {/* A dialog makes this part unreachable (components/ui.tsx). */}
+      <div id="mj-app" className="flex h-screen w-screen overflow-hidden bg-bg text-body">
         <Sidebar recents={recents} activeJobIds={activeJobIds} />
-        <main id="mj-main" className="relative min-w-0 flex-1 overflow-y-auto">
+        <main id="mj-main" className="relative outline-none min-w-0 flex-1 overflow-y-auto">
           <Router route={route} />
         </main>
       </div>
@@ -551,7 +667,7 @@ function App() {
       )}
 
       {/* Toasts */}
-      <div className="pointer-events-none fixed bottom-5 left-1/2 z-[60] flex -translate-x-1/2 flex-col items-center gap-2">
+      <div role="status" className="pointer-events-none fixed bottom-5 left-1/2 z-[60] flex -translate-x-1/2 flex-col items-center gap-2">
         {toasts.map((t) => (
           <div
             key={t.id}
@@ -578,6 +694,15 @@ function App() {
                 {t.action.label}
               </button>
             )}
+            {t.action?.keep && (
+              <button
+                onClick={() => dropToast(t.id)}
+                aria-label={dicts[lang].common.close}
+                className="pointer-events-auto rounded-md p-1 text-dim transition-colors hover:text-ink"
+              >
+                <XIcon size={13} />
+              </button>
+            )}
           </div>
         ))}
       </div>
@@ -591,10 +716,10 @@ function Router({ route }: { route: Route }) {
     case "home":
       return <HomeView />;
     case "history":
-      return <HistoryView />;
+      return <HistoryView person={route.person} />;
     case "detail":
       // Remount per recording to reset playback, tracking, search and stop state (#110).
-      return route.id ? <DetailView key={route.id} id={route.id} line={route.line} /> : <HomeView />;
+      return route.id ? <DetailView key={route.id} id={route.id} line={route.line} find={route.find} note={route.note} /> : <HomeView />;
     case "settings":
       return <SettingsView section={route.section} />;
     case "meeting":

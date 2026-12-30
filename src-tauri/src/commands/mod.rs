@@ -3,10 +3,14 @@
 //! Move heavy work to spawn_blocking.
 
 pub mod ask;
+pub mod audio_storage;
+pub mod backup;
 pub mod export;
 pub mod history;
 pub mod jobs;
 pub mod mcp;
+pub mod minutes_folder;
+pub mod passage;
 pub mod recording;
 pub mod settings;
 pub mod speaker;
@@ -35,6 +39,9 @@ pub(crate) struct StartJobResult {
     pub recording_id: String,
     /// Queued job ID, absent for audio-only saves (ADR-0024).
     pub job_id: Option<String>,
+    /// Why the note of the user was not saved with the recording (Issue #644).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note_error: Option<String>,
 }
 
 /// Background job update (job://update).
@@ -111,8 +118,24 @@ pub(crate) async fn acquire_heavy_job_for(
         emit_progress_for(app, event, recording_id, "queued", 0, None);
     }
     let permit = acquire_counted(&HEAVY_ML_JOB, &HEAVY_JOB_WAITERS).await;
-    crate::live_translation::unload(app).await;
-    permit
+    let app = app.clone();
+    keep_during(permit, async move {
+        crate::live_translation::unload(&app).await;
+    })
+    .await
+}
+
+/// `permit` after `work`. A caller that stops waiting ends neither: Stop must not let the next job load
+/// its model beside a translator that has not exited yet.
+async fn keep_during<P: Send + 'static>(
+    permit: P,
+    work: impl std::future::Future<Output = ()> + Send + 'static,
+) -> P {
+    let task = tauri::async_runtime::spawn(async move {
+        work.await;
+        permit
+    });
+    task.await.expect("unloading the translator does not panic")
 }
 
 /// Track acquire_heavy_job_for callers because the semaphore hides waiters.
@@ -124,7 +147,16 @@ pub(crate) fn heavy_job_waits() -> bool {
     HEAVY_JOB_WAITERS.load(Ordering::SeqCst) > 0
 }
 
-/// Counts one waiter in `HEAVY_JOB_WAITERS` until it is dropped.
+/// Callers of `acquire_heavy_job_permit`: jobs of the queue and live captions.
+static OTHER_WAITERS: AtomicUsize = AtomicUsize::new(0);
+
+/// Automatic minutes give way to everything that waits for the permit (ADR-0089). A translation of a
+/// transcript never waits for it.
+pub(crate) fn anything_waits() -> bool {
+    heavy_job_waits() || OTHER_WAITERS.load(Ordering::SeqCst) > 0
+}
+
+/// Counts one waiter in its counter until it is dropped.
 pub(crate) struct Waiting<'a>(&'a AtomicUsize);
 
 impl<'a> Waiting<'a> {
@@ -152,27 +184,26 @@ async fn acquire_counted(
         .expect("HEAVY_ML_JOB semaphore は close しない")
 }
 
-/// Set while a transcript translation holds `HEAVY_ML_JOB`. Only such a holder gives way to a
-/// dictation (ADR-0062, Issue #458).
-static TRANSLATION_HOLDS: AtomicBool = AtomicBool::new(false);
+/// Set while a transcript translation, automatic minutes or the first run of a model hold `HEAVY_ML_JOB`. Only
+/// such a holder gives way to a dictation (ADR-0062, ADR-0089, ADR-0084, Issue #458).
+static HOLDER_GIVES_WAY: AtomicBool = AtomicBool::new(false);
 
-/// Tells dictation that a translation holds the permit, until it is dropped. Drop it before the
+/// Tells dictation that the holder of the permit gives way, until it is dropped. Drop it before the
 /// permit.
-pub(crate) struct TranslationHolds(());
+pub(crate) struct GivesWay(());
 
-pub(crate) fn translation_holds() -> TranslationHolds {
-    TRANSLATION_HOLDS.store(true, Ordering::SeqCst);
-    TranslationHolds(())
+pub(crate) fn gives_way() -> GivesWay {
+    HOLDER_GIVES_WAY.store(true, Ordering::SeqCst);
+    GivesWay(())
 }
 
-impl Drop for TranslationHolds {
+impl Drop for GivesWay {
     fn drop(&mut self) {
-        TRANSLATION_HOLDS.store(false, Ordering::SeqCst);
+        HOLDER_GIVES_WAY.store(false, Ordering::SeqCst);
     }
 }
 
 /// The permit of a dictation, or its wait for a translation that gives way.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only dictation uses it
 pub(crate) enum DictationTurn {
     /// Never read: dropping it gives the permit back.
     Held(#[allow(dead_code)] tokio::sync::SemaphorePermit<'static>),
@@ -185,16 +216,13 @@ pub(crate) enum DictationTurn {
 }
 
 /// How often a waiting dictation looks whether a translation still holds the permit.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only dictation uses it
 const LOOK_AT_HOLDER: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// The permit at once, the wait when a translation holds it, or `None` when other work does.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only dictation uses it
 pub(crate) fn claim_for_dictation() -> Option<DictationTurn> {
-    claim(&HEAVY_ML_JOB, &HEAVY_JOB_WAITERS, &TRANSLATION_HOLDS)
+    claim(&HEAVY_ML_JOB, &HEAVY_JOB_WAITERS, &HOLDER_GIVES_WAY)
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only dictation uses it
 fn claim(
     semaphore: &'static tokio::sync::Semaphore,
     waiters: &'static AtomicUsize,
@@ -214,7 +242,6 @@ fn claim(
     })
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only dictation uses it
 impl DictationTurn {
     /// Blocks the thread until the permit comes, at most `limit`, and counts in `HEAVY_JOB_WAITERS`
     /// meanwhile, so that the translation stops. Ends early once no translation holds the permit
@@ -264,10 +291,7 @@ impl DictationTurn {
 /// Acquire silently for background workers that emit their own updates. Work that loads a model of
 /// its own calls `live_translation::unload` next, as `acquire_heavy_job_for` does.
 pub(crate) async fn acquire_heavy_job_permit() -> tokio::sync::SemaphorePermit<'static> {
-    HEAVY_ML_JOB
-        .acquire()
-        .await
-        .expect("HEAVY_ML_JOB semaphore は close しない")
+    acquire_counted(&HEAVY_ML_JOB, &OTHER_WAITERS).await
 }
 
 // Shared command helpers
@@ -281,7 +305,7 @@ pub(crate) fn core_err(e: mojiroku_core::CoreError) -> String {
     use mojiroku_core::CoreError;
     match e {
         CoreError::Cancelled => crate::jobs::JOB_CANCELED.to_string(),
-        CoreError::Model(m) | CoreError::Calendar(m) | CoreError::Db(m)
+        CoreError::Model(m) | CoreError::Calendar(m) | CoreError::Db(m) | CoreError::Io(m)
             if m.starts_with("error.") =>
         {
             m
@@ -402,6 +426,7 @@ pub(crate) fn insert_recording_and_maybe_enqueue(
         &[],
         &[],
         &[],
+        "",
     )
 }
 
@@ -421,6 +446,7 @@ pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
     captions: &[mojiroku_core::store::SavedLiveCaption],
     switches: &[mojiroku_core::LanguageSwitch],
     participants: &[String],
+    note: &str,
 ) -> Result<StartJobResult, String> {
     // Snapshot language and diarization when enqueueing.
     let params = if record_only {
@@ -428,7 +454,7 @@ pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
     } else {
         Some(jobs::snapshot_params(app, diarize)?)
     };
-    let job_id = save_recording_and_maybe_enqueue(
+    let (job_id, note_error) = save_recording_and_maybe_enqueue(
         store,
         recording,
         params.as_ref(),
@@ -437,19 +463,20 @@ pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
         captions,
         switches,
         participants,
+        note,
     )?;
-    if job_id.is_some() {
-        queue.wake();
-    }
+    // Also without a job: the worker then makes the tracks smaller (ADR-0090).
+    queue.wake();
     Ok(StartJobResult {
         recording_id: recording.id.clone(),
         job_id,
+        note_error,
     })
 }
 
 /// Store side of [`insert_recording_and_maybe_enqueue_with_live_history`]: saves the row,
 /// live history and start offset, then queues a transcription job only when `params` is
-/// given (None saves audio only). Returns the job ID. Kept apart from the AppHandle
+/// given (None saves audio only). Returns the job ID and why the note was not saved. Kept apart from the AppHandle
 /// so it can be tested against an in-memory store.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn save_recording_and_maybe_enqueue(
@@ -461,7 +488,8 @@ pub(crate) fn save_recording_and_maybe_enqueue(
     captions: &[mojiroku_core::store::SavedLiveCaption],
     switches: &[mojiroku_core::LanguageSwitch],
     participants: &[String],
-) -> Result<Option<String>, String> {
+    note: &str,
+) -> Result<(Option<String>, Option<String>), String> {
     store
         .insert_recording_with_live_history(recording, translations, captions)
         .map_err(|e| e.to_string())?;
@@ -481,14 +509,19 @@ pub(crate) fn save_recording_and_maybe_enqueue(
             core_err(e)
         );
     }
+    // Here, so that quitting during Stop does not lose it. The app keeps a note that was not saved.
+    let note_error = match note.trim() {
+        "" => None,
+        _ => store.set_note(&recording.id, note).map_err(core_err).err(),
+    };
     let Some(params) = params else {
-        return Ok(None);
+        return Ok((None, note_error));
     };
     let jid = uuid::Uuid::new_v4().to_string();
     store
         .enqueue_job(&jid, &recording.id, "transcribe", params)
         .map_err(|e| e.to_string())?;
-    Ok(Some(jid))
+    Ok((Some(jid), note_error))
 }
 
 /// Forward background progress to job://update.
@@ -527,20 +560,21 @@ pub(crate) fn job_progress_callback(
 }
 
 /// Accepted import extensions, case insensitive.
-/// Include everything in HomeView.tsx AUDIO_EXT. Only allow formats enabled in Symphonia.
-/// Its isomp4 decoder handles MP4 and MOV containers.
-const IMPORT_EXTENSIONS: &[&str] = &[
-    "mp3", "wav", "m4a", "aac", "aiff", "flac", "ogg", "mp4", "mov",
-];
+/// With VIDEO_EXTENSIONS the same as IMPORT_EXT in HomeView.tsx. Only allow formats enabled in Symphonia.
+const AUDIO_EXTENSIONS: &[&str] = &["mp3", "wav", "m4a", "aac", "aiff", "flac", "ogg"];
+/// Only their sound is kept (ADR-0097).
+const VIDEO_EXTENSIONS: &[&str] = &["mp4", "m4v", "mov"];
+
+fn has_extension(path: &std::path::Path, known: &[&str]) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| known.iter().any(|x| x.eq_ignore_ascii_case(e)))
+}
 
 /// Check for a regular file with a supported extension.
 /// Follow symlinks but reject directories, devices and FIFOs. Copying a FIFO would block.
 fn check_import_source(path: &std::path::Path) -> Result<(), String> {
-    let supported = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| IMPORT_EXTENSIONS.iter().any(|x| x.eq_ignore_ascii_case(e)));
-    if !supported {
+    if !has_extension(path, AUDIO_EXTENSIONS) && !has_extension(path, VIDEO_EXTENSIONS) {
         return Err("error.recording.unsupported_file".into());
     }
     match std::fs::metadata(path) {
@@ -550,7 +584,7 @@ fn check_import_source(path: &std::path::Path) -> Result<(), String> {
     }
 }
 
-/// Copy imported originals under the recording ID.
+/// Copy imported originals under the recording ID, but only the sound of a video.
 /// Workers read this copy. If it fails, create neither a recording nor a job (ADR-0023/0024).
 /// Validate just before copying and run the copy off the async executor.
 pub(crate) async fn copy_recording_original(
@@ -559,21 +593,30 @@ pub(crate) async fn copy_recording_original(
     src_path: &str,
 ) -> Result<(), String> {
     let rec_dir = resolve_recordings_dir(app)?;
-    let ext = std::path::Path::new(src_path)
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("bin")
-        .to_string();
-    let src = src_path.to_string();
-    let dest = rec_dir.join(format!("{id}.{ext}"));
-    tauri::async_runtime::spawn_blocking(move || {
-        check_import_source(std::path::Path::new(&src))?;
-        std::fs::create_dir_all(&rec_dir)
-            .and_then(|_| std::fs::copy(&src, &dest).map(|_| ()))
-            .map_err(|e| format!("error.recording.copy_failed: {e}"))
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    let (src, id) = (std::path::PathBuf::from(src_path), id.to_string());
+    tauri::async_runtime::spawn_blocking(move || copy_import(&src, &rec_dir, &id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn copy_import(src: &std::path::Path, rec_dir: &std::path::Path, id: &str) -> Result<(), String> {
+    check_import_source(src)?;
+    let failed = |e: &dyn std::fmt::Display| format!("error.recording.copy_failed: {e}");
+    std::fs::create_dir_all(rec_dir).map_err(|e| failed(&e))?;
+    if has_extension(src, VIDEO_EXTENSIONS) {
+        return match mojiroku_core::audio::video::keep_sound(src, &rec_dir.join(id)) {
+            Ok(Some(_)) => Ok(()),
+            Ok(None) => Err("error.recording.no_sound".into()),
+            Err(mojiroku_core::error::CoreError::Audio(e)) => {
+                Err(format!("error.recording.video_broken: {e}"))
+            }
+            Err(e) => Err(failed(&e)),
+        };
+    }
+    let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("bin");
+    std::fs::copy(src, rec_dir.join(format!("{id}.{ext}")))
+        .map(|_| ())
+        .map_err(|e| failed(&e))
 }
 
 /// Write interleaved f32 PCM as 16-bit WAV.
@@ -593,6 +636,22 @@ pub(crate) fn write_wav(
 mod tests {
     use super::*;
     use mojiroku_core::store::{CaptionTrack, JobParams, SavedLiveCaption, SavedLiveTranslation};
+
+    #[tokio::test]
+    async fn a_stop_keeps_the_permit_until_the_translator_has_ended() {
+        static PERMITS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+        let (ended, translator) = tokio::sync::oneshot::channel::<()>();
+        let turn = keep_during(PERMITS.acquire().await.unwrap(), async {
+            translator.await.unwrap();
+        });
+        let soon = std::time::Duration::from_millis(50);
+        // The timeout drops the turn, as a stop does.
+        assert!(tokio::time::timeout(soon, turn).await.is_err());
+        assert!(PERMITS.try_acquire().is_err());
+        ended.send(()).unwrap();
+        let next = tokio::time::timeout(std::time::Duration::from_secs(3), PERMITS.acquire());
+        assert!(next.await.is_ok());
+    }
 
     #[test]
     fn only_a_real_title_replaces_the_default() {
@@ -743,10 +802,10 @@ mod tests {
 
     #[test]
     fn translation_flag_is_cleared_on_drop() {
-        let holds = translation_holds();
-        assert!(TRANSLATION_HOLDS.load(Ordering::SeqCst));
+        let holds = gives_way();
+        assert!(HOLDER_GIVES_WAY.load(Ordering::SeqCst));
         drop(holds);
-        assert!(!TRANSLATION_HOLDS.load(Ordering::SeqCst));
+        assert!(!HOLDER_GIVES_WAY.load(Ordering::SeqCst));
     }
 
     /// Audio-only meetings retain the recording and start offset (Issue #224).
@@ -759,7 +818,7 @@ mod tests {
             language: language.into(),
         };
         let switches = [switch(0, "ja"), switch(42_000, "en")];
-        let job = save_recording_and_maybe_enqueue(
+        let (job, note_error) = save_recording_and_maybe_enqueue(
             &store,
             &meeting_row("m1"),
             None,
@@ -768,10 +827,12 @@ mod tests {
             &captions,
             &switches,
             &[" 佐藤 ".into(), "Lee".into()],
+            "価格を聞く\n",
         )
         .unwrap();
 
-        assert_eq!(job, None);
+        assert_eq!((job, note_error), (None, None));
+        assert_eq!(store.note("m1").unwrap(), "価格を聞く\n");
         assert_eq!(store.participants("m1").unwrap(), ["佐藤", "Lee"]);
         assert_eq!(store.get_language_switches("m1").unwrap(), switches);
         assert!(store.get_recording_detail("m1").unwrap().is_some());
@@ -801,7 +862,7 @@ mod tests {
             at_ms: 5,
             language: "en".into(),
         }];
-        let job = save_recording_and_maybe_enqueue(
+        let (job, note_error) = save_recording_and_maybe_enqueue(
             &store,
             &meeting_row("m2"),
             Some(&params),
@@ -811,9 +872,13 @@ mod tests {
             &refused,
             // A refused participant list does not stop the save either (Issue #489).
             &["sato@example.com".into()],
+            // Nor does a note that is too long.
+            &"あ".repeat(20_001),
         )
-        .unwrap()
-        .expect("job id");
+        .unwrap();
+        let job = job.expect("job id");
+        assert_eq!(note_error.as_deref(), Some("error.note.too_long"));
+        assert_eq!(store.note("m2").unwrap(), "");
         assert!(store.get_language_switches("m2").unwrap().is_empty());
         assert!(store.participants("m2").unwrap().is_empty());
 
@@ -866,8 +931,10 @@ mod tests {
         let plain = mojiroku_core::CoreError::Model("notion json: bad".into());
         assert_eq!(core_err(plain), "model error: notion json: bad");
 
-        let io = mojiroku_core::CoreError::Io("error.model.download: fake".into());
-        assert_eq!(core_err(io), "io error: error.model.download: fake");
+        let io = mojiroku_core::CoreError::Io("error.backup.write: disk full".into());
+        assert_eq!(core_err(io), "error.backup.write: disk full");
+        let audio = mojiroku_core::CoreError::Audio("error.model.download: fake".into());
+        assert_eq!(core_err(audio), "audio error: error.model.download: fake");
 
         // Include Db errors for speaker corrections (Issue #19).
         let db = mojiroku_core::CoreError::Db("error.segment.not_found".into());
@@ -930,6 +997,42 @@ mod tests {
             .unwrap_err()
             .starts_with("error.recording.copy_failed: "));
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_the_sound_of_a_video_is_kept() {
+        let videos = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../crates/mojiroku-core/tests/fixtures");
+        let dir = std::env::temp_dir().join(format!("mojiroku-video-{}", uuid::Uuid::new_v4()));
+        copy_import(&videos.join("video-aac.mp4"), &dir, "a").unwrap();
+        copy_import(&videos.join("video-pcm.mov"), &dir, "b").unwrap();
+        let broken = dir.join("broken.mp4");
+        std::fs::write(&broken, b"x").unwrap();
+        assert!(copy_import(&broken, &dir, "c")
+            .unwrap_err()
+            .starts_with("error.recording.video_broken: "));
+        std::fs::remove_file(&broken).unwrap();
+        let mut names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|f| f.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["a.m4a", "b.wav"]);
+
+        // The decoder of macOS, which playback uses, reads all of it: three seconds at 32 kHz.
+        #[cfg(target_os = "macos")]
+        {
+            let wav = dir.join("a.wav");
+            let done = std::process::Command::new("/usr/bin/afconvert")
+                .args(["-f", "WAVE", "-d", "LEI16"])
+                .args([&dir.join("a.m4a"), &wav])
+                .status()
+                .unwrap();
+            assert!(done.success());
+            let samples = (std::fs::metadata(&wav).unwrap().len() / 2) as i64;
+            assert!((samples - 96_000).abs() < 8_000, "{samples} samples");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
