@@ -263,10 +263,16 @@ fn without_slips(spoken: &str, lang: Lang) -> String {
             }
             Some((start, fillers)) => {
                 let before = gap_before(spoken, &said, start);
+                // The dot of ".NET" belongs to the word.
+                let (gap, dot) = match gap.strip_suffix('.') {
+                    Some(gap) if gap.ends_with(char::is_whitespace) => (gap, "."),
+                    _ => (gap, ""),
+                };
                 text.push_str(match fillers && start > 0 {
                     true => joint(before, gap, lang, keeps_comma(spoken, &said, start - 1, i)),
                     false => before,
                 });
+                text.push_str(dot);
                 let starts_sentence = start == 0 || said[start].new_sentence;
                 let mut letters = word.chars();
                 match letters.next() {
@@ -1348,6 +1354,11 @@ mod tests {
                 "Hi John,\nthanks for the slides.",
             ),
             (Lang::En, "New line. .NET is great.", "\n.NET is great."),
+            (
+                Lang::En,
+                "Hello, new line um, .NET is great. We use, um, .NET.",
+                "Hello,\n.NET is great. We use .NET.",
+            ),
             (
                 Lang::En,
                 "Hi John, um new line, thanks. New line. Um.",
