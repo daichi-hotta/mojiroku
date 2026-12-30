@@ -169,6 +169,11 @@ pub struct OpenActionItem {
     pub index: usize,
     pub text: String,
     pub assignee: Option<String>,
+    /// Whom `assignee` can mean: `self` for the user, `everyone` for a team, and the names that the user
+    /// gave to speakers (`owners`).
+    pub people: Vec<String>,
+    /// Whether nobody but `people` can be meant.
+    pub owner_is_clear: bool,
     pub due: Option<String>,
 }
 
@@ -1305,6 +1310,55 @@ mod tests {
             vec![pair("r2", "C"), pair("r1", "A"), pair("r1", "B")],
             "a DB without done_at reads every to-do as open"
         );
+    }
+
+    #[test]
+    fn the_owner_with_the_name_of_the_user_is_the_user() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        let me = Speaker {
+            id: crate::merge::SELF_SPEAKER_ID.into(),
+            label: "自分".into(),
+            display_name: Some("佐藤".into()),
+        };
+        s.save_recording(&rec("r1"), &transcript(), &[me]).unwrap();
+        s.save_recording(&rec("r2"), &transcript(), &[]).unwrap();
+        for id in ["r1", "r2"] {
+            let owned = ActionItem {
+                assignee: Some("佐藤、田中".into()),
+                ..todo("A")
+            };
+            s.save_summary(id, &summary("minutes", vec![owned]))
+                .unwrap();
+        }
+        // Also where the user has not given the name again. Nobody has the name 「田中」.
+        for item in s.list_open_action_items().unwrap() {
+            assert_eq!(item.people, ["self"], "{}", item.recording_id);
+            assert!(!item.owner_is_clear);
+        }
+    }
+
+    #[test]
+    fn an_owner_is_not_clear_after_two_speakers_changed_names() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        let speaker = |id: &str, name: &str| Speaker {
+            id: id.into(),
+            label: id.into(),
+            display_name: (!name.is_empty()).then(|| name.into()),
+        };
+        let speakers = [speaker("S1", "Sam"), speaker("S2", "")];
+        s.save_recording(&rec("r1"), &transcript(), &speakers)
+            .unwrap();
+        let owned = ActionItem {
+            assignee: Some("Sam".into()),
+            ..todo("A")
+        };
+        s.save_summary("r1", &summary("minutes", vec![owned]))
+            .unwrap();
+        let is_clear = || s.list_open_action_items().unwrap()[0].owner_is_clear;
+        assert!(is_clear());
+        s.rename_speaker("r1", "S1", Some("Kim")).unwrap();
+        s.rename_speaker("r1", "S2", Some("Sam")).unwrap();
+        assert!(!is_clear());
     }
 
     #[test]

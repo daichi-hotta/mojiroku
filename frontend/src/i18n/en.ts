@@ -86,6 +86,13 @@ const en: Dict = {
     recordThisMeeting: "Record this meeting",
     todos: "To-dos",
     todosMore: (n: number) => `Show ${n} more`,
+    todoOwner: "Filter by person",
+    todosOfAll: "Everyone",
+    todosOfMe: "Me",
+    noTodosOfOne: "This person has no open to-dos.",
+    todosUnsure: (n: number) => `Show ${n} more without a clear owner`,
+    copyTodos: "Copy the to-dos",
+    todosCopied: "Copied the to-dos",
     recordOnly: {
       label: "Save audio only",
       title: "Save audio only (transcribe later)",

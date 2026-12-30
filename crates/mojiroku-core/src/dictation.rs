@@ -263,9 +263,21 @@ fn without_slips(spoken: &str, lang: Lang) -> String {
             }
             Some((start, fillers)) => {
                 let before = gap_before(spoken, &said, start);
-                // The dot of ".NET" belongs to the word.
+                // The dot of ".NET" belongs to the word. Without a space or a comma before it, it is the full
+                // stop of the filler unless the word is known for its dot.
+                let has_dot = ["NET", "env", "gitignore"].iter().any(|name| {
+                    let rest = word.strip_prefix(name);
+                    rest.is_some_and(|r| !r.starts_with(|c: char| c.is_ascii_alphabetic()))
+                });
+                let is_alone = lang == Lang::Ja && !before.ends_with('.');
                 let (gap, dot) = match gap.strip_suffix('.') {
-                    Some(gap) if gap.ends_with(char::is_whitespace) => (gap, "."),
+                    // The gap of "..." ends with a dot.
+                    Some(gap)
+                        if gap.ends_with(|c: char| c.is_whitespace() || "、。，,".contains(c))
+                            || has_dot && (gap.ends_with('…') || gap.is_empty() && is_alone) =>
+                    {
+                        (gap, ".")
+                    }
                     _ => (gap, ""),
                 };
                 text.push_str(match fillers && start > 0 {
@@ -276,10 +288,11 @@ fn without_slips(spoken: &str, lang: Lang) -> String {
                 let starts_sentence = start == 0 || said[start].new_sentence;
                 let mut letters = word.chars();
                 match letters.next() {
-                    // "iPhone" keeps its small letter.
+                    // "iPhone" and ".gitignore" keep their small letter.
                     Some(first)
                         if said[start].capital
                             && starts_sentence
+                            && dot.is_empty()
                             && !letters.as_str().contains(char::is_uppercase) =>
                     {
                         text.extend(first.to_uppercase());
@@ -1369,6 +1382,40 @@ mod tests {
                 "Hello, new line um, .NET is great. We use, um, .NET.",
                 "Hello,\n.NET is great. We use .NET.",
             ),
+            (
+                Lang::En,
+                "Um, .gitignore is missing. Done. Um, .env is missing.",
+                ".gitignore is missing. Done. .env is missing.",
+            ),
+            (
+                Lang::Ja,
+                "えーと、.NETを使います。はい。えーと、.NETです。",
+                ".NETを使います。はい。.NETです。",
+            ),
+            (
+                Lang::Ja,
+                "えーと.NETを使います。はい。えーと.NETです。",
+                ".NETを使います。はい。.NETです。",
+            ),
+            (
+                Lang::En,
+                "Um,.gitignore is missing. Um….env is missing.",
+                ".gitignore is missing. .env is missing.",
+            ),
+            (
+                Lang::En,
+                "Um, .NET's collector is fast. Um, .DS_Store is there.",
+                ".NET's collector is fast. .DS_Store is there.",
+            ),
+            // These dots belong to the pause.
+            (Lang::Ja, "はい.えーと.Zoomです。", "はい.Zoomです。"),
+            (Lang::Ja, "えーと.Zoomを開いて。", "Zoomを開いて。"),
+            (Lang::Ja, "えーと.iPhoneを開いて。", "iPhoneを開いて。"),
+            (Lang::En, "Um….the plan is ready.", "The plan is ready."),
+            (Lang::Ja, "えーと….明日は休みです。", "明日は休みです。"),
+            (Lang::En, "Um….The plan is ready.", "The plan is ready."),
+            (Lang::Ja, "えーと...Zoomです。", "Zoomです。"),
+            (Lang::En, "Um... Zoom is open. Um. It works.", "Zoom is open. It works."),
             (
                 Lang::En,
                 "Hi John, um new line, thanks. New line. Um.",

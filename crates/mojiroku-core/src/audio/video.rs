@@ -26,7 +26,7 @@ fn io(e: std::io::Error) -> CoreError {
 }
 
 /// Write the sound of `video` as `stem` with the ending .m4a or .wav. With several sound tracks it is the first
-/// one that can be read. `None` if there is none.
+/// one that can be read. `None` if there is none. [`CoreError::Audio`] if the video is damaged.
 pub fn keep_sound(video: &Path, stem: &Path) -> Result<Option<PathBuf>> {
     let format = super::open_format(video)?;
     let Ok(track) = super::sound_track(format.as_ref()) else {
@@ -101,7 +101,8 @@ fn decoder_of(params: &CodecParameters) -> Result<Box<dyn Decoder>> {
 
 /// False if the track is empty.
 fn write_wav(sound: &mut Sound, params: &CodecParameters, out: &Path) -> Result<bool> {
-    let wav_error = |e: hound::Error| CoreError::Audio(format!("write wav: {e}"));
+    // Not `Audio`: the video is fine.
+    let wav_error = |e: hound::Error| CoreError::Io(format!("write wav: {e}"));
     let mut decoder = decoder_of(params)?;
     let mut wav = None;
     let mut room = MAX_WAV_SAMPLES as usize;
@@ -126,7 +127,7 @@ fn write_wav(sound: &mut Sound, params: &CodecParameters, out: &Path) -> Result<
         samples.copy_interleaved_ref(decoded);
         room = room
             .checked_sub(samples.len())
-            .ok_or_else(|| CoreError::Audio("too long for a WAV file".into()))?;
+            .ok_or_else(|| CoreError::Io("too long for a WAV file".into()))?;
         for sample in samples.samples() {
             wav.as_mut()
                 .map_or(Ok(()), |wav| wav.write_sample(*sample))

@@ -1,7 +1,7 @@
 //! Recording storage, listing, detail, edits and deletion.
 use super::*;
 use crate::summarize::minutes::{has_todo_section, parse_action_items};
-use crate::summarize::names::text_with_labels;
+use crate::summarize::{names::text_with_labels, owners::Owners};
 
 /// Insert segments in index order.
 fn insert_segments(
@@ -1157,7 +1157,7 @@ impl SqliteStore {
         };
         let mut stmt = conn.prepare(&format!(
             "SELECT r.id, r.title, r.created_at, r.source_type, s.template_id, a.idx, a.text,
-                    a.assignee, a.due, r.duration_ms
+                    a.assignee, a.due, r.duration_ms, s.stale IN (1, 2)
              FROM action_items a
              JOIN summaries s ON s.id = a.summary_id
              JOIN recordings r ON r.id = s.recording_id
@@ -1176,16 +1176,37 @@ impl SqliteStore {
                  WHEN 'action_items' THEN 2 ELSE 3 END,
                f.created_at ASC, f.id ASC, a.idx ASC"
         ))?;
+        let mut named = Vec::new();
+        if table_exists(&conn, "speakers")? {
+            let mut speakers = conn.prepare(
+                "SELECT p.recording_id, p.speaker_id, p.display_name FROM speakers p
+                 JOIN recordings r ON r.id = p.recording_id
+                 WHERE p.display_name IS NOT NULL
+                 ORDER BY r.created_at DESC, r.id DESC, p.speaker_id",
+            )?;
+            let row = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get(2)?));
+            named = speakers
+                .query_map([], row)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+        }
+        let owners = Owners::new(&named);
         let rows = stmt.query_map([], |r| {
+            let recording_id: String = r.get(0)?;
+            let assignee: Option<String> = r.get(7)?;
+            let owner = owners.find(assignee.as_deref().unwrap_or_default(), &recording_id);
+            // A speaker can have another name since the minutes were made, and somebody else this one.
+            let is_old: bool = r.get(10)?;
             Ok(OpenActionItem {
-                recording_id: r.get(0)?,
+                recording_id,
                 recording_title: r.get(1)?,
                 recording_created_at: r.get(2)?,
                 recording_source_type: source_type_from_str(&r.get::<_, String>(3)?),
                 template_id: r.get(4)?,
                 index: r.get::<_, i64>(5)? as usize,
                 text: r.get(6)?,
-                assignee: r.get(7)?,
+                people: owner.people,
+                owner_is_clear: owner.is_clear && !is_old,
+                assignee,
                 due: r.get(8)?,
                 recording_duration_ms: r.get::<_, i64>(9)? as u64,
             })
