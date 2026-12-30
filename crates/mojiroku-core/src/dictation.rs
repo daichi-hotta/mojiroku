@@ -265,7 +265,11 @@ fn without_slips(spoken: &str, lang: Lang) -> String {
                 let before = gap_before(spoken, &said, start);
                 // The dot of ".NET" belongs to the word.
                 let (gap, dot) = match gap.strip_suffix('.') {
-                    Some(gap) if gap.ends_with(char::is_whitespace) => (gap, "."),
+                    Some(gap)
+                        if gap.ends_with(|c: char| c.is_whitespace() || "、。，".contains(c)) =>
+                    {
+                        (gap, ".")
+                    }
                     _ => (gap, ""),
                 };
                 text.push_str(match fillers && start > 0 {
@@ -276,10 +280,11 @@ fn without_slips(spoken: &str, lang: Lang) -> String {
                 let starts_sentence = start == 0 || said[start].new_sentence;
                 let mut letters = word.chars();
                 match letters.next() {
-                    // "iPhone" keeps its small letter.
+                    // "iPhone" and ".gitignore" keep their small letter.
                     Some(first)
                         if said[start].capital
                             && starts_sentence
+                            && dot.is_empty()
                             && !letters.as_str().contains(char::is_uppercase) =>
                     {
                         text.extend(first.to_uppercase());
@@ -1368,6 +1373,16 @@ mod tests {
                 Lang::En,
                 "Hello, new line um, .NET is great. We use, um, .NET.",
                 "Hello,\n.NET is great. We use .NET.",
+            ),
+            (
+                Lang::En,
+                "Um, .gitignore is missing. Done. Um, .env is missing.",
+                ".gitignore is missing. Done. .env is missing.",
+            ),
+            (
+                Lang::Ja,
+                "えーと、.NETを使います。はい。えーと、.NETです。",
+                ".NETを使います。はい。.NETです。",
             ),
             (
                 Lang::En,

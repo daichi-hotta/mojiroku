@@ -236,11 +236,14 @@ fn mic_offset_ms(sources: &[Source]) -> Option<i64> {
     Some(later - earlier)
 }
 
+/// What shows that somebody is there: the captions, and the number of the pause.
+#[derive(Default, PartialEq)]
+struct Signs(Vec<(u64, String)>, u32);
+
 /// How long nobody has talked, judged by the captions.
 struct Silence {
     since: Instant,
-    /// The captions of the last turn.
-    last: Vec<(u64, String)>,
+    last: Signs,
     reminded: bool,
 }
 
@@ -248,18 +251,20 @@ impl Silence {
     fn new(now: Instant) -> Self {
         Self {
             since: now,
-            last: Vec::new(),
+            last: Signs::default(),
             reminded: false,
         }
     }
 
     /// True once in each long silence. `sure` is false when words may have been missed or left out.
-    fn is_long(&mut self, now: Instant, lines: Vec<(u64, String)>, sure: bool) -> bool {
-        if !sure || lines != self.last {
+    fn is_long(&mut self, now: Instant, signs: Signs, sure: bool) -> bool {
+        if signs != self.last {
             *self = Self {
-                last: lines,
+                last: signs,
                 ..Self::new(now)
             };
+        } else if !sure {
+            self.since = now;
         }
         let remind = !self.reminded && now.duration_since(self.since) >= NOBODY_TALKS;
         self.reminded |= remind;
@@ -390,7 +395,9 @@ fn run_worker<R: tauri::Runtime>(
         sure &= !sources.iter().any(|source| source.buffer.is_paused());
         let lines = captions.lines().into_iter();
         let lines = lines.map(|line| (line.id, line.text)).collect();
-        if silence.is_long(t0, lines, sure) {
+        // The tracks are paused together.
+        let pause = sources.first().map_or(0, |s| s.buffer.pause_number());
+        if silence.is_long(t0, Signs(lines, pause), sure) {
             nobody_talks();
         }
         sure = true;
@@ -471,7 +478,7 @@ mod tests {
     fn a_long_silence_is_noticed_once() {
         let start = Instant::now();
         let at = |minutes: u64| start + Duration::from_secs(minutes * 60);
-        let said = |text: &str| vec![(2, text.to_string())];
+        let said = |text: &str| Signs(vec![(2, text.to_string())], 0);
         let mut silence = Silence::new(start);
         assert!(!silence.is_long(at(14), said("では始めます"), true));
         assert!(!silence.is_long(at(28), said("では始めます"), true));
@@ -483,8 +490,16 @@ mod tests {
         assert!(!silence.is_long(at(75), said("戻りました"), false));
         assert!(!silence.is_long(at(89), said("戻りました"), true));
         assert!(silence.is_long(at(90), said("戻りました"), true));
+        // Not again when the captions fall behind in the same silence.
+        assert!(!silence.is_long(at(91), said("戻りました"), false));
+        assert!(!silence.is_long(at(120), said("戻りました"), true));
+        // A pause is a sign too, however short it was.
+        let resumed = || Signs(said("戻りました").0, 2);
+        assert!(!silence.is_long(at(121), resumed(), true));
+        assert!(!silence.is_long(at(135), resumed(), true));
+        assert!(silence.is_long(at(136), resumed(), true));
         // Nobody talked from the start.
-        assert!(Silence::new(start).is_long(at(15), Vec::new(), true));
+        assert!(Silence::new(start).is_long(at(15), Signs::default(), true));
     }
 
     /// Replay a two-track conversation at capture speed, with the real worker and, if a translation
