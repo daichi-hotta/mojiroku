@@ -216,9 +216,12 @@ pub fn spoken_text(transcript: &Transcript, lang: Lang) -> String {
     let mut text = String::new();
     for segment in &transcript.segments {
         let next = segment.text.trim();
-        // "README" and "file" must not become one word in Japanese either.
+        // "README" and "file" must not become one word in Japanese either, nor "Thank you." and "See you."
+        // stand without a space.
         let two_words = text.ends_with(|c: char| c.is_ascii_alphanumeric())
-            && next.starts_with(|c: char| c.is_ascii_alphanumeric());
+            && next.starts_with(|c: char| c.is_ascii_alphanumeric())
+            || text.ends_with(['.', '!', '?', ','])
+                && next.starts_with(|c: char| c.is_ascii_alphabetic());
         if !text.is_empty() && !next.is_empty() && (lang == Lang::En || two_words) {
             text.push(' ');
         }
@@ -1533,6 +1536,18 @@ mod tests {
         assert_eq!(spoken_text(&transcript, Lang::En), "one two three");
         assert_eq!(spoken_text(&transcript, Lang::Ja), "one two three");
         assert_eq!(spoken_text(&Transcript::default(), Lang::Ja), "");
+        let transcript = Transcript {
+            language: None,
+            segments: vec![
+                segment("Thank you."),
+                segment("See you."),
+                segment("では。"),
+            ],
+        };
+        assert_eq!(
+            spoken_text(&transcript, Lang::Ja),
+            "Thank you. See you.では。"
+        );
     }
 
     #[test]

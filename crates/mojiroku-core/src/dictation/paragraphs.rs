@@ -2,6 +2,7 @@
 
 use super::{spoken_text, typed_text, without_slips, ENDS_SENTENCE};
 use crate::lang::Lang;
+use crate::merge::is_sure_end;
 use crate::schemas::{Segment, Transcript};
 
 /// About two seconds of silence, of which the voice detection counts 0.2 on each side as speech. Between two
@@ -28,7 +29,7 @@ pub struct LineBreaks {
 /// For `paragraphs` the segments must end where the user stops talking.
 pub fn dictated_text(transcript: &Transcript, lang: Lang, breaks: LineBreaks) -> String {
     let mut text = String::new();
-    for part in paragraphs(&transcript.segments, lang, breaks.paragraphs) {
+    for part in paragraphs(&transcript.segments, lang, breaks) {
         let next = typed_text(&joined(part, lang), lang, breaks.spoken);
         // The user has just said what is to stand here.
         if !(text.is_empty() || text.ends_with('\n') || next.starts_with('\n')) {
@@ -39,10 +40,11 @@ pub fn dictated_text(transcript: &Transcript, lang: Lang, breaks: LineBreaks) ->
     text
 }
 
-fn paragraphs(segments: &[Segment], lang: Lang, wanted: bool) -> Vec<&[Segment]> {
+fn paragraphs(segments: &[Segment], lang: Lang, breaks: LineBreaks) -> Vec<&[Segment]> {
     let (mut found, mut start) = (Vec::new(), 0);
-    for at in 1..if wanted { segments.len() } else { 0 } {
-        if ends_paragraph(&segments[start..at], &segments[at..], lang) {
+    let end = if breaks.paragraphs { segments.len() } else { 0 };
+    for at in 1..end {
+        if ends_paragraph(&segments[start..at], &segments[at..], lang, breaks.spoken) {
             found.push(&segments[start..at]);
             start = at;
         }
@@ -51,21 +53,23 @@ fn paragraphs(segments: &[Segment], lang: Lang, wanted: bool) -> Vec<&[Segment]>
     found
 }
 
-fn ends_paragraph(before: &[Segment], after: &[Segment], lang: Lang) -> bool {
+fn ends_paragraph(before: &[Segment], after: &[Segment], lang: Lang, spoken: bool) -> bool {
     let (Some(last), Some(next)) = (before.last(), after.first()) else {
         return false;
     };
     if next.start_ms < last.end_ms + PAUSE_MS {
         return false;
     }
-    let text = joined(before, lang);
-    let letters = text.chars().filter(|c| c.is_alphanumeric()).count();
-    let closing = ['」', '』', '”', '’', '"', ')', '）'];
-    let end = text.trim_end_matches(closing);
+    let (text, next) = (joined(before, lang), joined(after, lang));
+    // A line that the user began by voice counts from there.
+    let typed = typed_text(&text, lang, spoken);
+    let line = typed.rsplit('\n').next().unwrap_or_default();
+    let letters = line.chars().filter(|c| c.is_alphanumeric()).count();
     // `tidy_text` corrects nothing beyond the end of a sentence, so it can work on each part. An "um" is none.
     letters >= shortest(lang)
-        && end.ends_with(|c| ENDS_SENTENCE.contains(super::half(c)))
-        && !without_slips(&joined(after, lang), lang).is_empty()
+        && text.ends_with(|c| ENDS_SENTENCE.contains(super::half(c)))
+        && is_sure_end((&text, &next))
+        && !without_slips(&next, lang).is_empty()
 }
 
 fn joined(segments: &[Segment], lang: Lang) -> String {
@@ -142,6 +146,22 @@ mod tests {
         }
         let nothing = dictated_text(&Transcript::default(), Lang::Ja, BOTH);
         assert_eq!(nothing, "");
+        // The mark ends no sentence.
+        for (more, next) in [
+            ("And I was thinking...", "We should wait."),
+            ("For the rest please ask Dr.", "Smith."),
+        ] {
+            let parts = [(0.0, LONG_EN), (0.5, more), (3.0, next)];
+            let text = dictated_text(&said(&parts), Lang::En, BOTH);
+            assert_eq!(text, format!("{LONG_EN} {more} {next}"));
+        }
+        let parts = [
+            (0.0, LONG_JA),
+            (0.5, "行けますか？"),
+            (3.0, "と聞きました。"),
+        ];
+        let text = dictated_text(&said(&parts), Lang::Ja, BOTH);
+        assert_eq!(text, format!("{LONG_JA}行けますか？と聞きました。"));
     }
 
     #[test]
@@ -149,5 +169,14 @@ mod tests {
         let parts = [(0.0, LONG_JA), (3.0, "改行。"), (3.0, "次です。")];
         let text = dictated_text(&said(&parts), Lang::Ja, BOTH);
         assert_eq!(text, format!("{LONG_JA}\n次です。"));
+        // The line after it is short.
+        let parts = [
+            (0.0, LONG_JA),
+            (0.5, "改行。"),
+            (0.5, "牛乳を買う。"),
+            (3.0, "卵も買う。"),
+        ];
+        let text = dictated_text(&said(&parts), Lang::Ja, BOTH);
+        assert_eq!(text, format!("{LONG_JA}\n牛乳を買う。卵も買う。"));
     }
 }
