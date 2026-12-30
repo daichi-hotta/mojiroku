@@ -4,7 +4,7 @@ const SIDEBAR_KEY = "mojiroku.sidebarCollapsed";
 // Opening the translation panel also starts translation.
 const TRANSLATION_PANEL_KEY = "mojiroku.liveTranslationPanel";
 const DICTATION_HINT_KEY = "mojiroku.dictationHintClosed";
-const TODO_OWNER_KEY = "mojiroku.todoOwner";
+const OWN_TODOS_KEY = "mojiroku.ownTodos";
 const PLAYER_VOLUME_KEY = "mojiroku.playerVolume";
 const PLAYER_AUDIBLE_VOLUME_KEY = "mojiroku.playerAudibleVolume";
 const SKIP_QUIET_KEY = "mojiroku.playerSkipQuiet";
@@ -46,9 +46,9 @@ export const setTranslationPanelOpen = (open: boolean) => write(TRANSLATION_PANE
 export const getDictationHintClosed = () => read(DICTATION_HINT_KEY) === "1";
 export const closeDictationHint = () => write(DICTATION_HINT_KEY, "1");
 
-/** Whose to-dos Home shows, or null for those of everybody. */
-export const getTodoOwner = () => read(TODO_OWNER_KEY) || null;
-export const setTodoOwner = (name: string | null) => write(TODO_OWNER_KEY, name ?? "");
+/** Whether Home shows only the to-dos of the user. The name of anybody else is not kept. */
+export const getOwnTodos = () => read(OWN_TODOS_KEY) === "1";
+export const setOwnTodos = (only: boolean) => write(OWN_TODOS_KEY, only ? "1" : "0");
 
 /**
  * Player volume from 0 to 1 (#470). Muting is not saved; a missing or broken value is full volume.

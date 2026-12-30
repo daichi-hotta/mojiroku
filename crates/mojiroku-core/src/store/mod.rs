@@ -172,6 +172,8 @@ pub struct OpenActionItem {
     /// Whom `assignee` can mean: `self` for the user, `everyone` for a team, and the names that the user
     /// gave to speakers (`owners`).
     pub people: Vec<String>,
+    /// Whether nobody but `people` can be meant.
+    pub owner_is_clear: bool,
     pub due: Option<String>,
 }
 
@@ -1331,6 +1333,7 @@ mod tests {
         // Also where the user has not given the name again. Nobody has the name 「田中」.
         for item in s.list_open_action_items().unwrap() {
             assert_eq!(item.people, ["self"], "{}", item.recording_id);
+            assert!(!item.owner_is_clear);
         }
     }
 

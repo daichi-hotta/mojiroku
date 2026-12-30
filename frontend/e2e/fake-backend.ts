@@ -430,7 +430,9 @@ export function createHandlers(): Record<string, Handler> {
   const people = (owner: string | null) => {
     const named = db.recordings.flatMap((d) => d.speakers.flatMap((s) => s.display_name ?? []));
     const known = new Map([["me", "self"], ["everyone", "everyone"], ...named.map((name) => [name.toLowerCase(), name] as const)]);
-    return (owner?.split(", ") ?? []).flatMap((name) => known.get(name.toLowerCase()) ?? []);
+    const names = owner?.split(", ") ?? [];
+    const found = names.flatMap((name) => known.get(name.toLowerCase()) ?? []);
+    return { people: found, owner_is_clear: found.length > 0 && found.length === names.length };
   };
   const openItems = () =>
     db.recordings.flatMap((d) =>
@@ -438,7 +440,7 @@ export function createHandlers(): Record<string, Handler> {
         s.action_items.flatMap((x, index) =>
           x.done
             ? []
-            : [{ recording_id: d.recording.id, recording_title: d.recording.title, recording_created_at: d.recording.created_at, recording_source_type: d.recording.source_type, recording_duration_ms: d.recording.duration_ms, template_id: s.template_id, index, text: x.text, assignee: x.assignee, people: people(x.assignee), due: x.due }],
+            : [{ recording_id: d.recording.id, recording_title: d.recording.title, recording_created_at: d.recording.created_at, recording_source_type: d.recording.source_type, recording_duration_ms: d.recording.duration_ms, template_id: s.template_id, index, text: x.text, assignee: x.assignee, ...people(x.assignee), due: x.due }],
         ),
       ),
     );

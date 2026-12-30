@@ -1193,8 +1193,7 @@ impl SqliteStore {
         let rows = stmt.query_map([], |r| {
             let recording_id: String = r.get(0)?;
             let assignee: Option<String> = r.get(7)?;
-            let people = |owner| owners.people(owner, &recording_id);
-            let people = assignee.as_deref().map(people).unwrap_or_default();
+            let owner = owners.find(assignee.as_deref().unwrap_or_default(), &recording_id);
             Ok(OpenActionItem {
                 recording_id,
                 recording_title: r.get(1)?,
@@ -1203,7 +1202,8 @@ impl SqliteStore {
                 template_id: r.get(4)?,
                 index: r.get::<_, i64>(5)? as usize,
                 text: r.get(6)?,
-                people,
+                people: owner.people,
+                owner_is_clear: owner.is_clear,
                 assignee,
                 due: r.get(8)?,
                 recording_duration_ms: r.get::<_, i64>(9)? as u64,

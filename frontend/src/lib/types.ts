@@ -47,6 +47,8 @@ export interface OpenActionItem {
   assignee: string | null;
   /** Whom `assignee` can mean: "self" for the user, "everyone" for a team, and names of speakers. */
   people: string[];
+  /** Whether nobody but `people` can be meant. */
+  owner_is_clear: boolean;
   due: string | null;
 }
 

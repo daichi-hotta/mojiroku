@@ -9,7 +9,7 @@ import { listOpenActionItems, setActionItemDone } from "@/lib/tauri";
 import { recordingTitle, type OpenActionItem } from "@/lib/types";
 import { IconButton, SectionLabel, TodoCheck } from "@/components/ui";
 import { CheckIcon, ChevronDownIcon, CopyIcon } from "@/components/icons";
-import { getTodoOwner, setTodoOwner } from "@/lib/prefs";
+import { getOwnTodos, setOwnTodos } from "@/lib/prefs";
 import { personKey } from "@/lib/participants";
 import { copyText } from "@/lib/share";
 import { cx } from "@/lib/cx";
@@ -52,7 +52,7 @@ export function OpenTodos({
   const [done, setDone] = useState<Set<string>>(new Set());
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [showAll, setShowAll] = useState(false);
-  const [chosenOwner, setChosenOwner] = useState(getTodoOwner);
+  const [chosenOwner, setChosenOwner] = useState(() => (getOwnTodos() ? "self" : null));
   const [showUnsure, setShowUnsure] = useState(false);
   const load = () =>
     source()
@@ -100,17 +100,19 @@ export function OpenTodos({
   if (!error && items.length === 0 && empty === undefined) return null;
   // 「佐藤 花子」 and 「佐藤花子」 are one person, under the spelling of the newest meeting. What everyone has
   // to do is in the list of each person. The chosen one stays in the menu also without an open to-do.
-  const people = items.flatMap((a) => a.people);
-  const names = [...people.map((name) => (name === "everyone" ? "self" : name)), ...(chosenOwner === null ? [] : [chosenOwner])];
+  const people = items.flatMap((a) => a.people).filter((name) => name !== "everyone");
+  const names = [...people, "self", ...(chosenOwner === null ? [] : [chosenOwner])];
   const spelling = new Map(names.reverse().map((name) => [personKey(name), name]));
   const owners = [...spelling.values()].sort((a, b) => a.localeCompare(b, lang));
   const owner = heading === undefined && chosenOwner !== null ? (spelling.get(personKey(chosenOwner)) ?? null) : null;
-  // Where the minutes name nobody who is known, it can still be the chosen person, for example under an old name.
-  const unsure = owner === null ? [] : items.filter((a) => a.people.length === 0);
   const ofOwner = (a: OpenActionItem) => a.people.some((name) => name === "everyone" || personKey(name) === personKey(owner ?? ""));
+  // Where the minutes name somebody unknown, that can be the chosen person, for example under an old name.
+  const unsure = owner === null ? [] : items.filter((a) => !a.owner_is_clear && !ofOwner(a));
   const listed = owner === null ? items : [...items.filter(ofOwner), ...(showUnsure ? unsure : [])];
   const shown = showAll ? listed : listed.slice(0, FIRST_ROWS);
-  const open = listed.filter((a) => !done.has(keyOf(a)));
+  const isOpen = (a: OpenActionItem) => !done.has(keyOf(a));
+  const open = listed.filter(isOpen);
+  const openUnsure = unsure.filter(isOpen).length;
   const count = !error && <span className="font-normal text-muted tnum">{open.length}</span>;
   const copy = () =>
     void copyText(checklist(open, lang)).then(
@@ -119,14 +121,14 @@ export function OpenTodos({
     );
   const tools = !error && (
     <span className="ml-auto flex items-center gap-1">
-      {heading === undefined && (chosenOwner !== null || items.some((a) => a.people.join() !== items[0].people.join())) && (
+      {heading === undefined && (chosenOwner !== null || people.length > 0) && (
         <span className="relative">
           <select
             aria-label={t.home.todoOwner}
             value={owner ?? ""}
             onChange={(e) => {
               setChosenOwner(e.target.value || null);
-              setTodoOwner(e.target.value || null);
+              setOwnTodos(e.target.value === "self");
               setShowUnsure(false);
             }}
             className={cx(
@@ -207,7 +209,7 @@ export function OpenTodos({
           )}
         </ul>
       )}
-      {!error && !showUnsure && unsure.length > 0 && (
+      {!error && !showUnsure && openUnsure > 0 && (
         <button
           onClick={() => {
             setShowUnsure(true);
@@ -215,7 +217,7 @@ export function OpenTodos({
           }}
           className="mt-2 px-1 text-[12px] text-sub hover:text-ink"
         >
-          {t.home.todosUnsure(unsure.length)}
+          {t.home.todosUnsure(openUnsure)}
         </button>
       )}
     </section>
